@@ -1,0 +1,209 @@
+import { loadSlips, type PackingSlip } from '../lib/packingSlip';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fetchAll, errMsg } from '../lib/supabase';
+import { baseBatchCode, fmtDate, num, pcs, r3 } from '../lib/helpers';
+import { loadBatchNames, nameFor } from '../lib/batchNames';
+import { loadTailorX, dateOf, recPcsOf, BASE_WORKS, type TailorStore } from '../lib/tailorX';
+import ShareBar from '../components/ShareBar';
+import { EmptyRow, ErrorBanner, Loading, StatCard, TableWrap, styles } from '../components/ui';
+
+/**
+ * Cutting Batch-wise Report – one line per cutting batch, so every batch can be checked from cut to showroom:
+ *   Cut  =  still in production  +  Godown ready  +  sent to showroom  +  damage        (anything else = "வித்தியாசம்")
+ * Tailor side: pieces issued per work, received, still with the tailor, and not yet issued.
+ * (-P child batches are added to their parent batch.)
+ */
+interface Row {
+  code: string; name: string; model: string; cut: number | null; hasCut: boolean; fabricM: number; endBit: number;
+  stages: Record<string, number>; inProd: number; godown: number; toShow: number; billed: number; soldBack: number; damage: number;
+  tIssued: Record<string, number>; tMain: number; tExtra: number; tRec: number; tPend: number; yetToIssue: number | null; diff: number | null;
+  tailorRows: { date: string; tailor: string; work: string; issued: number; rec: number; status: string }[];
+  transfers: { date: string; shop: string; qty: number }[];
+  sizes: Record<string, number>;
+}
+
+const asArr = (v: any): any[] => { if (Array.isArray(v)) return v; try { const p = JSON.parse(String(v || '[]')); return Array.isArray(p) ? p : []; } catch { return []; } };
+
+export default function BatchReport() {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [data, setData] = useState<{ cut: any[]; wip: any[]; tl: any[]; ready: any[]; tr: any[]; ex: any[]; tx: TailorStore | null; names: Record<string, string>; slips: PackingSlip[] } | null>(null);
+  const [q, setQ] = useState('');
+  const [onlyDiff, setOnlyDiff] = useState(false);
+  const [open, setOpen] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const safe = <T,>(p: Promise<T>, d: T) => p.catch(() => d);
+      const [cut, wip, tl, ready, tr, ex, tx, names, slips] = await Promise.all([
+        fetchAll('pommys_cutting_batches', '*', undefined, 'batch_code'),
+        fetchAll('pommys_production_wip', '*'),
+        safe(fetchAll('pommys_tailor_ledger', '*'), [] as any[]),
+        fetchAll('pommys_ready_stock', '*'),
+        fetchAll('pommys_showroom_transfers', '*'),
+        safe(fetchAll('pommys_exceptions_stock', '*'), [] as any[]),
+        safe(loadTailorX(), null as TailorStore | null),
+        safe(loadBatchNames(), {} as Record<string, string>),
+        safe(loadSlips(), [] as PackingSlip[])
+      ]);
+      setData({ cut, wip, tl, ready, tr, ex, tx, names, slips });
+    } catch (e: any) { setError('Batch Report load தோல்வி: ' + errMsg(e)); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const rows: Row[] = useMemo(() => {
+    if (!data) return [];
+    const { cut, wip, tl, ready, tr, ex, tx, names, slips } = data;
+    const codes = new Set<string>();
+    cut.forEach(c => codes.add(baseBatchCode(c.batch_code)));
+    const map = new Map<string, Row>();
+    const get = (code: string): Row | null => {
+      const b = baseBatchCode(code); if (!b || !codes.has(b)) return null;
+      let r = map.get(b);
+      if (!r) {
+        const c = cut.find(x => baseBatchCode(x.batch_code) === b);
+        const fabrics = asArr(c?.selected_fabrics_json);
+        r = { code: b, name: nameFor(names, b), model: String(c?.product_model || '-'), cut: num(c?.total_pieces), hasCut: true, fabricM: r3(fabrics.reduce((a, f) => a + num(f.issueMeters), 0)), endBit: num(c?.end_bit_meters),
+          stages: {}, inProd: 0, godown: 0, toShow: 0, billed: 0, soldBack: 0, damage: 0, tIssued: {}, tMain: 0, tExtra: 0, tRec: 0, tPend: 0, yetToIssue: null, diff: null, tailorRows: [], transfers: [], sizes: {} };
+        // size_pieces_json is an array of { size, pieces }
+        asArr(c?.size_pieces_json).forEach(sz => { const k = String(sz.size || '-'); r!.sizes[k] = (r!.sizes[k] || 0) + num(sz.pieces); });
+        map.set(b, r);
+      }
+      return r;
+    };
+    cut.forEach(c => get(c.batch_code));
+    wip.filter(w => w.current_status !== 'Ready Stock').forEach(w => { const r = get(w.batch_code); if (!r) return; const p = num(w.total_pieces); r.inProd += p; r.stages[w.current_status] = (r.stages[w.current_status] || 0) + p; });
+    (slips || []).filter(sp => sp.kind === 'Bill' || sp.kind === 'Return').forEach(sp => sp.lines.forEach(l => { const r = get(l.batch); if (r) r.billed += sp.kind === 'Return' ? -num(l.qty) : num(l.qty); }));
+    ready.forEach(x => { const r = get(x.batch_code); if (r) r.godown += num(x.ready_pieces); });
+    tr.forEach(t => { const r = get(t.batch_code); if (!r) return; const p = num(t.transferred_pieces); if (p > 0) { r.toShow += p; r.transfers.push({ date: String(t.transfer_date || '').slice(0, 10), shop: String(t.showroom_name || '-'), qty: p }); } else if (p < 0) r.soldBack += -p; });
+    ex.filter(e => e.stock_type === 'DAMAGE' && String(e.unit || 'Pcs') !== 'Mtr').forEach(e => { const r = get(String(e.ref_code || '')); if (r) r.damage += num(e.qty); });
+    tl.forEach(e => {
+      const r = get(e.batch_code); if (!r) return;
+      const x = tx?.rows[String(e.id)]; const w = x?.work || 'Full';
+      const issued = num(e.pieces), rec = e.status === 'Received' ? recPcsOf(e, x) : 0;
+      r.tIssued[w] = (r.tIssued[w] || 0) + issued;
+      if (BASE_WORKS.includes(w)) r.tMain += issued; else r.tExtra += issued;
+      if (BASE_WORKS.includes(w)) { r.tRec += rec; if (e.status !== 'Received') r.tPend += issued; }
+      r.tailorRows.push({ date: dateOf(e, x), tailor: String(e.tailor_name), work: w, issued, rec, status: String(e.status) });
+    });
+    map.forEach(r => {
+      const full = r.tIssued['Full'] || 0, f1 = r.tIssued['1st Work'] || 0, f2 = r.tIssued['2nd Work'] || 0;
+      r.yetToIssue = r.cut === null ? null : Math.max(0, r.cut - full - Math.min(f1, f2));
+      r.diff = r.cut === null ? null : r3(r.cut - (r.inProd + r.godown + r.toShow + r.billed + r.damage));
+      r.tailorRows.sort((a, b) => a.date.localeCompare(b.date));
+      r.transfers.sort((a, b) => a.date.localeCompare(b.date));
+    });
+    return Array.from(map.values()).sort((a, b) => b.code.localeCompare(a.code));
+  }, [data]);
+
+  const t = q.trim().toLowerCase();
+  const shown = rows.filter(r => (!t || `${r.code} ${r.name} ${r.model}`.toLowerCase().includes(t)) && (!onlyDiff || (r.diff !== null && Math.abs(r.diff) > 0.001)));
+  const sum = (f: (r: Row) => number) => shown.reduce((a, r) => a + f(r), 0);
+  const diffCount = rows.filter(r => r.diff !== null && Math.abs(r.diff) > 0.001).length;
+  const cur = rows.find(r => r.code === open);
+
+  const doc = {
+    title: 'Cutting Batch-wise Report', subtitle: 'Cut → Tailor → Production → Godown → Showroom',
+    headers: ['Batch', 'Local Name', 'Model', 'Cut Pcs', 'Fabric M', 'Tailor Issued', 'Received', 'Pending', 'Issue ஆகவில்லை', 'Production', 'Godown', 'Showroom', 'Damage', 'வித்தியாசம்'],
+    rows: shown.map(r => [r.code, r.name || '-', r.model, pcs(r.cut ?? 0), r3(r.fabricM), pcs(r.tMain), pcs(r.tRec), pcs(r.tPend), pcs(r.yetToIssue ?? 0), pcs(r.inProd), pcs(r.godown), pcs(r.toShow), pcs(r.damage), r.diff === null ? '-' : pcs(r.diff)]),
+    footer: [`${shown.length} Batch • Cut ${pcs(sum(r => r.cut ?? 0))} • Production ${pcs(sum(r => r.inProd))} • Godown ${pcs(sum(r => r.godown))} • Showroom ${pcs(sum(r => r.toShow))} • Damage ${pcs(sum(r => r.damage))}`]
+  };
+
+  if (loading) return <Loading />;
+  if (error) return <ErrorBanner message={error} onRetry={load} />;
+  const th = (h: string) => <th key={h} style={styles.thSub}>{h}</th>;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+        <StatCard label="Cutting Batches" value={shown.length} color="#2563eb" sub={`Cut ${pcs(sum(r => r.cut ?? 0))} Pcs`} />
+        <StatCard label="Tailor-ல் Pending" value={pcs(sum(r => r.tPend))} color="#d97706" sub="Pcs (கையில்)" />
+        <StatCard label="Godown Ready" value={pcs(sum(r => r.godown))} color="#059669" sub="Pcs" />
+        <StatCard label="Showroom-க்கு" value={pcs(sum(r => r.toShow))} color="#7c3aed" sub="Pcs Transfer" />
+        <StatCard label="வித்தியாசம் உள்ள Batch" value={diffCount} color={diffCount ? '#dc2626' : '#059669'} sub={diffCount ? 'சரிபார்க்கவும்' : 'எல்லாம் சரி'} />
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+          <div><label style={styles.label}>தேடு (Batch / Local Name / Model)</label><input aria-label="Batch Report Search" value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, minWidth: 230 }} placeholder="Batch / Local Name" /></div>
+          <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13, paddingBottom: 8, cursor: 'pointer' }}>
+            <input type="checkbox" aria-label="Only batches with difference" checked={onlyDiff} onChange={e => setOnlyDiff(e.target.checked)} /> வித்தியாசம் உள்ளவை மட்டும்
+          </label>
+        </div>
+        <ShareBar doc={doc} />
+      </div>
+      <div style={{ fontSize: 12, color: '#64748b' }}>வித்தியாசம் = Cut − (Production + Godown + Showroom-க்கு Transfer + நேரடி Bill + Damage). 0 என்றால் எல்லா Pcs-உம் கணக்கில் உள்ளன. Batch வரியை Click செய்தால் அதன் முழு விவரம் (Tailor, Size, Showroom) தெரியும். (-P Child Batch-கள் Parent-உடன் சேரும்.)</div>
+
+      <TableWrap minWidth={1180}>
+        <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Batch', 'Model', 'Cut Pcs', 'Fabric (M)', 'Tailor Issued', 'Received', 'Pending', 'Issue ஆகவில்லை', 'Production', 'Godown', 'Showroom', 'Damage', 'வித்தியாசம்', ''].map(th)}</tr></thead>
+        <tbody>
+          {shown.length === 0 ? <EmptyRow cols={14} text="Cutting Batch எதுவும் இல்லை." /> : shown.slice(0, 400).map(r => {
+            const bad = r.diff !== null && Math.abs(r.diff) > 0.001;
+            return (
+              <tr key={r.code} onClick={() => setOpen(open === r.code ? '' : r.code)} style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', background: open === r.code ? '#eff6ff' : bad ? '#fff7ed' : undefined }}>
+                <td style={styles.td}><b>{r.code}</b>{r.name && <div style={{ fontSize: 11, color: '#6d28d9', fontWeight: 'bold' }}>{r.name}</div>}</td>
+                <td style={styles.td}>{r.model}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{pcs(r.cut ?? 0)}</td><td style={styles.td}>{r3(r.fabricM)}</td>
+                <td style={styles.td}>{pcs(r.tMain)}{r.tExtra > 0 && <div style={{ fontSize: 11, color: '#7c3aed' }}>+{pcs(r.tExtra)} Sample/Damage</div>}</td>
+                <td style={styles.td}>{pcs(r.tRec)}</td><td style={{ ...styles.td, color: r.tPend ? '#b45309' : undefined }}>{pcs(r.tPend)}</td>
+                <td style={styles.td}>{pcs(r.yetToIssue ?? 0)}</td>
+                <td style={styles.td}>{pcs(r.inProd)}{Object.keys(r.stages).length > 0 && <div style={{ fontSize: 11, color: '#64748b' }}>{Object.entries(r.stages).map(([k, v]) => `${k} ${pcs(v)}`).join(', ')}</div>}</td>
+                <td style={styles.td}>{pcs(r.godown)}</td><td style={styles.td}>{pcs(r.toShow)}{r.billed > 0 && <div style={{ fontSize: 11, color: '#0369a1' }}>+{pcs(r.billed)} Bill</div>}</td><td style={{ ...styles.td, color: r.damage ? '#dc2626' : undefined }}>{pcs(r.damage)}</td>
+                <td style={{ ...styles.td, fontWeight: 'bold', color: bad ? '#dc2626' : '#059669' }}>{r.diff === null ? '-' : bad ? `⚠️ ${pcs(r.diff)}` : '✅ 0'}</td>
+                <td style={styles.td}>{open === r.code ? '▲' : '▼'}</td>
+              </tr>
+            );
+          })}
+          {shown.length > 0 && (
+            <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}>
+              <td style={styles.td} colSpan={2}>மொத்தம்</td><td style={styles.td}>{pcs(sum(r => r.cut ?? 0))}</td><td style={styles.td}>{r3(sum(r => r.fabricM))}</td>
+              <td style={styles.td}>{pcs(sum(r => r.tMain))}</td><td style={styles.td}>{pcs(sum(r => r.tRec))}</td><td style={styles.td}>{pcs(sum(r => r.tPend))}</td><td style={styles.td}>{pcs(sum(r => r.yetToIssue ?? 0))}</td>
+              <td style={styles.td}>{pcs(sum(r => r.inProd))}</td><td style={styles.td}>{pcs(sum(r => r.godown))}</td><td style={styles.td}>{pcs(sum(r => r.toShow))}</td><td style={styles.td}>{pcs(sum(r => r.damage))}</td><td style={styles.td} colSpan={2} />
+            </tr>
+          )}
+        </tbody>
+      </TableWrap>
+      {shown.length > 400 && <div style={{ fontSize: 12, color: '#64748b' }}>முதல் 400 Batch மட்டும் — தேடுங்கள் அல்லது Print / PDF / Excel-ல் முழுவதும் பெறுங்கள்.</div>}
+
+      {cur && (
+        <div style={{ ...styles.card, borderTop: '4px solid #2563eb' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+            <h4 style={{ margin: 0 }}>🔎 {cur.code}{cur.name ? ` — ${cur.name}` : ''} • {cur.model}</h4>
+            <button type="button" onClick={() => setOpen('')} style={styles.secondaryBtn}>✕ மூடு</button>
+          </div>
+          <div style={{ fontSize: 13, lineHeight: 1.7, marginBottom: 10 }}>
+            Cut <b>{pcs(cur.cut ?? 0)}</b> Pcs • Fabric <b>{r3(cur.fabricM)}</b> M{cur.endBit > 0 ? ` • End Bit ${r3(cur.endBit)} M` : ''}
+            {Object.keys(cur.sizes).length > 0 && <div>Cut Size வாரி: {Object.entries(cur.sizes).map(([k, v]) => `${k}: ${pcs(v)}`).join(' • ')}</div>}
+            <div>Tailor Issue (Work வாரி): {Object.keys(cur.tIssued).length ? Object.entries(cur.tIssued).map(([k, v]) => `${k}: ${pcs(v)}`).join(' • ') : 'இல்லை'}</div>
+            <div>Production {pcs(cur.inProd)} • Godown {pcs(cur.godown)} • Showroom-க்கு {pcs(cur.toShow)}{cur.soldBack > 0 ? ` (திரும்ப/விற்பனை ${pcs(cur.soldBack)})` : ''} • Damage {pcs(cur.damage)} • <b style={{ color: cur.diff !== null && Math.abs(cur.diff) > 0.001 ? '#dc2626' : '#059669' }}>வித்தியாசம் {cur.diff === null ? '-' : pcs(cur.diff)}</b></div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 }}>
+            <div>
+              <b style={{ fontSize: 13 }}>🧵 Tailor பதிவுகள்</b>
+              <TableWrap minWidth={420}>
+                <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['தேதி', 'Tailor', 'Work', 'Issued', 'Received', 'Status'].map(th)}</tr></thead>
+                <tbody>
+                  {cur.tailorRows.length === 0 ? <EmptyRow cols={6} text="Tailor-க்கு இன்னும் கொடுக்கவில்லை." /> : cur.tailorRows.map((e, i) => (
+                    <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}>{fmtDate(e.date) || '-'}</td><td style={styles.td}><b>{e.tailor}</b></td><td style={styles.td}>{e.work}</td><td style={styles.td}>{pcs(e.issued)}</td><td style={styles.td}>{e.status === 'Received' ? pcs(e.rec) : '-'}</td><td style={styles.td}>{e.status}</td></tr>
+                  ))}
+                </tbody>
+              </TableWrap>
+            </div>
+            <div>
+              <b style={{ fontSize: 13 }}>🏬 Showroom Transfer</b>
+              <TableWrap minWidth={320}>
+                <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['தேதி', 'Showroom', 'Pcs'].map(th)}</tr></thead>
+                <tbody>
+                  {cur.transfers.length === 0 ? <EmptyRow cols={3} text="Showroom-க்கு இன்னும் அனுப்பவில்லை." /> : cur.transfers.map((e, i) => (
+                    <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}>{fmtDate(e.date) || '-'}</td><td style={styles.td}><b>{e.shop}</b></td><td style={styles.td}>{pcs(e.qty)}</td></tr>
+                  ))}
+                </tbody>
+              </TableWrap>
+            </div>
+          </div>
+          <div style={{ fontSize: 12, color: '#64748b', marginTop: 8 }}>Tailor சம்பளம் (₹) — Tailor Ledger → "Batch" tab-ல்.</div>
+        </div>
+      )}
+    </div>
+  );
+}
