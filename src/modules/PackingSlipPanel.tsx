@@ -1,0 +1,277 @@
+import { useEffect, useMemo, useState } from 'react';
+import { supabase, errMsg } from '../lib/supabase';
+import { num, todayStr, downloadCsv, fmtDate, pcs as fmtPcs } from '../lib/helpers';
+import { saveSizeUpdates, sumSizes, sortSizes, fmtSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
+import { rateFor, type DesignInfo } from '../lib/masterStore';
+import { loadSlips, addSlip, slipRows, slipPcs, returnedMap, type PackingSlip, type SlipLine, type SlipKind } from '../lib/packingSlip';
+import { downloadXlsx } from '../lib/xlsxWrite';
+import { logAction } from '../lib/audit';
+import SizeQty from '../components/SizeQty';
+import ShareBar from '../components/ShareBar';
+import { EmptyRow, TableWrap, notify, styles } from '../components/ui';
+
+interface Props {
+  readyList: any[]; showrooms: { showroom_name: string; address?: string }[]; user?: any;
+  designOf: (r: any) => string; colorOf: (r: any) => string; infoOf: (r: any) => DesignInfo | undefined;
+  godownSizes: (r: any, pcs?: number) => SizeMap; onDone: () => void | Promise<void>;
+}
+
+export const slipFileBase = (s: PackingSlip) => `${s.no}-${String(s.party).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+export const slipCsv = (s: PackingSlip) => downloadCsv(`${slipFileBase(s)}.csv`, slipRows(s));
+export const slipXlsx = (s: PackingSlip) => downloadXlsx(`${slipFileBase(s)}.xlsx`, slipRows(s), s.no);
+
+export default function PackingSlipPanel({ readyList, showrooms, user, designOf, colorOf, infoOf, godownSizes, onDone }: Props) {
+  const [kind, setKind] = useState<SlipKind>('Showroom');
+  const [showroom, setShowroom] = useState('');
+  const [party, setParty] = useState('');
+  const [date, setDate] = useState(todayStr());
+  const [note, setNote] = useState('');
+  const [batchId, setBatchId] = useState('');
+  const [by, setBy] = useState<Record<string, string>>({});
+  const [cart, setCart] = useState<SlipLine[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [slips, setSlips] = useState<PackingSlip[]>([]);
+  const [last, setLast] = useState<PackingSlip | null>(null);
+  const [retSlip, setRetSlip] = useState('');
+  const [retBy, setRetBy] = useState<Record<string, string>>({});
+
+  useEffect(() => { loadSlips().then(setSlips).catch(() => { /* optional */ }); }, []);
+  useEffect(() => { if (!showroom && showrooms[0]) setShowroom(showrooms[0].showroom_name); }, [showrooms, showroom]);
+
+  const sel = readyList.find(r => String(r.id) === String(batchId));
+  // already put on the slip from this batch (so the same pieces cannot be added twice)
+  const carted = (r: any, sz: string) => cart.filter(l => l.batch === r.batch_code && l.size === sz).reduce((a, l) => a + l.qty, 0);
+  const avail: SizeMap = useMemo(() => {
+    if (!sel) return {};
+    const m = godownSizes(sel); const o: SizeMap = {};
+    Object.keys(m).forEach(k => { const left = m[k] - carted(sel, k); if (left > 0) o[k] = left; });
+    return o;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, cart, godownSizes]);
+  const parties = useMemo(() => Array.from(new Set(slips.filter(s => s.kind === 'Bill').map(s => s.party))).sort(), [slips]);
+
+  const addToCart = () => {
+    if (!sel) return notify('Ready Stock Batch தேர்வு செய்யவும்.', 'err');
+    const add: SlipLine[] = [];
+    for (const sz of Object.keys(avail)) {
+      const q = Math.max(0, Math.floor(num(by[sz])));
+      if (q > avail[sz]) return notify(`Size ${sz}: ${avail[sz]} Pcs மட்டுமே உள்ளது.`, 'err');
+      if (q > 0) { const rt = rateFor(infoOf(sel), sz); add.push({ batch: sel.batch_code, model: sel.model_name || '-', design: designOf(sel), color: colorOf(sel), size: sz, qty: q, mrp: rt.mrp || 0, rate: rt.price || 0 }); }
+    }
+    if (add.length === 0) return notify('குறைந்தது ஒரு Size-ல் Pcs உள்ளிடவும்.', 'err');
+    setCart(c => [...c, ...add]);
+    setBy({}); setBatchId('');
+  };
+
+  const cartPcs = cart.reduce((a, l) => a + l.qty, 0);
+  const dest = kind === 'Showroom' ? showroom : party.trim();
+  const isRet = kind === 'Return';
+
+  const billSlips = slips.filter(x => x.kind === 'Bill');
+  const retDone = useMemo(() => returnedMap(slips), [slips]);
+  const billSel = billSlips.find(x => x.no === retSlip);
+  const left = (b: PackingSlip, l: SlipLine) => l.qty - (retDone.get(`${b.no}|${l.batch}|${l.size}`) || 0);
+
+  const createReturn = async () => {
+    if (!billSel) return notify('எந்த Bill Slip-க்கான Return என்று தேர்வு செய்யவும்.', 'err');
+    const lines: SlipLine[] = [];
+    billSel.lines.forEach((l, i) => { const q = Math.max(0, Math.floor(num(retBy[String(i)]))); if (q > left(billSel, l)) throw new Error('over'); if (q > 0) lines.push({ ...l, qty: q }); });
+    if (lines.length === 0) return notify('திரும்பிய Pcs உள்ளிடவும்.', 'err');
+    setBusy(true);
+    try {
+      const slip = await addSlip(no => ({ no: no.replace('PS-', 'RT-'), date: date || todayStr(), kind: 'Return', party: billSel.party, note: note.trim(), ref: billSel.no, lines, by: String(user?.full_name || user?.username || ''), at: new Date().toISOString() }));
+      // put the pieces back into the godown (same batch row; created again if it was fully used)
+      const byBatch = new Map<string, SlipLine[]>(); lines.forEach(l => byBatch.set(l.batch, [...(byBatch.get(l.batch) || []), l]));
+      for (const [batch, ls] of byBatch) {
+        const add = ls.reduce((a, l) => a + l.qty, 0);
+        const { data: cur } = await supabase.from('pommys_ready_stock').select('*').eq('batch_code', batch).limit(1);
+        const sizes: SizeMap = cur && cur[0] ? godownSizes(cur[0], Math.floor(num(cur[0].ready_pieces))) : {};
+        ls.forEach(l => { sizes[l.size] = (sizes[l.size] || 0) + l.qty; });
+        if (cur && cur[0]) { const { error } = await supabase.from('pommys_ready_stock').update({ ready_pieces: Math.floor(num(cur[0].ready_pieces)) + add }).eq('id', cur[0].id); if (error) throw error; }
+        else { const { error } = await supabase.from('pommys_ready_stock').insert([{ batch_code: batch, model_name: ls[0].model, design_no: ls[0].design, color: ls[0].color, ready_pieces: add }]); if (error) throw error; }
+        try { await saveSizeUpdates({ [batch]: sizes }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை.', 'warn'); }
+      }
+      logAction(`Return Slip ${slip.no} (Bill ${billSel.no}): ${billSel.party} ${slipPcs(slip)} pcs`);
+      notify(`✅ Return ${slip.no}: ${slipPcs(slip)} Pcs Godown-க்குத் திரும்பியது.`);
+      setLast(slip); setSlips(x => [...x, slip]); setRetBy({}); setRetSlip(''); setNote('');
+      await onDone();
+    } catch (err: any) { notify('Return தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
+  };
+
+  const create = async () => {
+    if (cart.length === 0) return notify('Slip-ல் எந்த Item-உம் இல்லை.', 'err');
+    if (!dest) return notify(kind === 'Showroom' ? 'Showroom தேர்வு செய்யவும்.' : 'Party பெயர் உள்ளிடவும்.', 'err');
+    setBusy(true);
+    const done: { id: any; prev: number; batch: string; prevSizes: SizeMap }[] = [];
+    let challan = '';
+    try {
+      // 1) fresh read + validate everything before touching stock
+      const groups = new Map<string, SlipLine[]>();
+      cart.forEach(l => groups.set(l.batch, [...(groups.get(l.batch) || []), l]));
+      const plan: { cur: any; avail: SizeMap; take: SizeMap; pcs: number }[] = [];
+      for (const [batch, ls] of groups) {
+        const row = readyList.find(r => r.batch_code === batch);
+        if (!row) throw new Error(`Batch ${batch} கிடைக்கவில்லை.`);
+        const { data: cur, error: ce } = await supabase.from('pommys_ready_stock').select('*').eq('id', row.id).limit(1);
+        if (ce || !cur || !cur[0]) throw ce || new Error(`Batch ${batch} கிடைக்கவில்லை.`);
+        const have = Math.floor(num(cur[0].ready_pieces)); const av = godownSizes(cur[0], have);
+        const take: SizeMap = {}; ls.forEach(l => { take[l.size] = (take[l.size] || 0) + l.qty; });
+        for (const k of Object.keys(take)) if (take[k] > (av[k] || 0)) throw new Error(`${batch} Size ${k === NO_SIZE ? '—' : k}: Godown-ல் ${av[k] || 0} Pcs மட்டுமே உள்ளது.`);
+        const p = sumSizes(take); if (p > have) throw new Error(`${batch}: Godown-ல் ${have} Pcs மட்டுமே உள்ளது.`);
+        plan.push({ cur: cur[0], avail: av, take, pcs: p });
+      }
+      // 2) slip number from the latest file
+      const slip = await addSlip(no => ({ no, date: date || todayStr(), kind, party: dest, note: note.trim(), lines: cart.map(l => ({ ...l, size: l.size === NO_SIZE ? '-' : l.size })), by: String(user?.full_name || user?.username || ''), at: new Date().toISOString() }));
+      challan = slip.no;
+      // 3) reduce stock (and write the showroom transfer rows for Showroom slips); undo everything if anything fails
+      for (const p of plan) {
+        if (kind === 'Showroom') {
+          const rows = Object.keys(p.take).filter(k => p.take[k] > 0).map(k => ({
+            challan_no: challan, transfer_date: slip.date, showroom_name: dest, batch_code: p.cur.batch_code, design_no: p.cur.design_no || '-', color: p.cur.color || '-',
+            model_name: p.cur.model_name || '-', size_details: k === NO_SIZE ? '-' : `Size ${k}`, transferred_pieces: p.take[k], status: 'Transferred to Showroom'
+          }));
+          const { error } = await supabase.from('pommys_showroom_transfers').insert(rows);
+          if (error) throw error;
+        }
+        const { error: ue } = await supabase.from('pommys_ready_stock').update({ ready_pieces: Math.floor(num(p.cur.ready_pieces)) - p.pcs }).eq('id', p.cur.id);
+        if (ue) { if (kind === 'Showroom') await supabase.from('pommys_showroom_transfers').delete().eq('challan_no', challan).eq('batch_code', p.cur.batch_code); throw ue; }
+        done.push({ id: p.cur.id, prev: Math.floor(num(p.cur.ready_pieces)), batch: p.cur.batch_code, prevSizes: p.avail });
+        const rest: SizeMap = {}; Object.keys(p.avail).forEach(k => { rest[k] = p.avail[k] - (p.take[k] || 0); });
+        try { await saveSizeUpdates({ [p.cur.batch_code]: rest }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை (Pcs சரியாக குறைந்துள்ளது).', 'warn'); }
+      }
+      logAction(`Packing Slip ${challan}: ${kind === 'Bill' ? 'Bill' : 'Transfer'} → ${dest} ${slipPcs(slip)} pcs (${fmtSizes(Object.fromEntries(plan.flatMap(p => Object.entries(p.take))))})`);
+      notify(`✅ Packing Slip ${challan}: ${slipPcs(slip)} Pcs → ${dest}. Godown Stock குறைந்தது.`);
+      setLast(slip); setSlips(s => [...s, slip]); setCart([]); setNote(''); setBy({}); setBatchId('');
+      await onDone();
+    } catch (err: any) {
+      // undo stock already reduced; the half-written slip (if any) is removed too
+      for (const d of done) { try { await supabase.from('pommys_ready_stock').update({ ready_pieces: d.prev }).eq('id', d.id); await saveSizeUpdates({ [d.batch]: d.prevSizes }); } catch { /* best effort */ } }
+      if (challan) { try { await supabase.from('pommys_showroom_transfers').delete().eq('challan_no', challan); } catch { /* */ } try { const { readJson, writeJson } = await import('../lib/masterStore'); const j: any = await readJson<any>('store/slips.json'); await writeJson('store/slips.json', { slips: (j.slips || []).filter((s: any) => s.no !== challan) }); } catch { /* */ } }
+      notify('Packing Slip தோல்வி (Stock மாறவில்லை): ' + errMsg(err), 'err');
+    } finally { setBusy(false); }
+  };
+
+  const slipButtons = (s: PackingSlip) => (
+    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+      <button type="button" aria-label={`Slip CSV ${s.no}`} onClick={() => slipCsv(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px' }}>⬇️ CSV</button>
+      <button type="button" aria-label={`Slip Excel ${s.no}`} onClick={() => slipXlsx(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>⬇️ Excel</button>
+    </div>
+  );
+  const slipDoc = (s: PackingSlip) => ({ title: `Packing Slip ${s.no}`, subtitle: `${s.party} • ${fmtDate(s.date)}`, headers: ['Item', 'Design', 'Colour', 'Size', 'Qty', 'Rate ₹'], rows: s.lines.map(l => [l.model, l.design, l.color, l.size, l.qty, l.rate || '-']), footer: [`மொத்தம்: ${slipPcs(s)} Pcs`] });
+
+  return (
+    <div style={styles.card}>
+      <h4 style={{ margin: '0 0 6px 0', color: '#0f172a' }}>📦 Packing Slip — Showroom Transfer / Party Billing / Return</h4>
+      <p style={{ fontSize: '12px', color: '#64748b', margin: '0 0 12px' }}>Godown Stock-ஐத் தேர்ந்து Slip-ல் சேர்க்கவும். Slip உருவாக்கியவுடன் Godown Stock தானாகக் குறையும்; CSV / Excel-ஆக Download செய்து Busy-ல் Bill ஆக Import செய்யலாம்.</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '12px', marginBottom: '12px' }}>
+        <div>
+          <label style={styles.label}>Slip Type</label>
+          <select aria-label="Slip Type" value={kind} onChange={e => setKind(e.target.value as SlipKind)} style={styles.input}>
+            <option value="Showroom">🚚 Showroom Transfer</option>
+            <option value="Bill">🧾 Party Bill (நேரடி விற்பனை)</option>
+            <option value="Return">↩️ Return (Party Bill திரும்பியது)</option>
+          </select>
+        </div>
+        {kind === 'Showroom' ? (
+          <div>
+            <label style={styles.label}>Showroom *</label>
+            <select aria-label="Slip Showroom" value={showroom} onChange={e => setShowroom(e.target.value)} style={styles.input}>
+              {showrooms.length === 0 && <option value="">-- Showroom சேர்க்கவும் --</option>}
+              {showrooms.map((s, i) => <option key={i} value={s.showroom_name}>{s.showroom_name}</option>)}
+            </select>
+          </div>
+        ) : isRet ? (
+          <div>
+            <label style={styles.label}>எந்த Bill Slip? *</label>
+            <select aria-label="Return Bill Slip" value={retSlip} onChange={e => { setRetSlip(e.target.value); setRetBy({}); }} style={styles.input}>
+              <option value="">-- Bill Slip தேர்வு --</option>
+              {[...billSlips].reverse().map(b => <option key={b.no} value={b.no}>{b.no} — {b.party} ({fmtDate(b.date)})</option>)}
+            </select>
+          </div>
+        ) : (
+          <div>
+            <label style={styles.label}>Party பெயர் *</label>
+            <input aria-label="Slip Party" list="slip-parties" type="text" placeholder="Party / Customer" value={party} onChange={e => setParty(e.target.value)} style={styles.input} />
+            <datalist id="slip-parties">{parties.map(p => <option key={p} value={p} />)}</datalist>
+          </div>
+        )}
+        <div><label style={styles.label}>Date</label><input aria-label="Slip Date" type="date" value={date} onChange={e => setDate(e.target.value)} style={styles.input} /></div>
+        <div><label style={styles.label}>Note (Optional)</label><input aria-label="Slip Note" type="text" value={note} onChange={e => setNote(e.target.value)} style={styles.input} /></div>
+      </div>
+      {isRet && billSel && (
+        <div style={{ marginBottom: '12px' }}>
+          <TableWrap minWidth={600}>
+            <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Item', 'Design', 'Colour', 'Size', 'Billed', 'திரும்பப் பெறலாம்', 'திரும்பிய Pcs'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <tbody>{billSel.lines.map((l, i) => (
+              <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                <td style={styles.td}>{l.model}</td><td style={styles.td}>{l.design}</td><td style={styles.td}>{l.color}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{l.size === NO_SIZE || l.size === '-' ? '—' : l.size}</td>
+                <td style={styles.td}>{l.qty}</td><td style={styles.td}>{left(billSel, l)}</td>
+                <td style={styles.td}><input aria-label={`Return Qty ${i + 1}`} type="number" min={0} max={left(billSel, l)} value={retBy[String(i)] || ''} onChange={e => setRetBy(p => ({ ...p, [String(i)]: e.target.value }))} style={{ ...styles.tblInput, width: 70 }} /></td>
+              </tr>))}</tbody>
+          </TableWrap>
+          <button type="button" aria-label="Create Return Slip" disabled={busy} onClick={() => createReturn().catch(() => notify('திரும்பும் Pcs அதிகம் உள்ளது.', 'err'))} style={{ ...styles.primaryBtn, background: '#7c3aed', marginTop: 10 }}>{busy ? 'Saving...' : '↩️ Return Slip உருவாக்கு (Godown Stock கூடும்)'}</button>
+        </div>
+      )}
+      {!isRet && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '12px' }}>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <label style={styles.label}>Ready Stock Batch</label>
+          <select aria-label="Slip Batch" value={batchId} onChange={e => { setBatchId(e.target.value); setBy({}); }} style={styles.input}>
+            <option value="">-- Choose Batch --</option>
+            {readyList.map(r => <option key={r.id} value={r.id}>{r.model_name}{r.design_no && r.design_no !== '-' ? ` | ${r.design_no}` : ''}{r.color && r.color !== '-' ? ` (${r.color})` : ''} — {r.ready_pieces} Pcs [{r.batch_code}]</option>)}
+          </select>
+        </div>
+        {sel && (
+          <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            {Object.keys(avail).length === 0 ? <span style={{ fontSize: '12px', color: '#b91c1c' }}>இந்த Batch முழுவதும் Slip-ல் சேர்க்கப்பட்டது.</span> : <>
+              <SizeQty avail={avail} value={by} onChange={setBy} placeholder="0" />
+              <button type="button" onClick={() => setBy(Object.fromEntries(Object.entries(avail).map(([k, v]) => [k, String(v)])))} style={{ ...styles.secondaryBtn, padding: '6px 12px' }}>All</button>
+              <button type="button" aria-label="Add to Slip" onClick={addToCart} style={{ ...styles.primaryBtn, padding: '8px 14px' }}>➕ Slip-ல் சேர்</button>
+            </>}
+          </div>
+        )}
+      </div>}
+      {!isRet && cart.length > 0 && (
+        <div style={{ marginTop: '14px' }}>
+          <TableWrap minWidth={640}>
+            <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Item', 'Design', 'Colour', 'Size', 'Qty', 'Rate', ''].map((h, i) => <th key={i} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <tbody>
+              {cart.map((l, i) => (
+                <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                  <td style={styles.td}>{l.model}</td><td style={styles.td}>{l.design}</td><td style={styles.td}>{l.color}</td>
+                  <td style={{ ...styles.td, fontWeight: 'bold' }}>{l.size === NO_SIZE ? '—' : l.size}</td>
+                  <td style={{ ...styles.td, fontWeight: 'bold', color: '#059669' }}>{l.qty}</td>
+                  <td style={styles.td}>{l.rate ? `₹${l.rate}` : '-'}</td>
+                  <td style={styles.td}><button type="button" aria-label={`Remove slip line ${i + 1}`} onClick={() => setCart(c => c.filter((_, j) => j !== i))} style={styles.dangerBtn}>✕</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginTop: '10px' }}>
+            <b>மொத்தம்: {fmtPcs(cartPcs)} Pcs</b>
+            <button type="button" aria-label="Create Packing Slip" disabled={busy} onClick={create} style={{ ...styles.primaryBtn, background: '#059669' }}>{busy ? 'Saving...' : '📦 Packing Slip உருவாக்கு (Stock குறையும்)'}</button>
+          </div>
+        </div>
+      )}
+      {last && (
+        <div style={{ marginTop: '14px', borderLeft: '4px solid #059669', background: '#f0fdf4', padding: '10px 12px', borderRadius: 6 }}>
+          <b>✅ {last.no}</b> <span style={{ color: '#64748b', fontSize: '12px' }}>{last.party} • {fmtDate(last.date)} • {fmtPcs(slipPcs(last))} Pcs</span>
+          <div style={{ marginTop: '6px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>{slipButtons(last)}<ShareBar doc={slipDoc(last)} /></div>
+        </div>
+      )}
+      <div style={{ marginTop: '16px' }}>
+        <b style={{ fontSize: '13px' }}>🗂️ முந்தைய Packing Slips</b>
+        <TableWrap minWidth={640}>
+          <thead><tr style={{ background: '#334155', color: 'white' }}>{['Slip No', 'Date', 'Type', 'Party / Showroom', 'Pcs', 'Download'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+          <tbody>
+            {slips.length === 0 ? <EmptyRow cols={6} text="Packing Slip இன்னும் இல்லை." /> : [...slips].reverse().slice(0, 50).map(s => (
+              <tr key={s.no} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                <td style={styles.td}><b>{s.no}</b></td><td style={styles.td}>{fmtDate(s.date)}</td><td style={styles.td}>{s.kind === 'Bill' ? '🧾 Bill' : s.kind === 'Return' ? '↩️ Return' : '🚚 Transfer'}</td>
+                <td style={styles.td}>{s.party}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{fmtPcs(slipPcs(s))}</td><td style={styles.td}>{slipButtons(s)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </TableWrap>
+      </div>
+    </div>
+  );
+}
