@@ -17,9 +17,15 @@ export interface OrderStock {
   cats: Record<string, StockCat>;
 }
 
-/** Central Godown stock, one row per Batch × Size (same rules as the Ready Stock page) – used by the Order / Indent form */
-export async function loadOrderStock(): Promise<OrderStock> {
-  const ready = (await fetchAll('pommys_ready_stock', '*')).filter((r: any) => num(r.ready_pieces) > 0);
+/**
+ * Central Godown stock, one row per Batch × Size (same rules as the Ready Stock page) – used by the Order / Indent form.
+ * source 'WIP' = pieces still in production (pommys_production_wip, any stage before Ready Stock) – the "On Process" page.
+ */
+export async function loadOrderStock(source: 'READY' | 'WIP' = 'READY'): Promise<OrderStock> {
+  const isWip = source === 'WIP';
+  const ready = isWip
+    ? (await fetchAll('pommys_production_wip', '*', (q: any) => q.neq('current_status', 'Ready Stock'))).filter((r: any) => num(r.total_pieces) > 0).map((r: any) => ({ ...r, ready_pieces: r.total_pieces }))
+    : (await fetchAll('pommys_ready_stock', '*')).filter((r: any) => num(r.ready_pieces) > 0);
   const [meta, names, cats, ledger, cut, dm] = await Promise.all([
     loadBatchMeta(ready.map((r: any) => ({ batch_code: r.batch_code || '', model_name: r.model_name }))).catch(() => ({} as any)),
     loadBatchNames().catch(() => ({} as Record<string, string>)),
@@ -36,7 +42,7 @@ export async function loadOrderStock(): Promise<OrderStock> {
   ready.forEach((r: any) => {
     const m = sizesFor(r.batch_code, Math.floor(num(r.ready_pieces)), ledger, cut);
     const keys = Object.keys(m).length ? Object.keys(m).sort(sortSizes) : [NO_SIZE];
-    keys.forEach(k => { const have = Object.keys(m).length ? m[k] : Math.floor(num(r.ready_pieces)); if (have > 0) stock.push({ key: `${r.batch_code}|${k}`, r, size: k, left: have }); });
+    keys.forEach(k => { const have = Object.keys(m).length ? m[k] : Math.floor(num(r.ready_pieces)); if (have > 0) stock.push({ key: `${r.batch_code}|${k}`, r, size: k, left: have, ...(isWip ? { stage: String(r.current_status || '') } : {}) }); });
   });
   return { stock, labelOf, colorOf, designOf, infoOf, names, cats };
 }

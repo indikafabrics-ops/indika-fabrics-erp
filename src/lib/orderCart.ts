@@ -10,6 +10,8 @@ export interface CartLine {
   model: string; design: string; size: string; qty: number;
   /** Catalog stock tab the Pcs were taken from ('' = every godown category) */
   cat: string;
+  /** 'WIP' = booked against pieces still in production (the On Process page) */
+  src?: 'WIP';
   /** Assorted / Light / Dark / Medium or a particular colour */
   pref: string;
   remark: string;
@@ -30,14 +32,17 @@ export const clearCart = () => saveCart([]);
 const uid = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** adds Pcs; the same Item + Size from the same stock tab is merged into one line */
-export function addToCart(items: { model: string; design: string; size: string; qty: number; cat: string }[]): void {
+export function addToCart(items: { model: string; design: string; size: string; qty: number; cat: string; src?: 'WIP' }[]): void {
   const cart = loadCart();
   items.forEach(it => {
-    const hit = cart.find(l => l.model === it.model && l.design === it.design && l.size === it.size && l.cat === it.cat && l.pref === 'Assorted' && !l.remark);
+    const hit = cart.find(l => l.model === it.model && l.design === it.design && l.size === it.size && l.cat === it.cat && l.src === it.src && l.pref === 'Assorted' && !l.remark);
     if (hit) hit.qty += it.qty; else cart.push({ id: uid(), ...it, pref: 'Assorted', remark: '' });
   });
   saveCart(cart);
 }
+/** Pcs of this Item + Size (+ stock tab) already in the cart – the Order column may only offer what is still free */
+export const inCartQty = (cart: CartLine[], model: string, design: string, size: string, cat: string, src?: 'WIP') =>
+  cart.filter(l => l.model === model && l.design === design && l.size === size && l.cat === cat && l.src === src).reduce((a, l) => a + l.qty, 0);
 export const newCartId = uid;
 
 export function useCart(): CartLine[] {

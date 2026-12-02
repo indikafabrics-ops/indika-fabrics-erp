@@ -12,7 +12,7 @@ import { NO_SIZE } from './sizeLedger';
  * An order never touches stock.  Stock is reduced only when the Office turns the order into a Packing Slip
  * (the slip carries `orderNo`, so one order can never be billed twice).
  */
-export type OrderStatus = 'SUBMITTED' | 'PROCESSING' | 'BILLED' | 'REJECTED' | 'CANCELLED';
+export type OrderStatus = 'SUBMITTED' | 'PROCESSING' | 'PARTLY' | 'BILLED' | 'REJECTED' | 'CANCELLED';
 export interface OrderEvent { t: string; by: string; at: string; note?: string }
 export interface Order {
   no: string; date: string; party: string; partyPhone?: string; partyGst?: string; note: string; lines: SlipLine[];
@@ -24,6 +24,10 @@ export interface Order {
   kind?: 'ORDER' | 'INDENT'; showroom?: string;
   /** Showroom confirms the goods reached it */
   received?: { at: string; by: string };
+  /** a customer's own order needs the Salesman's approval first (Admin can approve at any stage) */
+  salesmanOk?: { by: string; at: string };
+  /** all slips made from this order (a partly ready order gets more than one) */
+  slipNos?: string[];
 }
 const PATH = 'store/orders.json';
 const LOCK_MS = 10 * 60 * 1000; // an abandoned lock can be taken over after 10 minutes
@@ -65,33 +69,77 @@ export async function updateOrder(no: string, fn: (o: Order) => Order | null): P
 
 const ev = (o: Order, t: string, by: string, note?: string): OrderEvent[] => [...(o.events || []), { t, by, at: new Date().toISOString(), ...(note ? { note } : {}) }];
 
-/** Office takes the order to make its slip. Returns the order, or null if somebody else already has it. */
+/** Office takes the order to make a slip. Returns the order, or null if somebody else already has it. */
 export async function claimOrder(no: string, by: string): Promise<Order | null> {
   return updateOrder(no, o => {
+    const open = o.status === 'SUBMITTED' || o.status === 'PARTLY';
     const stale = o.status === 'PROCESSING' && (o.lockedBy === by || Date.now() - Date.parse(o.lockedAt || '') > LOCK_MS);
-    if (o.status !== 'SUBMITTED' && !stale) return null;
+    if (!open && !stale) return null;
     const at = new Date().toISOString();
     return { ...o, status: 'PROCESSING', lockedBy: by, lockedAt: at, events: ev(o, 'CLAIM', by) };
   });
 }
-export const releaseOrder = (no: string, by: string) => updateOrder(no, o => (o.status === 'PROCESSING' && o.lockedBy === by ? { ...o, status: 'SUBMITTED', lockedBy: undefined, lockedAt: undefined, events: ev(o, 'RELEASE', by) } : null));
-export const markOrderBilled = (no: string, slipNo: string, by: string) => updateOrder(no, o => (o.status === 'BILLED' ? null : { ...o, status: 'BILLED', slipNo, lockedBy: undefined, lockedAt: undefined, events: ev(o, 'BILLED', by, slipNo) }));
+/** back to the waiting state (nothing billed yet → Pending, some billed → Partly) */
+const idle = (o: Order): OrderStatus => ((o.slipNos || []).length > 0 ? 'PARTLY' : 'SUBMITTED');
+export const releaseOrder = (no: string, by: string) => updateOrder(no, o => (o.status === 'PROCESSING' && o.lockedBy === by ? { ...o, status: idle(o), lockedBy: undefined, lockedAt: undefined, events: ev(o, 'RELEASE', by) } : null));
+/** a slip was made from this order; whether it is now fully billed is worked out from the slips (effectiveStatus) */
+export const markOrderBilled = (no: string, slipNo: string, by: string) => updateOrder(no, o => ((o.slipNos || []).includes(slipNo) ? null : { ...o, status: 'PARTLY', slipNo, slipNos: [...(o.slipNos || []), slipNo], lockedBy: undefined, lockedAt: undefined, events: ev(o, 'SLIP', by, slipNo) }));
 export const rejectOrder = (no: string, by: string, reason: string) => updateOrder(no, o => (o.status === 'SUBMITTED' ? { ...o, status: 'REJECTED', reason, events: ev(o, 'REJECT', by, reason) } : null));
-export const confirmReceived = (no: string, by: string) => updateOrder(no, o => (o.kind === 'INDENT' && o.status === 'BILLED' && !o.received ? { ...o, received: { at: new Date().toISOString(), by }, events: ev(o, 'RECEIVED', by) } : null));
-/** Office / Admin corrects a pending order (Pcs, Colour, Rate, Remarks, delete lines) before approving it */
+export const confirmReceived = (no: string, by: string) => updateOrder(no, o => (o.kind === 'INDENT' && (o.slipNos || []).length > 0 && !o.received ? { ...o, received: { at: new Date().toISOString(), by }, events: ev(o, 'RECEIVED', by) } : null));
+/** Salesman approves a customer's own order (Office then makes the slip) */
+export const approveBySalesman = (no: string, by: string) => updateOrder(no, o => (o.status === 'SUBMITTED' && !o.salesmanOk ? { ...o, salesmanOk: { by, at: new Date().toISOString() }, events: ev(o, 'SALESMAN_OK', by) } : null));
+/** Office / Admin corrects a pending order (Pcs, Colour, Rate, Remarks, add / delete lines) before approving it */
 export const editOrder = (no: string, by: string, patch: { lines: SlipLine[]; note: string; expected?: string }, summary: string) => updateOrder(no, o => (o.status === 'SUBMITTED' && patch.lines.length > 0 ? { ...o, lines: patch.lines, note: patch.note, expected: patch.expected || undefined, events: ev(o, 'EDIT', by, summary) } : null));
 export const cancelOrder = (no: string, by: string) => updateOrder(no, o => (o.status === 'SUBMITTED' ? { ...o, status: 'CANCELLED', events: ev(o, 'CANCEL', by) } : null));
 
-/**
- * The real status: an order is BILLED only while a slip (not deleted) carries its number.
- * If that slip was deleted later, the order opens again.
- */
-export function effectiveStatus(o: Order, slips: PackingSlip[]): { status: OrderStatus; slipNo?: string; reopened?: boolean } {
-  const s = slips.find(x => !x.void && x.orderNo === o.no);
-  if (s) return { status: 'BILLED', slipNo: s.no };
-  if (o.status === 'BILLED') return { status: 'SUBMITTED', reopened: true };
-  return { status: o.status };
+/** an item is the same item whatever batch / colour it was taken from */
+export const lineKey = (l: Pick<SlipLine, 'model' | 'design' | 'size'>) => `${l.model}|${l.design}|${l.size}`;
+export interface Balance { key: string; model: string; design: string; size: string; ordered: number; billed: number; left: number; wip: boolean; stage?: string }
+/** per item: ordered, billed so far (all non-deleted slips of this order) and what is still to be given */
+export function orderBalance(o: Order, slips: PackingSlip[]): Balance[] {
+  const billed = new Map<string, number>();
+  slips.filter(s => !s.void && s.orderNo === o.no && s.kind !== 'Return').forEach(s => s.lines.forEach(l => billed.set(lineKey(l), (billed.get(lineKey(l)) || 0) + l.qty)));
+  const rows = new Map<string, Balance>();
+  o.lines.forEach(l => {
+    const k = lineKey(l); const r = rows.get(k);
+    if (r) { r.ordered += l.qty; r.wip = r.wip && l.src === 'WIP'; } else rows.set(k, { key: k, model: l.model, design: l.design, size: l.size, ordered: l.qty, billed: 0, left: 0, wip: l.src === 'WIP', stage: l.stage });
+  });
+  rows.forEach(r => { r.billed = billed.get(r.key) || 0; r.left = Math.max(0, r.ordered - r.billed); });
+  return Array.from(rows.values());
 }
+export const PARTLY_LATE_DAYS = 15;
+/** pieces already promised (booked) against production by orders that are still open – per model|design|size */
+export function wipBooked(orders: Order[], slips: PackingSlip[]): Map<string, number> {
+  const m = new Map<string, number>();
+  orders.filter(o => o.status !== 'REJECTED' && o.status !== 'CANCELLED').forEach(o => orderBalance(o, slips).filter(b => b.wip && b.left > 0).forEach(b => m.set(b.key, (m.get(b.key) || 0) + b.left)));
+  return m;
+}
+
+/**
+ * The real status, worked out from the slips (a deleted slip opens the order again):
+ * every item given → BILLED, only some → PARTLY (the rest waits, e.g. for production), none → as stored.
+ */
+export function effectiveStatus(o: Order, slips: PackingSlip[]): { status: OrderStatus; slipNo?: string; slipNos: string[]; reopened?: boolean; left: number; leftWip: number; late?: boolean } {
+  const mine = slips.filter(x => !x.void && x.orderNo === o.no);
+  const slipNos = mine.map(x => x.no);
+  const bal = orderBalance(o, slips);
+  const left = bal.reduce((a, b) => a + b.left, 0), leftWip = bal.filter(b => b.wip).reduce((a, b) => a + b.left, 0);
+  const late = leftWip > 0 && Date.now() - Date.parse(o.at || o.date) > PARTLY_LATE_DAYS * 24 * 3600 * 1000;
+  const base = { slipNos, slipNo: slipNos[slipNos.length - 1], left, leftWip, late };
+  if (o.status === 'REJECTED' || o.status === 'CANCELLED') return { ...base, status: o.status };
+  if (mine.length > 0) return { ...base, status: left === 0 ? 'BILLED' : 'PARTLY' };
+  if (o.status === 'BILLED' || o.status === 'PARTLY') return { ...base, status: 'SUBMITTED', reopened: true };
+  return { ...base, status: o.status };
+}
+/** Office gives up the part still waiting for production (customer will not wait) */
+export const releaseWip = (no: string, by: string, slips: PackingSlip[]) => updateOrder(no, o => {
+  if (o.status === 'PROCESSING') return null;
+  const bal = new Map(orderBalance(o, slips).map(b => [b.key, b]));
+  const lines = o.lines.map(l => (l.src === 'WIP' ? { ...l, qty: Math.min(l.qty, bal.get(lineKey(l))?.billed || 0) } : l)).filter(l => l.qty > 0);
+  if (lines.length === o.lines.length && lines.every((l, i) => l.qty === o.lines[i].qty)) return null;
+  const cancelAll = lines.length === 0;
+  return { ...o, lines: cancelAll ? o.lines : lines, status: cancelAll ? 'CANCELLED' : o.status, events: ev(o, 'RELEASE_WIP', by) };
+});
 
 export const orderPcs = (o: Pick<Order, 'lines'>) => o.lines.reduce((a, l) => a + l.qty, 0);
 export const orderValue = (o: Pick<Order, 'lines'>) => Math.round(o.lines.reduce((a, l) => a + l.qty * (l.rate || 0), 0) * 100) / 100;
@@ -99,6 +147,7 @@ export const orderValue = (o: Pick<Order, 'lines'>) => Math.round(o.lines.reduce
 export const STATUS_LABEL: Record<OrderStatus, { text: string; bg: string; color: string }> = {
   SUBMITTED: { text: 'Pending', bg: '#fef3c7', color: '#92400e' },
   PROCESSING: { text: 'Slip தயாராகிறது', bg: '#dbeafe', color: '#1e40af' },
+  PARTLY: { text: 'பாதி அனுப்பப்பட்டது', bg: '#ede9fe', color: '#5b21b6' },
   BILLED: { text: 'Billed ✔', bg: '#dcfce7', color: '#166534' },
   REJECTED: { text: 'Rejected', bg: '#fee2e2', color: '#991b1b' },
   CANCELLED: { text: 'Cancelled', bg: '#e2e8f0', color: '#475569' }

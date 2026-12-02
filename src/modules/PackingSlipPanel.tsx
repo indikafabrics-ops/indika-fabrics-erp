@@ -16,7 +16,7 @@ import { printDoc } from '../lib/share';
 import { outboxAdd } from '../lib/outbox';
 import { STOCK_CATS, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
 import { nameFor } from '../lib/batchNames';
-import { addOrder, loadOrders, claimOrder, releaseOrder, markOrderBilled, orderDoc, orderPcs, orderValue, PREFILL_KEY, NEW_ORDER_KEY, ORDER_ITEM_KEY, type Order } from '../lib/orders';
+import { addOrder, loadOrders, claimOrder, releaseOrder, markOrderBilled, orderBalance, lineKey as orderLineKey, orderDoc, orderPcs, orderValue, PREFILL_KEY, NEW_ORDER_KEY, ORDER_ITEM_KEY, type Order } from '../lib/orders';
 import ShareBar from '../components/ShareBar';
 import OrderPicker from './OrderPicker';
 import type { ShareDoc } from '../lib/share';
@@ -37,6 +37,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
   const isSales = normalizeRole(user?.role) === 'SALESMAN'; // Salesman only takes Orders; the Office turns them into slips
   const [kind, setKind] = useState<SlipKind | 'Move' | 'Order'>('Showroom');
   const [fromOrder, setFromOrder] = useState<Order | null>(null); // order being turned into a slip
+  const [fromSlips, setFromSlips] = useState<PackingSlip[]>([]); // slips already made from it (a partly ready order gets several)
   const [lastOrder, setLastOrder] = useState<Order | null>(null);
   const [expected, setExpected] = useState('');
   const [focusItem, setFocusItem] = useState<{ model: string; design: string } | null>(null); // from the Catalog's Order button
@@ -189,9 +190,9 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       const no = sessionStorage.getItem(PREFILL_KEY);
       if (!no) return;
       sessionStorage.removeItem(PREFILL_KEY);
-      loadOrders().then(all => {
+      Promise.all([loadOrders(), loadSlipsAll()]).then(([all, sl]) => {
         const o = all.find(x => x.no === no);
-        if (o && o.status === 'PROCESSING' && o.lockedBy === byName) { prefillDone.current = false; setFromOrder(o); }
+        if (o && o.status === 'PROCESSING' && o.lockedBy === byName) { prefillDone.current = false; setFromSlips(sl); setFromOrder(o); }
         else notify('இந்த Order-ஐ எடுக்க முடியவில்லை (வேறொருவர் எடுத்திருக்கலாம்). Sales Orders-ல் பார்க்கவும்.', 'err');
       }).catch(() => notify('Order படிக்க முடியவில்லை.', 'err'));
     } catch { /* ignore */ }
@@ -202,25 +203,31 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
     prefillDone.current = true;
     const short: string[] = []; const out: BillRow[] = [];
     const put = new Map<string, number>(); const remarks: string[] = [];
+    const left = new Map(orderBalance(fromOrder, fromSlips).map(b => [b.key, b.left]));
     fromOrder.lines.forEach(l => {
+      const k = orderLineKey(l); const want = Math.min(l.qty, left.get(k) || 0);
+      if (want <= 0) return; // already given by an earlier slip
+      left.set(k, (left.get(k) || 0) - want);
       const x = byKey.get(`${l.batch}|${l.size}`);
-      const sameItem = x ? stockRows.filter(y => labelOf(y) === labelOf(x) && y.size === l.size) : [];
-      // a colour wish (Assorted / Light / Dark / Medium) may be filled from any colour of the same item
-      const order = l.pref ? [x!, ...sameItem.filter(y => y.key !== x!.key).sort((a, b) => b.left - a.left)].filter(Boolean) : (x ? [x] : []);
-      if (order.length === 0) { short.push(`${l.model} ${l.design === '-' ? '' : l.design} ${l.size} ×${l.qty} (Stock இல்லை)`); return; }
-      let need = l.qty;
+      const same = stockRows.filter(y => String(y.r.model_name) === l.model && designOf(y.r) === l.design && y.size === l.size).sort((a, b) => b.left - a.left);
+      // a colour wish, or pieces booked in production (now ready, maybe in another batch), may be filled from any colour of the same item
+      const flexible = !!l.pref || l.src === 'WIP' || !x;
+      const order = flexible ? [...(x ? [x] : []), ...same.filter(y => !x || y.key !== x.key)] : [x!];
+      const nm = `${l.model} ${l.design === '-' ? '' : l.design} ${l.size}`;
+      if (order.length === 0) { short.push(`${nm} ×${want} (${l.src === 'WIP' ? 'இன்னும் Production-ல் / Stock வரவில்லை' : 'Stock இல்லை'})`); return; }
+      let need = want;
       for (const y of order) { const room = y.left - (put.get(y.key) || 0); const t = Math.min(need, Math.max(0, room)); if (t > 0) { put.set(y.key, (put.get(y.key) || 0) + t); need -= t; } if (need <= 0) break; }
-      if (need > 0) short.push(`${labelOf(order[0])} ${l.size}: ${l.qty} கேட்டது, ${l.qty - need} மட்டுமே கிடைத்தது`);
-      if (l.pref) short.push(`${labelOf(order[0])} ${l.size}: Colour விருப்பம் "${l.pref}" — Colour-ஐ சரிபார்க்கவும்`);
-      if (l.remark) remarks.push(`${labelOf(order[0])} ${l.size}: ${l.remark}`);
+      if (need > 0) short.push(`${nm}: ${want} வேண்டும், ${want - need} மட்டுமே கிடைத்தது${l.src === 'WIP' ? ' (மீதி Production-ல்)' : ''}`);
+      if (l.pref) short.push(`${nm}: Colour விருப்பம் "${l.pref}" — Colour-ஐ சரிபார்க்கவும்`);
+      if (l.remark) remarks.push(`${nm}: ${l.remark}`);
     });
     put.forEach((qn, key) => { const y = byKey.get(key)!; out.push({ q: labelOf(y), key, qty: String(qn) }); });
     if (fromOrder.kind === 'INDENT') { setKind('Showroom'); setShowroom(fromOrder.showroom || fromOrder.party); } else { setKind('Bill'); chooseParty(fromOrder.party); }
     setDate(todayStr()); setNote(`Order ${fromOrder.no}${fromOrder.note ? ' — ' + fromOrder.note : ''}${remarks.length ? ' | ' + remarks.join('; ') : ''}`);
     setRows([...out, blank()]);
-    if (short.length) notify('⚠️ Stock குறைவு — qty தானாகக் குறைக்கப்பட்டது:\n' + short.join('\n'), 'warn');
+    if (short.length) notify('⚠️ கவனிக்க — qty தானாகக் குறைக்கப்பட்டது / சரிபார்க்கவும்:\n' + short.join('\n'), 'warn');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromOrder, stockRows]);
+  }, [fromOrder, fromSlips, stockRows]);
   const dropFromOrder = async () => {
     if (fromOrder) { try { await releaseOrder(fromOrder.no, byName); } catch { /* ignore */ } }
     setFromOrder(null); resetBill(); chooseParty(''); setNote(''); notify('Order விடுவிக்கப்பட்டது (Pending-ல் மீண்டும் உள்ளது).');
@@ -319,7 +326,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       if (fromOrder) {
         const o = (await loadOrders()).find(x => x.no === fromOrder.no);
         if (!o || o.status !== 'PROCESSING' || o.lockedBy !== byName) throw new Error(`Order ${fromOrder.no} இப்போது உங்களிடம் இல்லை (மாற்றப்பட்டது / வேறொருவர் எடுத்தார்).`);
-        if ((await loadSlipsAll()).some(x => !x.void && x.orderNo === fromOrder.no)) throw new Error(`Order ${fromOrder.no}-க்கு ஏற்கனவே Slip உள்ளது.`);
+        if (orderBalance(o, await loadSlipsAll()).every(b => b.left === 0)) throw new Error(`Order ${fromOrder.no} முழுவதும் ஏற்கனவே அனுப்பப்பட்டுவிட்டது.`);
       }
       // 2) slip number from the latest file
       const slip = await addSlip(no => ({ no, date: date || todayStr(), kind: kind as SlipKind, ...(fromOrder ? { orderNo: fromOrder.no } : {}), party: dest, ...(kind === 'Bill' && partyRec ? { partyPhone: partyRec.phone, partyGst: partyRec.gst } : {}), note: note.trim(), ...(totals.discount ? { discount: totals.discount, ...(discPct ? { discountPct: discPct } : {}) } : {}), ...(totals.freight ? { freight: totals.freight } : {}), ...(totals.other ? { other: totals.other, otherLabel: otherLbl.trim() || 'Other charges' } : {}), ...(extras.gstPct ? { gstPct: extras.gstPct } : {}), ...(transport.trim() ? { transport: transport.trim() } : {}), ...(lr.trim() ? { lr: lr.trim() } : {}), ...(bundles.trim() ? { bundles: bundles.trim() } : {}), lines: cart.map(l => ({ ...l, size: l.size === NO_SIZE ? '-' : l.size })), by: String(user?.full_name || user?.username || ''), at: new Date().toISOString() }));

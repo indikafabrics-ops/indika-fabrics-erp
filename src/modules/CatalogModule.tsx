@@ -13,7 +13,7 @@ import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { STOCK_CATS, catOf, loadStockCats, type StockCat } from '../lib/stockCat';
 import { catalogLink, catalogListLink } from './PublicCatalog';
 import { ErrorBanner, Loading, notify, styles } from '../components/ui';
-import { addToCart, useCart } from '../lib/orderCart';
+import { addToCart, inCartQty, useCart } from '../lib/orderCart';
 
 function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; hideStockQty: boolean }) {
   const [designs, setDesigns] = useState<any[]>([]);
@@ -99,7 +99,7 @@ interface ColorLine { color: string; godown: number; showroom: number }
 interface GarmentCard { model: string; design: string; image: string; colorCount: number; colors: Map<string, ColorLine>; batches: Set<string>; names: Set<string>; material: string; fit: string; sizes: string; price: number; mrp: number; photos: string[]; swatches: Swatch[]; rates: { size: string; price: number; mrp: number }[]; sizeStock: Map<string, { godown: number; showroom: number }>; nameSizes: Map<string, SizeMap>; hideMain: boolean }
 
 /** Salesman "menu card": one card per Model + Design with photo, colors and live stock. */
-function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly = false }: { hideStockQty: boolean; canEdit: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean }) {
+function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly = false, hideMrp = false }: { hideStockQty: boolean; canEdit: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean; hideMrp?: boolean }) {
   const cart = useCart();
   const [qtyIn, setQtyIn] = useState<Record<string, Record<string, string>>>({}); // `${model}|${design}` → size → typed Pcs
   const [raw, setRaw] = useState<any>(null);
@@ -277,6 +277,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     const k = `${card.model}|${card.design}`; const q = qtyIn[k] || {};
     const items = visSizes(card).map(sz => ({ sz, n: Math.floor(Number(q[sz]) || 0) })).filter(x => x.n > 0);
     if (items.length === 0) return notify('ஏதேனும் ஒரு Size-க்கு Order Pcs உள்ளிடவும்.', 'err');
+    for (const x of items) { const have = card.sizeStock.get(x.sz)?.godown || 0; const used = inCartQty(cart, card.model, card.design, x.sz, catF === 'ALL' ? '' : catF); if (x.n + used > have) return notify(`Size ${x.sz}: Stock ${have} Pcs மட்டுமே (Cart-ல் ${used}).`, 'err'); }
     addToCart(items.map(x => ({ model: card.model, design: card.design, size: x.sz, qty: x.n, cat: catF === 'ALL' ? '' : catF })));
     setQtyIn(p => ({ ...p, [k]: {} }));
     notify(`🛒 ${items.reduce((t, x) => t + x.n, 0)} Pcs Cart-ல் சேர்க்கப்பட்டது.`);
@@ -318,7 +319,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           {card.material && <div>Material: <b>{card.material}</b></div>}
           {card.fit && <div>Fit: <b>{card.fit}</b></div>}
           {sizes.length === 0 && card.sizes && <div>Size: <b>{card.sizes}</b></div>}
-          {sizes.length === 0 && (mrpOnly ? card.mrp > 0 : card.price > 0) && <div>{!mrpOnly && <>Price: <b style={{ color: '#b91c1c' }}>₹{card.price}</b>{card.mrp > 0 && ' • '}</>}{card.mrp > 0 && <>MRP: <b>₹{card.mrp}</b></>}</div>}
+          {sizes.length === 0 && (mrpOnly ? card.mrp > 0 : card.price > 0) && <div>{!mrpOnly && <>Price: <b style={{ color: '#b91c1c' }}>₹{card.price}</b>{card.mrp > 0 && !hideMrp && ' • '}</>}{card.mrp > 0 && !hideMrp && <>MRP: <b>₹{card.mrp}</b></>}</div>}
         </div>
         {sizes.length > 0 && (
           <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden', marginBottom: 10, background: 'white' }}>
@@ -327,8 +328,9 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                 <tr style={{ background: 'linear-gradient(90deg,#0f172a,#334155)', color: 'white' }}>
                   <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 600 }}>Size</th>
                   {!hideStockQty && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Qty</th>}
+                  {hideStockQty && cartKind && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Stock</th>}
                   {!mrpOnly && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Rate</th>}
-                  {(mrpOnly || !cartKind) && <th style={{ padding: '7px 8px', fontWeight: 600 }}>MRP</th>}
+                  {(mrpOnly || (!cartKind && !hideMrp)) && <th style={{ padding: '7px 8px', fontWeight: 600 }}>MRP</th>}
                   {cartKind && <th style={{ padding: '7px 8px', fontWeight: 600, background: '#0f766e' }}>Order</th>}
                 </tr>
               </thead>
@@ -338,13 +340,15 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                   return (
                     <tr key={sz} style={{ background: i % 2 ? '#f8fafc' : 'white', textAlign: 'center', borderTop: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '6px 10px', textAlign: 'left' }}><span style={{ display: 'inline-block', minWidth: 34, textAlign: 'center', background: '#eef2ff', color: '#3730a3', fontWeight: 700, borderRadius: 6, padding: '2px 8px' }}>{sz}</span></td>
+                      {hideStockQty && cartKind && <td style={{ padding: '6px 8px' }}><span style={{ fontSize: 11, fontWeight: 700, color: st.godown > 0 ? '#166534' : '#b91c1c' }}>{st.godown > 0 ? '✅ Available' : '— None'}</span></td>}
                       {!hideStockQty && <td style={{ padding: '6px 8px' }}><span style={{ display: 'inline-block', minWidth: 36, borderRadius: 999, padding: '2px 10px', fontWeight: 700, background: st.godown > 0 ? '#dcfce7' : '#fee2e2', color: st.godown > 0 ? '#166534' : '#b91c1c' }}>{st.godown}</span></td>}
                       {!mrpOnly && <td style={{ padding: '6px 8px', color: '#b91c1c', fontWeight: 800, fontSize: 15 }}>{r.price ? `₹${r.price}` : '-'}</td>}
-                      {(mrpOnly || !cartKind) && <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>}
+                      {(mrpOnly || (!cartKind && !hideMrp)) && <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>}
                       {cartKind && <td style={{ padding: '4px 6px' }}>
-                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={st.godown} disabled={st.godown <= 0} placeholder="0" value={(qtyIn[`${card.model}|${card.design}`] || {})[sz] || ''}
-                          onChange={e => { const v = e.target.value; const k = `${card.model}|${card.design}`; setQtyIn(p => ({ ...p, [k]: { ...(p[k] || {}), [sz]: v === '' ? '' : String(Math.min(st.godown, Math.max(0, Math.floor(Number(v) || 0)))) } })); }}
-                          style={{ ...styles.tblInput, width: 70, textAlign: 'center', border: '2px solid #5eead4' }} />
+                        {(() => { const free = Math.max(0, st.godown - inCartQty(cart, card.model, card.design, sz, catF === 'ALL' ? '' : catF)); return (
+                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={free < st.godown ? `Cart-ல் ஏற்கனவே ${st.godown - free} Pcs உள்ளது` : ''} placeholder={free <= 0 ? 'Cart' : '0'} value={(qtyIn[`${card.model}|${card.design}`] || {})[sz] || ''}
+                          onChange={e => { const v = e.target.value; const k = `${card.model}|${card.design}`; setQtyIn(p => ({ ...p, [k]: { ...(p[k] || {}), [sz]: v === '' ? '' : String(Math.min(free, Math.max(0, Math.floor(Number(v) || 0)))) } })); }}
+                          style={{ ...styles.tblInput, width: 70, textAlign: 'center', border: '2px solid #5eead4' }} />); })()}
                       </td>}
                     </tr>
                   );
@@ -365,11 +369,11 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           const n = visSizes(card).reduce((t, sz) => t + Math.floor(Number(q[sz]) || 0), 0);
           return <button type="button" aria-label={`Add to Cart ${card.model} ${card.design}`} disabled={n <= 0} onClick={() => addCard(card)} style={{ ...styles.primaryBtn, width: '100%', padding: '8px', fontSize: '13px', marginTop: '8px', background: n > 0 ? '#0f766e' : '#94a3b8' }}>🛒 Add to Cart{n > 0 ? ` (${n} Pcs)` : ''}</button>;
         })()}
-        <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
+        {!cartKind && <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
           <button type="button" onClick={() => shareCard(card, lines)} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>📲 WhatsApp-ல் பகிர்</button>
           {canEdit && sizes.length > 0 && <button type="button" title="Size வாரி Barcode Label" onClick={() => printSizeLabels(card)} style={{ ...styles.secondaryBtn, padding: '6px 8px', fontSize: '12px' }}>🏷️</button>}
           {canEdit && <button type="button" onClick={() => setEditing({ model: card.model, design: card.design })} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px' }}>🖼️ Photo Edit / Delete</button>}
-        </div>
+        </div>}
         </div>
         </div>
       </div>
@@ -525,7 +529,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           {view === 'list' && (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', background: 'white' }}>
-                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', mrpOnly ? 'MRP' : 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', mrpOnly ? 'MRP' : hideMrp ? 'Rate' : 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
                 <tbody>
                   {shown.map(({ card, lines }) => (
                     <tr key={card.model + card.design} style={{ borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }}>
@@ -534,7 +538,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                       {!hideStockQty && <td style={{ ...styles.td, fontWeight: 'bold', color: '#6d28d9' }}>{Array.from(card.names).join(', ') || '-'}</td>}
                       <td style={styles.td}>{lines.map(l => `${l.color === '-' ? 'Stock' : l.color}${hideStockQty ? '' : ` (${l.godown + l.showroom})`}`).join(', ')}</td>
                       <td style={styles.td}>{visSizes(card).map(sz => <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b>{hideStockQty ? '' : `: ${(card.sizeStock.get(sz)?.godown || 0) + (card.sizeStock.get(sz)?.showroom || 0)}`}</div>)}</td>
-                      <td style={styles.td}>{visSizes(card).map(sz => { const r = rateOf(card, sz); return <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b> {mrpOnly ? `MRP ₹${r.mrp || '-'}` : <>₹{r.price || '-'}{r.mrp ? ` / ${r.mrp}` : ''}</>}</div>; })}</td>
+                      <td style={styles.td}>{visSizes(card).map(sz => { const r = rateOf(card, sz); return <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b> {mrpOnly ? `MRP ₹${r.mrp || '-'}` : <>₹{r.price || '-'}{r.mrp && !hideMrp ? ` / ${r.mrp}` : ''}</>}</div>; })}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -549,8 +553,10 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   );
 }
 
-export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = false, cartKind, onOpenCart, mrpOnly = false }: { hideCostRate: boolean; hideStockQty: boolean; canEdit?: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean }) {
+export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = false, cartKind, onOpenCart, mrpOnly = false, hideMrp = false }: { hideCostRate: boolean; hideStockQty: boolean; canEdit?: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean; hideMrp?: boolean }) {
   const [tab, setTab] = useState<'garments' | 'fabrics'>('garments');
+  // Order Form page: only the garment cards (Size → Order Pcs → Add to Cart)
+  if (cartKind) return <GarmentCatalog hideStockQty={hideStockQty} canEdit={false} cartKind={cartKind} onOpenCart={onOpenCart} mrpOnly={mrpOnly} hideMrp={hideMrp} />;
   const tabBtn = (active: boolean) => ({ ...(active ? styles.primaryBtn : styles.secondaryBtn), padding: '8px 16px', fontSize: '13px' });
   return (
     <div style={styles.card}>
@@ -559,7 +565,7 @@ export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = fa
         <button type="button" onClick={() => setTab('garments')} style={tabBtn(tab === 'garments')}>👕 Garments (Model / Design)</button>
         <button type="button" onClick={() => setTab('fabrics')} style={tabBtn(tab === 'fabrics')}>🧵 Fabrics</button>
       </div>
-      {tab === 'garments' ? <GarmentCatalog hideStockQty={hideStockQty} canEdit={canEdit} cartKind={cartKind} onOpenCart={onOpenCart} mrpOnly={mrpOnly} /> : <FabricCatalog hideCostRate={hideCostRate} hideStockQty={hideStockQty} />}
+      {tab === 'garments' ? <GarmentCatalog hideStockQty={hideStockQty} canEdit={canEdit} cartKind={cartKind} onOpenCart={onOpenCart} mrpOnly={mrpOnly} hideMrp={hideMrp} /> : <FabricCatalog hideCostRate={hideCostRate} hideStockQty={hideStockQty} />}
     </div>
   );
 }

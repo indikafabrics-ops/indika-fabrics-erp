@@ -28,8 +28,9 @@ import AnalysisModule from './modules/AnalysisModule';
 import { pendingCount } from './lib/approvals';
 import YearClosingModule from './modules/YearClosingModule';
 import OrdersModule from './modules/OrdersModule';
+import OrderReports from './modules/OrderReports';
+import OrderEntryModule from './modules/OrderEntryModule';
 import { withShowroom } from './lib/showroomUsers';
-import { OPEN_CART_KEY } from './lib/orderCart';
 import PublicCatalog, { isPublicCatalogUrl } from './modules/PublicCatalog';
 
 const SESSION_KEY = 'pommys_session_user_id';
@@ -307,7 +308,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'production': return <ProductionModule user={user} />;
       case 'storeroom': return <StoreRoomModule user={user} />;
       case 'readystock': return <ReadyStockModule user={user} canDelete={role === 'ADMIN' || role === 'OFFICE'} />;
-      case 'catalog': return <CatalogModule hideCostRate={role === 'CUSTOMER' || role === 'SHOWROOM'} hideStockQty={role === 'CUSTOMER'} canEdit={role !== 'CUSTOMER' && role !== 'SHOWROOM'} mrpOnly={role === 'SHOWROOM'} cartKind={role === 'CUSTOMER' ? undefined : role === 'SHOWROOM' ? 'indent' : 'order'} onOpenCart={() => { try { sessionStorage.setItem(OPEN_CART_KEY, '1'); } catch { /* ignore */ } select('orders'); }} />;
+      case 'catalog': return <CatalogModule hideCostRate={role === 'CUSTOMER' || role === 'SHOWROOM'} hideStockQty={role === 'CUSTOMER'} canEdit={role !== 'CUSTOMER' && role !== 'SHOWROOM'} mrpOnly={role === 'SHOWROOM'} hideMrp={role === 'CUSTOMER'} />;
       case 'costing': return <CostingModule />;
       case 'networth': return role === 'ADMIN' ? <NetPositionModule /> : null;
       case 'tailor': return <TailorModule user={user} />;
@@ -318,7 +319,9 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'approvals': return <ApprovalsModule admin={user} />;
       case 'security': return <SecurityModule currentUser={user} />;
       case 'yearclosing': return <YearClosingModule />;
-      case 'orders': return <OrdersModule user={user} onNavigate={select} />;
+      case 'orderreports': return <OrderReports user={user} />;
+      case 'orderform': return <OrderEntryModule user={user} onNavigate={select} />;
+    case 'orders': return <OrdersModule user={user} onNavigate={select} />;
       default: return null;
     }
   };

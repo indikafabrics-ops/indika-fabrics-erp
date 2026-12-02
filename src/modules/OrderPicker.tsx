@@ -4,7 +4,7 @@ import { sortSizes, NO_SIZE } from '../lib/sizeLedger';
 import type { SlipLine } from '../lib/packingSlip';
 import { notify, styles } from '../components/ui';
 
-export interface StockRow { key: string; r: any; size: string; left: number }
+export interface StockRow { key: string; r: any; size: string; left: number; /** On Process only: the production stage of this batch */ stage?: string }
 export const COLOUR_PREFS = ['Assorted', 'Light', 'Dark', 'Medium'];
 const num = (v: any) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 

@@ -3,7 +3,7 @@ import { isHashed } from '../lib/password';
 import { supabase, errMsg } from '../lib/supabase';
 import { ALL_MENU_KEYS, MENU_ITEMS, type MenuKey, type UserRole } from '../lib/constants';
 import { getDefaultMenusForRole, getEffectiveMenus, normalizeRole } from '../lib/helpers';
-import { loadShowroomLinks, setShowroomLink } from '../lib/showroomUsers';
+import { loadShowroomLinks, loadPartyLinks, setShowroomLink, setPartyLink } from '../lib/showroomUsers';
 import { ErrorBanner, StatCard, TableWrap, notify, styles } from '../components/ui';
 
 export default function SecurityModule({ currentUser }: { currentUser: any }) {
@@ -14,6 +14,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('OFFICE');
   const [showroomName, setShowroomName] = useState('');
+  const [partyName, setPartyName] = useState(''); const [editParty, setEditParty] = useState('');
   const [editShowroom, setEditShowroom] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -32,7 +33,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
   const loadUsers = useCallback(async () => {
     const { data, error: err } = await supabase.from('pommys_users').select('*').order('id', { ascending: true });
     if (err) setError('Users load தோல்வி: ' + errMsg(err));
-    else { setError(''); const links = await loadShowroomLinks(); setUsers((data || []).map((u: any) => (links[String(u.id)] ? { ...u, role: 'SHOWROOM', showroom: links[String(u.id)] } : u))); }
+    else { setError(''); const links = await loadShowroomLinks(); const pl = await loadPartyLinks(); setUsers((data || []).map((u: any) => (links[String(u.id)] ? { ...u, role: 'SHOWROOM', showroom: links[String(u.id)] } : pl[String(u.id)] ? { ...u, party: pl[String(u.id)] } : u))); }
   }, []);
 
   useEffect(() => { loadUsers(); }, [loadUsers]);
@@ -63,13 +64,13 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
         full_name: fullName.trim(), mobile_number: mobile.trim(), password: password.trim(), role: role === 'SHOWROOM' ? 'CUSTOMER' : role, allowed_menus: getDefaultMenusForRole(role)
       }]).select('id');
       if (insErr) throw insErr;
-      if (role === 'SHOWROOM') {
+      if (role === 'SHOWROOM' || (role === 'CUSTOMER' && partyName.trim())) {
         const id = ins && ins[0] ? ins[0].id : (await supabase.from('pommys_users').select('id').eq('mobile_number', mobile.trim()).limit(1)).data?.[0]?.id;
         if (id === undefined) throw new Error('User id கிடைக்கவில்லை.');
-        await setShowroomLink(id, showroomName.trim());
+        if (role === 'SHOWROOM') await setShowroomLink(id, showroomName.trim()); else await setPartyLink(id, partyName.trim());
       }
       notify(`✅ ${fullName.trim()} (${role}) சேர்க்கப்பட்டது.`);
-      setFullName(''); setMobile(''); setPassword(''); setShowroomName('');
+      setFullName(''); setMobile(''); setPassword(''); setShowroomName(''); setPartyName('');
       await loadUsers();
     } catch (err: any) {
       notify('User சேர்க்க முடியவில்லை: ' + errMsg(err), 'err');
@@ -84,7 +85,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
     setEditName(u.full_name || '');
     setEditMobile(u.mobile_number || '');
     setEditPassword('');
-    setEditRole(normalizeRole(u.role)); setEditShowroom(u.showroom || '');
+    setEditRole(normalizeRole(u.role)); setEditShowroom(u.showroom || ''); setEditParty(u.party || '');
   };
 
   const handleSaveEdit = async (u: any) => {
@@ -103,6 +104,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
       const { error: updErr } = await supabase.from('pommys_users').update(patch).eq('id', u.id);
       if (updErr) throw updErr;
       await setShowroomLink(u.id, editRole === 'SHOWROOM' ? editShowroom.trim() : null);
+      await setPartyLink(u.id, editRole === 'CUSTOMER' && editParty.trim() ? editParty.trim() : null);
       notify('✅ User புதுப்பிக்கப்பட்டது.');
       setEditingId(null);
       await loadUsers();
@@ -143,7 +145,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
     if (!window.confirm(`Delete user "${u.full_name}" (${u.mobile_number})?`)) return;
     const { error: delErr } = await supabase.from('pommys_users').delete().eq('id', u.id);
     if (delErr) notify('Delete தோல்வி: ' + errMsg(delErr), 'err');
-    else { try { await setShowroomLink(u.id, null); } catch { /* ignore */ } loadUsers(); }
+    else { try { await setShowroomLink(u.id, null); await setPartyLink(u.id, null); } catch { /* ignore */ } loadUsers(); }
   };
 
   const rightsTarget = users.find(u => u.id === rightsUserId);
@@ -174,6 +176,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
             <option value="ADMIN">ADMIN (Max 1)</option>
           </select>
           {role === 'SHOWROOM' && <input type="text" placeholder="Showroom பெயர் (Stock-ல் உள்ளபடி)" value={showroomName} onChange={e => setShowroomName(e.target.value)} style={styles.input} />}
+          {role === 'CUSTOMER' && <input type="text" placeholder="Party பெயர் (Order போட — Party Master-ல் உள்ளபடி; விருப்பம்)" value={partyName} onChange={e => setPartyName(e.target.value)} style={styles.input} />}
           <button type="submit" disabled={saving} style={styles.primaryBtn}>{saving ? 'Saving...' : '+ Add User'}</button>
         </form>
       </div>
@@ -248,8 +251,11 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
                     {isEditing && editRole === 'SHOWROOM' ? (
                       <input value={editShowroom} placeholder="Showroom பெயர்" onChange={e => setEditShowroom(e.target.value)} style={{ ...styles.tblInput, marginTop: 4 }} />
                     ) : null}
+                    {isEditing && editRole === 'CUSTOMER' ? (
+                      <input value={editParty} placeholder="Party பெயர் (Order போட)" onChange={e => setEditParty(e.target.value)} style={{ ...styles.tblInput, marginTop: 4 }} />
+                    ) : null}
                     {isEditing ? null : (
-                      <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold', background: r === 'ADMIN' ? '#fee2e2' : r === 'OFFICE' ? '#dbeafe' : r === 'SALESMAN' ? '#fef3c7' : r === 'SHOWROOM' ? '#ede9fe' : '#dcfce7', color: r === 'ADMIN' ? '#b91c1c' : r === 'OFFICE' ? '#1d4ed8' : r === 'SALESMAN' ? '#b45309' : r === 'SHOWROOM' ? '#6d28d9' : '#15803d' }}>{r === 'SHOWROOM' ? `SHOWROOM — ${u.showroom}` : r}</span>
+                      <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold', background: r === 'ADMIN' ? '#fee2e2' : r === 'OFFICE' ? '#dbeafe' : r === 'SALESMAN' ? '#fef3c7' : r === 'SHOWROOM' ? '#ede9fe' : '#dcfce7', color: r === 'ADMIN' ? '#b91c1c' : r === 'OFFICE' ? '#1d4ed8' : r === 'SALESMAN' ? '#b45309' : r === 'SHOWROOM' ? '#6d28d9' : '#15803d' }}>{r === 'SHOWROOM' ? `SHOWROOM — ${u.showroom}` : r === 'CUSTOMER' && u.party ? `CUSTOMER — ${u.party}` : r}</span>
                     )}
                   </td>
                   <td style={styles.td}><span style={{ fontSize: '12px', color: '#334155', fontWeight: 'bold' }}>{getEffectiveMenus(u).length} / {ALL_MENU_KEYS.length} Menus</span></td>
