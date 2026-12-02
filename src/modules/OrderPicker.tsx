@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { rateFor, type DesignInfo } from '../lib/masterStore';
 import { sortSizes, NO_SIZE } from '../lib/sizeLedger';
 import type { SlipLine } from '../lib/packingSlip';
@@ -18,6 +18,9 @@ interface Props {
   onChange: (l: SlipLine[]) => void;
   /** customer / party order → Rate only (no MRP); showroom indent → MRP only (no Rate) */
   mode?: 'customer' | 'showroom';
+  /** open this Model + Design card straight away (from the Catalog's Order button) */
+  focusItem?: { model: string; design: string } | null;
+  onFocused?: () => void;
 }
 
 /**
@@ -25,7 +28,7 @@ interface Props {
  * Colour (Assorted / Light / Dark / Medium அல்லது குறிப்பிட்ட Colour) + Remarks → "Order-ல் சேர்".
  * Stock இங்கே குறையாது; Office Approve செய்து Slip ஆகும்போதுதான் குறையும்.
  */
-export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf, lines, onChange, mode = 'customer' }: Props) {
+export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf, lines, onChange, mode = 'customer', focusItem, onFocused }: Props) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string>('');           // chosen item (group label)
   const [pref, setPref] = useState('Assorted');
@@ -38,6 +41,16 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
     stock.forEach(x => { const g = labelOf(x); m.set(g, [...(m.get(g) || []), x]); });
     return m;
   }, [stock, labelOf]);
+
+  useEffect(() => {
+    if (!focusItem || groups.size === 0) return;
+    const hit = [...groups.entries()].filter(([, rs]) => String(rs[0].r.model_name) === focusItem.model && designOf(rs[0].r) === focusItem.design).map(([g]) => g);
+    if (hit.length === 1) { setOpen(hit[0]); setQty({}); setRemark(''); setPref('Assorted'); }
+    else if (hit.length > 1) setQ(focusItem.design); // several Local Names → let the user pick
+    else notify('இந்த Item-க்கு Godown Stock இல்லை.', 'err');
+    onFocused?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusItem, groups]);
 
   const matches = useMemo(() => {
     const t = q.trim().toLowerCase();

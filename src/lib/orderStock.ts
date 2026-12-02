@@ -1,0 +1,43 @@
+import { fetchAll } from './supabase';
+import { num } from './helpers';
+import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE } from './sizeLedger';
+import { loadBatchMeta } from './batchMeta';
+import { loadDesignMaster, designLookup, type DesignInfo } from './masterStore';
+import { loadBatchNames, nameFor } from './batchNames';
+import { loadStockCats, catOf, type StockCat } from './stockCat';
+import type { StockRow } from '../modules/OrderPicker';
+
+export interface OrderStock {
+  stock: StockRow[];
+  labelOf: (x: { r: any }) => string;
+  colorOf: (r: any) => string;
+  designOf: (r: any) => string;
+  infoOf: (r: any) => DesignInfo | undefined;
+  names: Record<string, string>;
+  cats: Record<string, StockCat>;
+}
+
+/** Central Godown stock, one row per Batch × Size (same rules as the Ready Stock page) – used by the Order / Indent form */
+export async function loadOrderStock(): Promise<OrderStock> {
+  const ready = (await fetchAll('pommys_ready_stock', '*')).filter((r: any) => num(r.ready_pieces) > 0);
+  const [meta, names, cats, ledger, cut, dm] = await Promise.all([
+    loadBatchMeta(ready.map((r: any) => ({ batch_code: r.batch_code || '', model_name: r.model_name }))).catch(() => ({} as any)),
+    loadBatchNames().catch(() => ({} as Record<string, string>)),
+    loadStockCats().catch(() => ({} as Record<string, StockCat>)),
+    loadSizeLedger().catch(() => ({} as any)),
+    loadCutSizes().catch(() => ({} as any)),
+    loadDesignMaster().then(designLookup).catch(() => (() => undefined) as (m: string, d: string) => DesignInfo | undefined)
+  ]);
+  const designOf = (r: any) => (r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code || '']?.design || '-');
+  const colorOf = (r: any) => (r.color && r.color !== '-' ? r.color : meta[r.batch_code || '']?.color || '-');
+  const infoOf = (r: any) => dm(r.model_name, designOf(r));
+  const labelOf = (x: { r: any }) => `${nameFor(names, x.r.batch_code) || x.r.model_name} · ${designOf(x.r)}`;
+  const stock: StockRow[] = [];
+  ready.forEach((r: any) => {
+    const m = sizesFor(r.batch_code, Math.floor(num(r.ready_pieces)), ledger, cut);
+    const keys = Object.keys(m).length ? Object.keys(m).sort(sortSizes) : [NO_SIZE];
+    keys.forEach(k => { const have = Object.keys(m).length ? m[k] : Math.floor(num(r.ready_pieces)); if (have > 0) stock.push({ key: `${r.batch_code}|${k}`, r, size: k, left: have }); });
+  });
+  return { stock, labelOf, colorOf, designOf, infoOf, names, cats };
+}
+export { catOf };

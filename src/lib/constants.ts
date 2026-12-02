@@ -1,4 +1,4 @@
-export type UserRole = 'ADMIN' | 'OFFICE' | 'SALESMAN' | 'CUSTOMER';
+export type UserRole = 'ADMIN' | 'OFFICE' | 'SALESMAN' | 'CUSTOMER' | 'SHOWROOM';
 
 export type MenuKey =
   | 'dashboard'
@@ -50,14 +50,14 @@ export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: Us
   { key: 'tailor', label: '🧵 Tailor Ledger & Jobwork', title: 'Tailor & Stitching Job-Work Ledger', roles: ['ADMIN', 'OFFICE'] },
   { key: 'production', label: '🏭 Production WIP', title: 'Live Production Tracking (WIP)', roles: ['ADMIN', 'OFFICE'] },
   { key: 'storeroom', label: '🏪 Store Room & Trims', title: 'Store Room, Accessories & Trims Stock', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'readystock', label: '👕 Ready Stock', title: 'Ready Stock (Godown)', roles: ['ADMIN', 'OFFICE', 'SALESMAN'] },
-  { key: 'orders', label: '📝 Sales Orders', title: 'Sales Orders — Order Form & Sales Desk', roles: ['ADMIN', 'OFFICE', 'SALESMAN'] },
+  { key: 'readystock', label: '👕 Ready Stock', title: 'Ready Stock (Godown)', roles: ['ADMIN', 'OFFICE'] },
+  { key: 'orders', label: '📝 Sales Orders', title: 'Sales Orders — Order Form & Sales Desk (Showroom: Indent)', roles: ['ADMIN', 'OFFICE', 'SALESMAN', 'SHOWROOM'] },
   { key: 'trading', label: '📦 Busy Stock Upload', title: 'Busy Stock Upload & Showroom Stock (Entry / Edit / Delete)', roles: ['ADMIN', 'OFFICE'] },
   { key: 'costing', label: '🧮 Costing & Rate Fixer', title: 'Garment Costing & Wholesale/Retail Rate Fixer', roles: ['ADMIN'] },
   { key: 'records', label: '✏️ Edit / Delete Records', title: 'Edit / Delete Records (Admin Approval)', roles: ['ADMIN', 'OFFICE'] },
   { key: 'approvals', label: '✅ Approvals', title: 'Edit / Delete Approvals (Admin)', roles: ['ADMIN'] },
   { key: 'reports', label: '📊 Master Reports & Export', title: 'Stock Summary, Godown, Showroom, End-Bit/Damage & Supplier Reports', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'catalog', label: '📒 Salesman & Customer Catalog', title: 'Design Catalog & Sample Sheet', roles: ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER'] },
+  { key: 'catalog', label: '📒 Salesman & Customer Catalog', title: 'Design Catalog & Sample Sheet', roles: ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM'] },
   { key: 'analysis', label: '🔎 Search & Analysis', title: 'Search, Batch Timeline, Profit, Daily Summary', roles: ['ADMIN', 'OFFICE'] },
   { key: 'security', label: '🔐 Security & Admin', title: 'User Roles, Rights & User Manager', roles: ['ADMIN'] },
   { key: 'yearclosing', label: '📁 Year Closing & Backup', title: 'Financial Year Closing & Data Backup Center', roles: ['ADMIN'] },
@@ -79,7 +79,8 @@ export const LOGIN_TABS: { role: UserRole; label: string; subtitle: string; badg
   { role: 'ADMIN', label: '🛡️ Admin', subtitle: 'Admin Portal Login', badgeBg: '#fee2e2', badgeColor: '#b91c1c' },
   { role: 'OFFICE', label: '🏢 Office', subtitle: 'Office Staff Portal Login', badgeBg: '#dbeafe', badgeColor: '#1d4ed8' },
   { role: 'SALESMAN', label: '👔 Salesman', subtitle: 'Salesman Portal Login', badgeBg: '#fef3c7', badgeColor: '#b45309' },
-  { role: 'CUSTOMER', label: '🛍️ Customer', subtitle: 'Customer Catalog Login', badgeBg: '#dcfce7', badgeColor: '#15803d' }
+  { role: 'CUSTOMER', label: '🛍️ Customer', subtitle: 'Customer Catalog Login', badgeBg: '#dcfce7', badgeColor: '#15803d' },
+  { role: 'SHOWROOM', label: '🏬 Showroom', subtitle: 'Showroom Indent Login', badgeBg: '#ede9fe', badgeColor: '#6d28d9' }
 ];
 
 export interface ShowroomRecord {

@@ -20,11 +20,17 @@ export interface Order {
   /** Office has taken the order to make the slip (lock, so two people never bill it together) */
   lockedBy?: string; lockedAt?: string;
   slipNo?: string; reason?: string; events: OrderEvent[];
+  /** 'INDENT' = a Showroom asking the Godown for stock (party = the Showroom name); default = customer / party order */
+  kind?: 'ORDER' | 'INDENT'; showroom?: string;
+  /** Showroom confirms the goods reached it */
+  received?: { at: string; by: string };
 }
 const PATH = 'store/orders.json';
 const LOCK_MS = 10 * 60 * 1000; // an abandoned lock can be taken over after 10 minutes
 export const PREFILL_KEY = 'pommys_order_to_slip';
 export const NEW_ORDER_KEY = 'pommys_new_order';
+/** set by the Catalog's "🛒 Order" button: `model|design` of the card to open on the Order form */
+export const ORDER_ITEM_KEY = 'pommys_order_item';
 
 export async function loadOrders(): Promise<Order[]> {
   const j: any = await readJson<any>(PATH);
@@ -71,6 +77,7 @@ export async function claimOrder(no: string, by: string): Promise<Order | null> 
 export const releaseOrder = (no: string, by: string) => updateOrder(no, o => (o.status === 'PROCESSING' && o.lockedBy === by ? { ...o, status: 'SUBMITTED', lockedBy: undefined, lockedAt: undefined, events: ev(o, 'RELEASE', by) } : null));
 export const markOrderBilled = (no: string, slipNo: string, by: string) => updateOrder(no, o => (o.status === 'BILLED' ? null : { ...o, status: 'BILLED', slipNo, lockedBy: undefined, lockedAt: undefined, events: ev(o, 'BILLED', by, slipNo) }));
 export const rejectOrder = (no: string, by: string, reason: string) => updateOrder(no, o => (o.status === 'SUBMITTED' ? { ...o, status: 'REJECTED', reason, events: ev(o, 'REJECT', by, reason) } : null));
+export const confirmReceived = (no: string, by: string) => updateOrder(no, o => (o.kind === 'INDENT' && o.status === 'BILLED' && !o.received ? { ...o, received: { at: new Date().toISOString(), by }, events: ev(o, 'RECEIVED', by) } : null));
 export const cancelOrder = (no: string, by: string) => updateOrder(no, o => (o.status === 'SUBMITTED' ? { ...o, status: 'CANCELLED', events: ev(o, 'CANCEL', by) } : null));
 
 /**
@@ -102,11 +109,14 @@ export function orderDoc(o: Order, company: Company, parties: Party[], names: Re
   const m2 = (n: number) => n.toFixed(2);
   const val = orderValue(o);
   return {
-    title: `Order Form ${o.no}`, subtitle: `${o.party} • ${fmtDate(o.date)}`,
+    title: `${o.kind === 'INDENT' ? 'Showroom Indent' : 'Order Form'} ${o.no}`, subtitle: `${o.party} • ${fmtDate(o.date)}`,
     header: [...(company.name ? companyLines(company) : []), `Party: ${o.party}`, ...buyer, `Order எடுத்தவர்: ${o.by}${o.expected ? ` • எதிர்பார்க்கும் தேதி: ${fmtDate(o.expected)}` : ''}`],
-    headers: ['S.N', 'Local Name', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'Rate ₹', 'Amount ₹'],
-    rows: o.lines.map((l, i) => [i + 1, (nameFor(names, l.batch) || '-') + (l.remark ? ` (${l.remark})` : ''), l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size === NO_SIZE || l.size === '-' ? '—' : l.size, l.qty, l.rate || '-', l.rate ? m2(l.qty * l.rate) : '-']),
-    footer: [`மொத்தம்: ${orderPcs(o)} Pcs`, ...(val > 0 ? [`Order மதிப்பு (GST தவிர): ₹ ${m2(val)}`] : []), ...(o.note ? [`Note: ${o.note}`] : []), 'இது Order படிவம் மட்டுமே; Approve செய்து Packing Slip ஆனபின்பே Stock குறையும்.'],
+    headers: o.kind === 'INDENT' ? ['S.N', 'Local Name', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'MRP ₹'] : ['S.N', 'Local Name', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'Rate ₹', 'Amount ₹'],
+    rows: o.lines.map((l, i) => {
+      const base = [i + 1, (nameFor(names, l.batch) || '-') + (l.remark ? ` (${l.remark})` : ''), l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size === NO_SIZE || l.size === '-' ? '—' : l.size, l.qty];
+      return o.kind === 'INDENT' ? [...base, l.mrp || '-'] : [...base, l.rate || '-', l.rate ? m2(l.qty * l.rate) : '-'];
+    }),
+    footer: [`மொத்தம்: ${orderPcs(o)} Pcs`, ...(o.kind !== 'INDENT' && val > 0 ? [`Order மதிப்பு (GST தவிர): ₹ ${m2(val)}`] : []), ...(o.note ? [`Note: ${o.note}`] : []), o.kind === 'INDENT' ? 'இது Indent படிவம் மட்டுமே; Godown Packing Slip ஆனபின்பே Stock குறையும்.' : 'இது Order படிவம் மட்டுமே; Approve செய்து Packing Slip ஆனபின்பே Stock குறையும்.'],
     terms: termsOf(company),
     signatures: ['Order taken by', 'Approved by', `For ${company.name || 'Company'} — Authorised signatory`]
   };

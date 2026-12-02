@@ -6,6 +6,7 @@ export function normalizeRole(rawRole: any): UserRole {
   if (upper === 'ADMIN') return 'ADMIN';
   if (upper === 'OFFICE') return 'OFFICE';
   if (upper === 'SALESMAN') return 'SALESMAN';
+  if (upper === 'SHOWROOM') return 'SHOWROOM';
   return 'CUSTOMER';
 }
 

@@ -28,6 +28,8 @@ import AnalysisModule from './modules/AnalysisModule';
 import { pendingCount } from './lib/approvals';
 import YearClosingModule from './modules/YearClosingModule';
 import OrdersModule from './modules/OrdersModule';
+import { withShowroom } from './lib/showroomUsers';
+import { NEW_ORDER_KEY, ORDER_ITEM_KEY } from './lib/orders';
 import PublicCatalog, { isPublicCatalogUrl } from './modules/PublicCatalog';
 
 const SESSION_KEY = 'pommys_session_user_id';
@@ -88,7 +90,7 @@ function MainApp() {
     (async () => {
       try {
         const { data } = await supabase.from('pommys_users').select('*').eq('id', id).limit(1);
-        if (data && data[0]) setUser(data[0]);
+        if (data && data[0]) setUser(await withShowroom(data[0]));
         else writeSession(null);
       } catch {
         /* offline – show login */
@@ -163,7 +165,7 @@ function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) =>
       if (dbError) { setError('Server பிழை: ' + errMsg(dbError)); return; }
       let found: any = null;
       for (const u of data || []) {
-        if (await verifyPassword(password.trim(), u.password)) { found = u; break; }
+        if (await verifyPassword(password.trim(), u.password)) { found = await withShowroom(u); break; }
       }
       if (!found) {
         const left = recordFail();
@@ -305,7 +307,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'production': return <ProductionModule user={user} />;
       case 'storeroom': return <StoreRoomModule user={user} />;
       case 'readystock': return <ReadyStockModule user={user} canDelete={role === 'ADMIN' || role === 'OFFICE'} />;
-      case 'catalog': return <CatalogModule hideCostRate={role === 'CUSTOMER'} hideStockQty={role === 'CUSTOMER'} canEdit={role !== 'CUSTOMER'} />;
+      case 'catalog': return <CatalogModule hideCostRate={role === 'CUSTOMER' || role === 'SHOWROOM'} hideStockQty={role === 'CUSTOMER'} canEdit={role !== 'CUSTOMER' && role !== 'SHOWROOM'} mrpOnly={role === 'SHOWROOM'} onOrder={role === 'CUSTOMER' ? undefined : (model, design) => { try { sessionStorage.setItem(NEW_ORDER_KEY, '1'); sessionStorage.setItem(ORDER_ITEM_KEY, `${model}|${design}`); } catch { /* ignore */ } select('orders'); }} />;
       case 'costing': return <CostingModule />;
       case 'networth': return role === 'ADMIN' ? <NetPositionModule /> : null;
       case 'tailor': return <TailorModule user={user} />;

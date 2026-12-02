@@ -298,7 +298,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
         <StatCard label="REGISTERED SHOWROOMS" value={showrooms.length} color="#7c3aed" />
       </div>
 
-      <PackingSlipPanel readyList={readyList} showrooms={showrooms} user={user} designOf={designOf} colorOf={colorOf} infoOf={infoOf} godownSizes={godownSizes} onDone={loadAll} names={names} cats={cats} />
+      {canDelete && <PackingSlipPanel readyList={readyList} showrooms={showrooms} user={user} designOf={designOf} colorOf={colorOf} infoOf={infoOf} godownSizes={godownSizes} onDone={loadAll} names={names} cats={cats} />}
 
       <div style={styles.card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>

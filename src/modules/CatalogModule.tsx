@@ -98,7 +98,7 @@ interface ColorLine { color: string; godown: number; showroom: number }
 interface GarmentCard { model: string; design: string; image: string; colorCount: number; colors: Map<string, ColorLine>; batches: Set<string>; names: Set<string>; material: string; fit: string; sizes: string; price: number; mrp: number; photos: string[]; swatches: Swatch[]; rates: { size: string; price: number; mrp: number }[]; sizeStock: Map<string, { godown: number; showroom: number }>; nameSizes: Map<string, SizeMap>; hideMain: boolean }
 
 /** Salesman "menu card": one card per Model + Design with photo, colors and live stock. */
-function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canEdit: boolean }) {
+function GarmentCatalog({ hideStockQty, canEdit, onOrder, mrpOnly = false }: { hideStockQty: boolean; canEdit: boolean; onOrder?: (model: string, design: string) => void; mrpOnly?: boolean }) {
   const [raw, setRaw] = useState<any>(null);
   // Godown division shown: Main Stock first; 'ALL' = every division + Showroom (customers always see ALL)
   const [catF, setCatF] = useState<string>(hideStockQty ? 'ALL' : 'Main Stock');
@@ -307,7 +307,7 @@ function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canE
           {card.material && <div>Material: <b>{card.material}</b></div>}
           {card.fit && <div>Fit: <b>{card.fit}</b></div>}
           {sizes.length === 0 && card.sizes && <div>Size: <b>{card.sizes}</b></div>}
-          {sizes.length === 0 && card.price > 0 && <div>Price: <b style={{ color: '#b91c1c' }}>₹{card.price}</b>{card.mrp > 0 && <> • MRP: <b>₹{card.mrp}</b></>}</div>}
+          {sizes.length === 0 && (mrpOnly ? card.mrp > 0 : card.price > 0) && <div>{!mrpOnly && <>Price: <b style={{ color: '#b91c1c' }}>₹{card.price}</b>{card.mrp > 0 && ' • '}</>}{card.mrp > 0 && <>MRP: <b>₹{card.mrp}</b></>}</div>}
         </div>
         {sizes.length > 0 && (
           <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden', marginBottom: 10, background: 'white' }}>
@@ -316,7 +316,7 @@ function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canE
                 <tr style={{ background: 'linear-gradient(90deg,#0f172a,#334155)', color: 'white' }}>
                   <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 600 }}>Size</th>
                   {!hideStockQty && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Qty</th>}
-                  <th style={{ padding: '7px 8px', fontWeight: 600 }}>Rate</th>
+                  {!mrpOnly && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Rate</th>}
                   <th style={{ padding: '7px 8px', fontWeight: 600 }}>MRP</th>
                 </tr>
               </thead>
@@ -327,7 +327,7 @@ function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canE
                     <tr key={sz} style={{ background: i % 2 ? '#f8fafc' : 'white', textAlign: 'center', borderTop: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '6px 10px', textAlign: 'left' }}><span style={{ display: 'inline-block', minWidth: 34, textAlign: 'center', background: '#eef2ff', color: '#3730a3', fontWeight: 700, borderRadius: 6, padding: '2px 8px' }}>{sz}</span></td>
                       {!hideStockQty && <td style={{ padding: '6px 8px' }}><span style={{ display: 'inline-block', minWidth: 36, borderRadius: 999, padding: '2px 10px', fontWeight: 700, background: st.godown > 0 ? '#dcfce7' : '#fee2e2', color: st.godown > 0 ? '#166534' : '#b91c1c' }}>{st.godown}</span></td>}
-                      <td style={{ padding: '6px 8px', color: '#b91c1c', fontWeight: 800, fontSize: 15 }}>{r.price ? `₹${r.price}` : '-'}</td>
+                      {!mrpOnly && <td style={{ padding: '6px 8px', color: '#b91c1c', fontWeight: 800, fontSize: 15 }}>{r.price ? `₹${r.price}` : '-'}</td>}
                       <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>
                     </tr>
                   );
@@ -343,6 +343,7 @@ function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canE
             ))}
           </div>
         )}
+        {onOrder && <button type="button" aria-label={`Order ${card.model} ${card.design}`} onClick={() => onOrder(card.model, card.design)} style={{ ...styles.primaryBtn, width: '100%', padding: '8px', fontSize: '13px', marginTop: '8px', background: '#0f766e' }}>🛒 Order போடு</button>}
         <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
           <button type="button" onClick={() => shareCard(card, lines)} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>📲 WhatsApp-ல் பகிர்</button>
           {canEdit && sizes.length > 0 && <button type="button" title="Size வாரி Barcode Label" onClick={() => printSizeLabels(card)} style={{ ...styles.secondaryBtn, padding: '6px 8px', fontSize: '12px' }}>🏷️</button>}
@@ -440,12 +441,12 @@ function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canE
         {sel(fMaterial, setFMaterial, 'Material (All)', allMaterials)}
         {sel(fFit, setFFit, 'Fit (All)', allFits)}
         {sel(fSize, setFSize, 'Size (All)', allSizes)}
-        <select aria-label="Rate Sort" value={sortRate} onChange={e => { setSortRate(e.target.value as '' | 'low' | 'high' | 'stock'); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '190px', background: sortRate ? '#eef2ff' : undefined }}>
+        {!mrpOnly && <select aria-label="Rate Sort" value={sortRate} onChange={e => { setSortRate(e.target.value as '' | 'low' | 'high' | 'stock'); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '190px', background: sortRate ? '#eef2ff' : undefined }}>
           <option value="">Rate Sort (இல்லை)</option>
           <option value="low">Rate: குறைவு → அதிகம்</option>
           <option value="high">Rate: அதிகம் → குறைவு</option>
           {!hideStockQty && <option value="stock">Stock: அதிகம் → குறைவு</option>}
-        </select>
+        </select>}
         {anyFilter && <button type="button" onClick={clearAll} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12 }}>✕ அனைத்தையும் நீக்கு</button>}
         {view === 'slide' && <button type="button" onClick={() => setFilterOpen(false)} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12, marginLeft: 'auto' }}>▲ மறை</button>}
       </div>
@@ -497,7 +498,7 @@ function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canE
           {view === 'list' && (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', background: 'white' }}>
-                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', mrpOnly ? 'MRP' : 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
                 <tbody>
                   {shown.map(({ card, lines }) => (
                     <tr key={card.model + card.design} style={{ borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }}>
@@ -506,7 +507,7 @@ function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canE
                       {!hideStockQty && <td style={{ ...styles.td, fontWeight: 'bold', color: '#6d28d9' }}>{Array.from(card.names).join(', ') || '-'}</td>}
                       <td style={styles.td}>{lines.map(l => `${l.color === '-' ? 'Stock' : l.color}${hideStockQty ? '' : ` (${l.godown + l.showroom})`}`).join(', ')}</td>
                       <td style={styles.td}>{visSizes(card).map(sz => <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b>{hideStockQty ? '' : `: ${(card.sizeStock.get(sz)?.godown || 0) + (card.sizeStock.get(sz)?.showroom || 0)}`}</div>)}</td>
-                      <td style={styles.td}>{visSizes(card).map(sz => { const r = rateOf(card, sz); return <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b> ₹{r.price || '-'}{r.mrp ? ` / ${r.mrp}` : ''}</div>; })}</td>
+                      <td style={styles.td}>{visSizes(card).map(sz => { const r = rateOf(card, sz); return <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b> {mrpOnly ? `MRP ₹${r.mrp || '-'}` : <>₹{r.price || '-'}{r.mrp ? ` / ${r.mrp}` : ''}</>}</div>; })}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -521,7 +522,7 @@ function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canE
   );
 }
 
-export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = false }: { hideCostRate: boolean; hideStockQty: boolean; canEdit?: boolean }) {
+export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = false, onOrder, mrpOnly = false }: { hideCostRate: boolean; hideStockQty: boolean; canEdit?: boolean; onOrder?: (model: string, design: string) => void; mrpOnly?: boolean }) {
   const [tab, setTab] = useState<'garments' | 'fabrics'>('garments');
   const tabBtn = (active: boolean) => ({ ...(active ? styles.primaryBtn : styles.secondaryBtn), padding: '8px 16px', fontSize: '13px' });
   return (
@@ -531,7 +532,7 @@ export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = fa
         <button type="button" onClick={() => setTab('garments')} style={tabBtn(tab === 'garments')}>👕 Garments (Model / Design)</button>
         <button type="button" onClick={() => setTab('fabrics')} style={tabBtn(tab === 'fabrics')}>🧵 Fabrics</button>
       </div>
-      {tab === 'garments' ? <GarmentCatalog hideStockQty={hideStockQty} canEdit={canEdit} /> : <FabricCatalog hideCostRate={hideCostRate} hideStockQty={hideStockQty} />}
+      {tab === 'garments' ? <GarmentCatalog hideStockQty={hideStockQty} canEdit={canEdit} onOrder={onOrder} mrpOnly={mrpOnly} /> : <FabricCatalog hideCostRate={hideCostRate} hideStockQty={hideStockQty} />}
     </div>
   );
 }

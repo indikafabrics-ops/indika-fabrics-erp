@@ -16,7 +16,7 @@ import { printDoc } from '../lib/share';
 import { outboxAdd } from '../lib/outbox';
 import { STOCK_CATS, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
 import { nameFor } from '../lib/batchNames';
-import { addOrder, loadOrders, claimOrder, releaseOrder, markOrderBilled, orderDoc, orderPcs, orderValue, PREFILL_KEY, NEW_ORDER_KEY, type Order } from '../lib/orders';
+import { addOrder, loadOrders, claimOrder, releaseOrder, markOrderBilled, orderDoc, orderPcs, orderValue, PREFILL_KEY, NEW_ORDER_KEY, ORDER_ITEM_KEY, type Order } from '../lib/orders';
 import ShareBar from '../components/ShareBar';
 import OrderPicker from './OrderPicker';
 import type { ShareDoc } from '../lib/share';
@@ -35,10 +35,11 @@ export const slipXlsx = (s: PackingSlip) => downloadXlsx(`${slipFileBase(s)}.xls
 
 export default function PackingSlipPanel({ readyList, showrooms, user, designOf, colorOf, infoOf, godownSizes, onDone, names = {}, cats = {} }: Props) {
   const isSales = normalizeRole(user?.role) === 'SALESMAN'; // Salesman only takes Orders; the Office turns them into slips
-  const [kind, setKind] = useState<SlipKind | 'Move' | 'Order'>(() => (isSales ? 'Order' : 'Showroom'));
+  const [kind, setKind] = useState<SlipKind | 'Move' | 'Order'>('Showroom');
   const [fromOrder, setFromOrder] = useState<Order | null>(null); // order being turned into a slip
   const [lastOrder, setLastOrder] = useState<Order | null>(null);
   const [expected, setExpected] = useState('');
+  const [focusItem, setFocusItem] = useState<{ model: string; design: string } | null>(null); // from the Catalog's Order button
   const [oLines, setOLines] = useState<SlipLine[]>([]); // Party Order lines (picked on item cards)
   const prefillDone = useRef(false);
   const [moveTo, setMoveTo] = useState<StockCat>('Main Stock');
@@ -185,7 +186,6 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
   // opened from "Sales Orders": Approve → Slip (the order rows are filled in; Office checks and creates the slip)
   useEffect(() => {
     try {
-      if (sessionStorage.getItem(NEW_ORDER_KEY)) { sessionStorage.removeItem(NEW_ORDER_KEY); setKind('Order'); }
       const no = sessionStorage.getItem(PREFILL_KEY);
       if (!no) return;
       sessionStorage.removeItem(PREFILL_KEY);
@@ -215,7 +215,8 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       if (l.remark) remarks.push(`${labelOf(order[0])} ${l.size}: ${l.remark}`);
     });
     put.forEach((qn, key) => { const y = byKey.get(key)!; out.push({ q: labelOf(y), key, qty: String(qn) }); });
-    setKind('Bill'); chooseParty(fromOrder.party); setDate(todayStr()); setNote(`Order ${fromOrder.no}${fromOrder.note ? ' — ' + fromOrder.note : ''}${remarks.length ? ' | ' + remarks.join('; ') : ''}`);
+    if (fromOrder.kind === 'INDENT') { setKind('Showroom'); setShowroom(fromOrder.showroom || fromOrder.party); } else { setKind('Bill'); chooseParty(fromOrder.party); }
+    setDate(todayStr()); setNote(`Order ${fromOrder.no}${fromOrder.note ? ' — ' + fromOrder.note : ''}${remarks.length ? ' | ' + remarks.join('; ') : ''}`);
     setRows([...out, blank()]);
     if (short.length) notify('⚠️ Stock குறைவு — qty தானாகக் குறைக்கப்பட்டது:\n' + short.join('\n'), 'warn');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -495,11 +496,10 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
         <div>
           <label style={styles.label}>Slip Type</label>
           <select aria-label="Slip Type" value={kind} onChange={e => setKind(e.target.value as SlipKind | 'Move' | 'Order')} style={styles.input}>
-            <option value="Order">📝 Party Order (Stock குறையாது — Office Approve)</option>
-            {!isSales && <option value="Showroom">🚚 Showroom Transfer</option>}
-            {!isSales && <option value="Move">🔁 Stock மாற்றம் (Main / Online / Existing / Others)</option>}
-            {!isSales && <option value="Bill">🧾 Party Bill (நேரடி விற்பனை)</option>}
-            {!isSales && <option value="Return">↩️ Return (Party Bill திரும்பியது)</option>}
+            {<option value="Showroom">🚚 Showroom Transfer</option>}
+            {<option value="Move">🔁 Stock மாற்றம் (Main / Online / Existing / Others)</option>}
+            {<option value="Bill">🧾 Party Bill (நேரடி விற்பனை)</option>}
+            {<option value="Return">↩️ Return (Party Bill திரும்பியது)</option>}
           </select>
         </div>
         {!isRet && <div>
@@ -598,7 +598,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       )}
       {!isRet && (
         <div>
-          {isOrder ? <OrderPicker stock={stockRows.filter(x => !catF || catOf(cats, x.r.batch_code) === catF)} labelOf={labelOf} colorOf={colorOf} designOf={designOf} infoOf={infoOf} lines={oLines} onChange={setOLines} /> : (
+          {isOrder ? <OrderPicker stock={stockRows.filter(x => !catF || catOf(cats, x.r.batch_code) === catF)} labelOf={labelOf} colorOf={colorOf} designOf={designOf} infoOf={infoOf} lines={oLines} onChange={setOLines} focusItem={focusItem} onFocused={() => setFocusItem(null)} /> : (
           <TableWrap minWidth={880}>
             <thead><tr style={{ background: '#1e293b', color: 'white' }}>
               <th style={{ ...styles.thSub, width: 44 }}>S.N</th><th style={styles.thSub}>Item — 2–3 எழுத்து தட்டவும்</th><th style={{ ...styles.thSub, width: 70 }}>Size</th><th style={{ ...styles.thSub, width: 110 }}>Color</th><th style={{ ...styles.thSub, width: 64 }}>Stock</th><th style={{ ...styles.thSub, width: 74 }}>Price</th><th style={{ ...styles.thSub, width: 84 }}>Qty</th><th style={{ ...styles.thSub, width: 100, textAlign: 'right' }}>Amount</th><th style={{ ...styles.thSub, width: 40 }} />
