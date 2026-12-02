@@ -22,7 +22,7 @@ export const isExtraWork = (w: string): boolean => !BASE_WORKS.includes(w);
 const PATH = 'catalog/tailorx.json';
 
 /** place / note kept for a named production unit */
-export interface UnitInfo { place?: string }
+export interface UnitInfo { place?: string; contact?: string; address?: string; phone?: string; gst?: string }
 export interface TailorStore { rows: Record<string, TailorX>; rates: Record<string, number>; units: string[]; works?: string[]; defaultUnit?: string; unitInfo?: Record<string, UnitInfo> }
 
 export async function loadTailorX(): Promise<TailorStore> {

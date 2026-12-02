@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { hashPassword, isHashed } from '../lib/password';
+import { isHashed } from '../lib/password';
 import { supabase, errMsg } from '../lib/supabase';
 import { ALL_MENU_KEYS, MENU_ITEMS, type MenuKey, type UserRole } from '../lib/constants';
 import { getDefaultMenusForRole, getEffectiveMenus, normalizeRole } from '../lib/helpers';
@@ -55,7 +55,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
     setSaving(true);
     try {
       const { error: insErr } = await supabase.from('pommys_users').insert([{
-        full_name: fullName.trim(), mobile_number: mobile.trim(), password: await hashPassword(password.trim()), role, allowed_menus: getDefaultMenusForRole(role)
+        full_name: fullName.trim(), mobile_number: mobile.trim(), password: password.trim(), role, allowed_menus: getDefaultMenusForRole(role)
       }]);
       if (insErr) throw insErr;
       notify(`✅ ${fullName.trim()} (${role}) சேர்க்கப்பட்டது.`);
@@ -86,7 +86,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
     try {
       const patch: any = { full_name: editName.trim(), mobile_number: editMobile.trim(), role: editRole };
       if (editPassword.trim() && editPassword.trim().length < 8) { notify('Password குறைந்தது 8 எழுத்து இருக்க வேண்டும்.', 'err'); return; }
-      if (editPassword.trim()) patch.password = await hashPassword(editPassword.trim());
+      if (editPassword.trim()) patch.password = editPassword.trim();
       // a new role must not keep the old role's menu rights
       if (roleChanged) patch.allowed_menus = getDefaultMenusForRole(editRole);
       const { error: updErr } = await supabase.from('pommys_users').update(patch).eq('id', u.id);
@@ -153,7 +153,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
         <form onSubmit={handleAddUser} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
           <input type="text" placeholder="Full Name / Shop Name" value={fullName} onChange={e => setFullName(e.target.value)} style={styles.input} />
           <input type="text" placeholder="Mobile Number (Username)" value={mobile} onChange={e => setMobile(e.target.value)} style={styles.input} />
-          <input type="password" autoComplete="new-password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} style={styles.input} />
+          <input type="text" autoComplete="off" placeholder="Password (குறைந்தது 8 எழுத்து)" value={password} onChange={e => setPassword(e.target.value)} style={styles.input} />
           <select value={role} onChange={e => setRole(e.target.value as UserRole)} style={styles.input}>
             <option value="OFFICE">OFFICE (Max 5)</option>
             <option value="SALESMAN">SALESMAN (Max 5)</option>
@@ -216,7 +216,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
                   <td style={styles.td}>
                     {isEditing ? <input type="text" placeholder="புதிய Password (காலி = மாற்றம் இல்லை)" value={editPassword} onChange={e => setEditPassword(e.target.value)} style={styles.tblInput} /> : (
                       <span style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
-                        {isHashed(u.password) ? <span title="பாதுகாப்பாகச் சேமிக்கப்பட்டது; மாற்ற Edit அழுத்தவும்">🔒 ••••••</span> : (
+                        {isHashed(u.password) ? <span title="பழைய பாதுகாப்பு முறையில் உள்ளது — Edit அழுத்தி புதிய Password அமைத்தால் இங்கே தெரியும்">🔒 ••••••</span> : (
                           <>
                             <code>{revealed[u.id] ? u.password : '••••••'}</code>
                             <button type="button" onClick={() => setRevealed(prev => ({ ...prev, [u.id]: !prev[u.id] }))} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '14px' }} title="Show / Hide">{revealed[u.id] ? '🙈' : '👁️'}</button>

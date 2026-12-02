@@ -11,6 +11,7 @@ import { loadDesignMaster, designLookup, type Swatch } from '../lib/masterStore'
 import { SwatchChips } from '../components/GallerySlots';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { STOCK_CATS, catOf, loadStockCats, type StockCat } from '../lib/stockCat';
+import { catalogLink, catalogListLink } from './PublicCatalog';
 import { ErrorBanner, Loading, notify, styles } from '../components/ui';
 
 function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; hideStockQty: boolean }) {
@@ -225,23 +226,13 @@ function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canE
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Size Labels</title><style>body{font-family:Arial,sans-serif;margin:10px}.g{display:flex;flex-wrap:wrap;gap:8px}.l{border:1px dashed #64748b;padding:6px;width:220px;text-align:center;page-break-inside:avoid}.l svg{max-width:100%;height:auto}.c{font-size:11px}.s{font-size:12px}.m{font-weight:bold;font-size:15px}</style></head><body><div class="g">${cards}</div><script>window.onload=function(){setTimeout(function(){window.print()},500)}<\/script></body></html>`);
     w.document.close();
   };
-  const shareCard = (card: GarmentCard, lines: ColorLine[]) => {
-    const cn: string[] = [];
-    const addC = (c?: string) => { const v = (c || '').trim(); if (v && v !== '-' && !cn.some(x => x.toLowerCase() === v.toLowerCase())) cn.push(v); };
-    lines.forEach(l => addC(l.color)); (card.swatches || []).forEach(sw => addC(sw.name));
-    const colors = cn.length ? `\n${cn.map((c, i) => `   ${i + 1}. ${c}`).join('\n')}` : '';
-    const text = [`*Pommys – ${card.model}*`, `Design: ${card.design}`, card.material ? `Material: ${card.material}` : '', card.fit ? `Fit: ${card.fit}` : '', card.sizes ? `Size: ${card.sizes}` : '', card.price > 0 ? `Price: ₹${card.price}${card.mrp > 0 ? ` (MRP ₹${card.mrp})` : ''}` : '', card.rates.length ? `Size Rate: ${card.rates.map(r => `${r.size} ₹${r.price || '-'}${r.mrp ? '/' + r.mrp : ''}`).join(', ')}` : '', cn.length ? `Colours (${cn.length}):${colors}` : '', card.image ? card.image : ''].filter(Boolean).join('\n');
-    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  // WhatsApp-ல் Link மட்டும் போகும்; Link-ஐத் திறந்தால் எல்லா Photo, Size, Rate, Stock-ம் தெரியும் (Login தேவையில்லை)
+  const shareCard = (card: GarmentCard, _lines: ColorLine[]) => {
+    window.open('https://wa.me/?text=' + encodeURIComponent(catalogLink(card.model, card.design)), '_blank', 'noopener');
   };
 
   const shareAll = () => {
-    const head = `*Pommys Collection* (${shown.length} Designs)`;
-    const rows = shown.map(({ card }, i) => {
-      const rs = visSizes(card).map(sz => rateOf(card, sz).price).filter(v => v > 0);
-      const rate = rs.length ? (Math.min(...rs) === Math.max(...rs) ? `₹${rs[0]}` : `₹${Math.min(...rs)} - ₹${Math.max(...rs)}`) : (card.price > 0 ? `₹${card.price}` : '');
-      return `${i + 1}. ${card.model} – ${card.design}${card.material ? ` (${card.material}${card.fit ? ', ' + card.fit : ''})` : ''}${visSizes(card).length ? ` | Size: ${visSizes(card).join(', ')}` : ''}${rate ? ` | ${rate}` : ''}`;
-    });
-    window.open('https://wa.me/?text=' + encodeURIComponent([head, ...rows.slice(0, 40)].join('\n')), '_blank', 'noopener');
+    window.open('https://wa.me/?text=' + encodeURIComponent(catalogListLink(catF)), '_blank', 'noopener');
   };
 
   const printSheet = () => {

@@ -4,7 +4,7 @@ import { useMasters } from '../lib/useMasters';
 import { money, num, parseModelLabel, todayStr, fmtDate } from '../lib/helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, sumSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
 import { loadBatchNames, nameFor, uniqueNames } from '../lib/batchNames';
-import { loadTailorX, saveTailorX, renameUnit, saveUnitInfo, removeUnit, unitOf, workList, isExtraWork, rateKey, dateOf, recPcsOf, DEFAULT_UNIT, type TailorStore, type TailorX } from '../lib/tailorX';
+import { loadTailorX, saveTailorX, renameUnit, saveUnitInfo, removeUnit, unitOf, workList, isExtraWork, rateKey, dateOf, recPcsOf, DEFAULT_UNIT, type TailorStore, type TailorX, type UnitInfo } from '../lib/tailorX';
 import RowActions from '../components/RowActions';
 import ShareBar from '../components/ShareBar';
 import SizeAdder from '../components/SizeAdder';
@@ -50,6 +50,7 @@ export default function TailorModule({ user }: { user?: any }) {
   const [formKey, setFormKey] = useState(0);
   const [filterTailor, setFilterTailor] = useState('');
   const [unit, setUnit] = useState('');
+  const [newUnitOpen, setNewUnitOpen] = useState(false);
   const [filterUnit, setFilterUnit] = useState('');
   const [fFrom, setFFrom] = useState('');
   const [fTo, setFTo] = useState('');
@@ -268,6 +269,11 @@ export default function TailorModule({ user }: { user?: any }) {
       <div style={styles.card}>
         <h4 style={{ margin: '0 0 16px 0', color: '#0f172a' }}>🧵 Tailor Ledger & Job-Work — Issue</h4>
         {error && <div style={{ marginBottom: '12px' }}><ErrorBanner message={error} onRetry={load} /></div>}
+        {newUnitOpen && (
+          <UnitForm title="➕ புதிய Production Unit / Jobwork" existing={unitList} init={draftOf('', undefined)}
+            onCancel={() => setNewUnitOpen(false)}
+            onSave={async d => { await saveUnitInfo(d.name, infoOf(d)); setUnit(d.name); setNewUnitOpen(false); notify(`✅ புதிய Unit "${d.name}" சேர்க்கப்பட்டது.`); await load(); }} />
+        )}
         <form key={formKey} onSubmit={addEntry} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', alignItems: 'end' }}>
           <div>
             <label style={styles.label}>Tailor / Unit *</label>
@@ -275,7 +281,10 @@ export default function TailorModule({ user }: { user?: any }) {
           </div>
           <div>
             <label style={styles.label}>Production Unit / இடம் *</label>
-            <SelectNew value={unitVal} onChange={setUnit} options={unitList} placeholder="-- Unit --" newLabel="+ New Unit / Place" />
+            <select aria-label="Production Unit" value={unitVal} onChange={e => { if (e.target.value === '__NEW__') setNewUnitOpen(true); else setUnit(e.target.value); }} style={styles.input}>
+              {unitList.map(u => <option key={u} value={u}>{u}{tx.unitInfo?.[u]?.place ? ` — ${tx.unitInfo[u].place}` : ''}</option>)}
+              <option value="__NEW__">+ New Unit / Place</option>
+            </select>
           </div>
           <div style={{ gridColumn: 'span 2' }}>
             <label style={styles.label}>Production Batch *</label>
@@ -521,35 +530,60 @@ function SalaryTab({ entries, tx, names, tailorNames, modelOf }: { entries: any[
   );
 }
 
-// ---------------------------------------------------------------- production units: give names / places
+// ---------------------------------------------------------------- production units: name, owner / contact, address, mobile, GSTIN
+type UnitDraft = { name: string; contact: string; address: string; place: string; phone: string; gst: string };
+const draftOf = (name: string, i?: UnitInfo): UnitDraft => ({ name, contact: i?.contact || '', address: i?.address || '', place: i?.place || '', phone: i?.phone || '', gst: i?.gst || '' });
+const infoOf = (d: UnitDraft): UnitInfo => ({ place: d.place.trim(), contact: d.contact.trim(), address: d.address.trim(), phone: d.phone.trim(), gst: d.gst.trim().toUpperCase() });
+
+function UnitForm({ init, title, existing, onSave, onCancel }: { init: UnitDraft; title: string; existing: string[]; onSave: (d: UnitDraft) => Promise<void>; onCancel: () => void }) {
+  const [d, setD] = useState<UnitDraft>(init);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof UnitDraft, v: string) => setD(x => ({ ...x, [k]: v }));
+  const submit = async () => {
+    const nn = d.name.trim();
+    if (!nn) return notify('Unit பெயர் உள்ளிடவும்.', 'err');
+    if (nn !== init.name && existing.includes(nn)) return notify(`"${nn}" ஏற்கனவே உள்ளது.`, 'err');
+    if (d.phone.trim() && !/^[0-9+\-\s]{7,15}$/.test(d.phone.trim())) return notify('Mobile எண் தவறு.', 'err');
+    if (d.gst.trim() && !/^\d{2}[A-Za-z]{5}\d{4}[A-Za-z][A-Za-z\d]Z[A-Za-z\d]$/.test(d.gst.trim())) return notify('GST எண் தவறு (15 எழுத்து).', 'err');
+    setBusy(true);
+    try { await onSave({ ...d, name: nn }); } catch (err: any) { notify('Unit சேமிக்க முடியவில்லை: ' + errMsg(err), 'err'); } finally { setBusy(false); }
+  };
+  const f = (label: string, k: keyof UnitDraft, ph = '', wide = false) => (
+    <div style={wide ? { gridColumn: '1 / -1' } : undefined}><label style={styles.label}>{label}</label><input aria-label={`Unit ${label}`} value={d[k]} placeholder={ph} onChange={e => set(k, k === 'gst' ? e.target.value.toUpperCase() : e.target.value)} style={styles.input} /></div>
+  );
+  return (
+    <div style={{ border: '2px solid #bfdbfe', background: '#f8fbff', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+      <b>{title}</b>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 8 }}>
+        {f('Unit பெயர் *', 'name', 'எ.கா. Unit 2 / Murugan Jobwork')}
+        {f('உரிமையாளர் / தொடர்பு நபர்', 'contact')}
+        {f('Mobile', 'phone')}
+        {f('GSTIN', 'gst')}
+        {f('ஊர் / இடம்', 'place', 'ஊர் / இடம்')}
+        {f('Job-work முகவரி', 'address', 'கதவு எண், தெரு, ஊர், Pincode', true)}
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+        <button type="button" aria-label="Save Unit" disabled={busy} onClick={submit} style={{ ...styles.successBtn, padding: '8px 16px' }}>{busy ? 'Saving...' : '💾 சேமி'}</button>
+        <button type="button" style={styles.secondaryBtn} onClick={onCancel}>ரத்து</button>
+      </div>
+    </div>
+  );
+}
+
 function UnitsPanel({ tx, entries, unitList, onDone }: { tx: TailorStore; entries: any[]; unitList: string[]; onDone: () => void }) {
   const [open, setOpen] = useState(false);
-  const [edit, setEdit] = useState<Record<string, { name: string; place: string }>>({});
-  const [nName, setNName] = useState('');
-  const [nPlace, setNPlace] = useState('');
+  const [editing, setEditing] = useState<string | null>(null); // unit name being edited
+  const [adding, setAdding] = useState(false);
   const defName = tx.defaultUnit || DEFAULT_UNIT;
   const rowsOf = (u: string) => entries.filter(e => unitOf(tx.rows[String(e.id)], tx) === u);
-  const cur = (u: string) => edit[u] ?? { name: u, place: tx.unitInfo?.[u]?.place || '' };
-  const save = async (u: string) => {
-    const c = cur(u); const nn = c.name.trim();
-    if (!nn) return notify('Unit பெயர் காலியாக இருக்க முடியாது.', 'err');
-    if (nn !== u && unitList.includes(nn) && !window.confirm(`"${nn}" ஏற்கனவே உள்ளது. "${u}" பதிவுகளை அதனுடன் சேர்க்கவா?`)) return;
+  const saveEdit = async (u: string, d: UnitDraft) => {
+    const nn = d.name.trim();
     if (nn !== u && !window.confirm(`"${u}" → "${nn}" என்று பெயர் மாற்றினால் அதன் ${rowsOf(u).length} பதிவுகளிலும் புதிய பெயர் வரும். தொடரவா?`)) return;
-    try {
-      if (nn !== u) await renameUnit(u, nn);
-      await saveUnitInfo(nn, { place: c.place.trim() });
-      setEdit(e => { const n = { ...e }; delete n[u]; return n; });
-      notify(`✅ Unit "${nn}" சேமிக்கப்பட்டது.`);
-      onDone();
-    } catch (err: any) { notify('Unit சேமிக்க முடியவில்லை: ' + errMsg(err), 'err'); }
+    if (nn !== u) await renameUnit(u, nn);
+    await saveUnitInfo(nn, infoOf(d));
+    setEditing(null); notify(`✅ Unit "${nn}" சேமிக்கப்பட்டது.`); onDone();
   };
-  const add = async () => {
-    const nn = nName.trim();
-    if (!nn) return notify('புதிய Unit-க்குப் பெயர் உள்ளிடவும்.', 'err');
-    if (unitList.includes(nn)) return notify(`"${nn}" ஏற்கனவே உள்ளது.`, 'err');
-    try { await saveUnitInfo(nn, { place: nPlace.trim() }); setNName(''); setNPlace(''); notify(`✅ புதிய Unit "${nn}" சேர்க்கப்பட்டது.`); onDone(); }
-    catch (err: any) { notify('Unit சேர்க்க முடியவில்லை: ' + errMsg(err), 'err'); }
-  };
+  const saveNew = async (d: UnitDraft) => { await saveUnitInfo(d.name, infoOf(d)); setAdding(false); notify(`✅ புதிய Unit "${d.name}" சேர்க்கப்பட்டது.`); onDone(); };
   const del = async (u: string) => {
     if (!window.confirm(`Unit "${u}" -ஐ நீக்கவா? (இதில் பதிவுகள் எதுவும் இல்லை)`)) return;
     try { await removeUnit(u); notify(`🗑️ Unit "${u}" நீக்கப்பட்டது.`); onDone(); } catch (err: any) { notify('Unit நீக்க முடியவில்லை: ' + errMsg(err), 'err'); }
@@ -559,21 +593,24 @@ function UnitsPanel({ tx, entries, unitList, onDone }: { tx: TailorStore; entrie
       <button type="button" onClick={() => setOpen(o => !o)} style={{ ...styles.secondaryBtn, fontWeight: 'bold' }}>🏭 Production Units — பெயர் / இடம் ({unitList.length}) {open ? '▲' : '▼'}</button>
       {open && (
         <div style={{ marginTop: '12px' }}>
-          <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>ஒவ்வொரு Production Unit-க்கும் பெயர் மற்றும் இடம் வைக்கலாம் (எ.கா. "Unit 1 — ராஜபாளையம்"). பெயரை மாற்றினால் பழைய பதிவுகளிலும் புதிய பெயர் வரும்.</div>
-          <TableWrap minWidth={640}>
-            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Unit பெயர்', 'இடம் / குறிப்பு', 'பதிவுகள்', 'Pending Pcs', 'Action'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+          <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>ஒவ்வொரு Production Unit / Jobwork-க்கும் பெயர், தொடர்பு நபர், Mobile, GSTIN, முகவரி வைக்கலாம். பெயரை மாற்றினால் பழைய பதிவுகளிலும் புதிய பெயர் வரும்.</div>
+          {adding && <UnitForm title="➕ புதிய Unit / Jobwork" existing={unitList} init={draftOf('', undefined)} onSave={saveNew} onCancel={() => setAdding(false)} />}
+          {editing && <UnitForm key={editing} title={`✏️ Unit திருத்து — ${editing}`} existing={unitList} init={draftOf(editing, tx.unitInfo?.[editing])} onSave={d => saveEdit(editing, d)} onCancel={() => setEditing(null)} />}
+          <TableWrap minWidth={760}>
+            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Unit பெயர்', 'தொடர்பு நபர்', 'Mobile', 'GSTIN', 'முகவரி / இடம்', 'பதிவுகள்', 'Pending Pcs', 'Action'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
             <tbody>
               {unitList.map(u => {
-                const rs = rowsOf(u); const c = cur(u);
+                const rs = rowsOf(u); const i = tx.unitInfo?.[u];
                 const pend = rs.filter(e => e.status === 'Issued').reduce((a, e) => a + num(e.pieces), 0);
                 return (
                   <tr key={u} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                    <td style={styles.td}><input aria-label={`Unit name ${u}`} value={c.name} onChange={e => setEdit({ ...edit, [u]: { ...c, name: e.target.value } })} style={{ ...styles.tblInput, width: '170px' }} />{u === defName && <div style={{ fontSize: '10px', color: '#64748b' }}>(பழைய பதிவுகளின் Unit)</div>}</td>
-                    <td style={styles.td}><input aria-label={`Unit place ${u}`} value={c.place} onChange={e => setEdit({ ...edit, [u]: { ...c, place: e.target.value } })} placeholder="ஊர் / இடம்" style={{ ...styles.tblInput, width: '200px' }} /></td>
+                    <td style={styles.td}><b>{u}</b>{u === defName && <div style={{ fontSize: '10px', color: '#64748b' }}>(பழைய பதிவுகளின் Unit)</div>}</td>
+                    <td style={styles.td}>{i?.contact || '-'}</td><td style={styles.td}>{i?.phone || '-'}</td><td style={styles.td}>{i?.gst || '-'}</td>
+                    <td style={styles.td}>{[i?.address, i?.place].filter(Boolean).join(', ') || '-'}</td>
                     <td style={styles.td}>{rs.length}</td><td style={styles.td}>{pend}</td>
                     <td style={styles.td}>
                       <div style={{ display: 'flex', gap: '5px' }}>
-                        <button type="button" aria-label={`Save unit ${u}`} onClick={() => save(u)} style={{ ...styles.primaryBtn, padding: '4px 10px', fontSize: '11px' }}>💾 சேமி</button>
+                        <button type="button" aria-label={`Edit unit ${u}`} onClick={() => { setAdding(false); setEditing(u); }} style={{ ...styles.primaryBtn, padding: '4px 10px', fontSize: '11px' }}>✏️ Edit</button>
                         {rs.length === 0 && u !== defName && <button type="button" aria-label={`Delete unit ${u}`} onClick={() => del(u)} style={styles.dangerBtn}>🗑️</button>}
                       </div>
                     </td>
@@ -582,11 +619,7 @@ function UnitsPanel({ tx, entries, unitList, onDone }: { tx: TailorStore; entrie
               })}
             </tbody>
           </TableWrap>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'end', marginTop: '10px' }}>
-            <div><label style={styles.label}>புதிய Unit பெயர்</label><input aria-label="New unit name" value={nName} onChange={e => setNName(e.target.value)} style={{ ...styles.input, width: '200px' }} placeholder="எ.கா. Unit 2" /></div>
-            <div><label style={styles.label}>இடம் / குறிப்பு</label><input aria-label="New unit place" value={nPlace} onChange={e => setNPlace(e.target.value)} style={{ ...styles.input, width: '220px' }} placeholder="ஊர் / இடம்" /></div>
-            <button type="button" onClick={add} style={styles.primaryBtn}>➕ Unit சேர்</button>
-          </div>
+          {!adding && <button type="button" onClick={() => { setEditing(null); setAdding(true); }} style={{ ...styles.primaryBtn, marginTop: 10 }}>➕ புதிய Unit சேர்</button>}
         </div>
       )}
     </div>

@@ -6,7 +6,7 @@ import { rateFor, type DesignInfo } from '../lib/masterStore';
 import { loadSlipsAll, activeSlips, addSlip, slipRows, slipPcs, slipTotals, nextSlipNo, returnedMap, type PackingSlip, type SlipLine, type SlipKind } from '../lib/packingSlip';
 import { downloadXlsx } from '../lib/xlsxWrite';
 import { logAction } from '../lib/audit';
-import { loadParties, saveParty, PARTY_TYPES, type Party } from '../lib/parties';
+import { loadParties, saveParty, PARTY_TYPES, blankParty, partyLines, searchParties, type Party, type PartyForm } from '../lib/parties';
 import { loadIndex } from '../lib/tradeStock';
 import { isOffline, OFFLINE_MSG } from '../lib/net';
 import { loadCompany, saveCompany, emptyCompany, companyLines, termsOf, DECLARATION, rupeesInWords, type Company } from '../lib/company';
@@ -14,7 +14,7 @@ import { isAdmin, submitChange } from '../lib/approvals';
 import { SLIP_TABLE, describeEdit, lineKey, type SlipOp, type SlipPatch } from '../lib/slipOps';
 import { printDoc } from '../lib/share';
 import { outboxAdd } from '../lib/outbox';
-import { STOCK_CATS, catOf, type StockCat } from '../lib/stockCat';
+import { STOCK_CATS, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
 import { nameFor } from '../lib/batchNames';
 import ShareBar from '../components/ShareBar';
 import type { ShareDoc } from '../lib/share';
@@ -32,7 +32,10 @@ export const slipCsv = (s: PackingSlip) => downloadCsv(`${slipFileBase(s)}.csv`,
 export const slipXlsx = (s: PackingSlip) => downloadXlsx(`${slipFileBase(s)}.xlsx`, slipRows(s), s.no);
 
 export default function PackingSlipPanel({ readyList, showrooms, user, designOf, colorOf, infoOf, godownSizes, onDone, names = {}, cats = {} }: Props) {
-  const [kind, setKind] = useState<SlipKind>('Showroom');
+  const [kind, setKind] = useState<SlipKind | 'Move'>('Showroom');
+  const [moveTo, setMoveTo] = useState<StockCat>('Main Stock');
+  const [partyQ, setPartyQ] = useState(''); const [partyOpen, setPartyOpen] = useState(false); const [partyHi, setPartyHi] = useState(0);
+  const chooseParty = (n: string) => { setParty(n); setPartyQ(n); setPartyOpen(false); };
   const [showroom, setShowroom] = useState('');
   const [party, setParty] = useState('');
   const [date, setDate] = useState(todayStr());
@@ -59,7 +62,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
   const [last, setLast] = useState<PackingSlip | null>(null);
   const [parties, setParties] = useState<Party[]>([]);
   const [busyShops, setBusyShops] = useState<string[]>([]);
-  const [newParty, setNewParty] = useState<{ name: string; type: string; phone: string; gst: string; address: string; city: string } | null>(null);
+  const [newParty, setNewParty] = useState<PartyForm | null>(null);
   const [retSlip, setRetSlip] = useState('');
   const [retBy, setRetBy] = useState<Record<string, string>>({});
 
@@ -92,7 +95,8 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
     if (!t) return [];
     const used = new Set(rows.map((r, j) => (j !== i ? r.key : '')).filter(Boolean));
     const toks = t.split(/\s+/);
-    return stockRows.filter(x => !used.has(x.key) && (!catF || catOf(cats, x.r.batch_code) === catF) && toks.every(tk => hay(x).includes(tk))).slice(0, 8);
+    return stockRows.filter(x => !used.has(x.key) && (!catF || catOf(cats, x.r.batch_code) === catF) && (kind !== 'Move' || catOf(cats, x.r.batch_code) !== moveTo) && toks.every(tk => hay(x).includes(tk)))
+      .sort((a, b) => labelOf(a).localeCompare(labelOf(b)) || colorOf(a.r).localeCompare(colorOf(b.r)) || String(a.r.batch_code).localeCompare(String(b.r.batch_code)) || sortSizes(a.size, b.size)).slice(0, 12);
   };
   const pick = (i: number, x: { key: string; r: any }) => {
     setRows(prev => { const n = [...prev]; n[i] = { q: labelOf(x), key: x.key, qty: '' }; if (i === n.length - 1) n.push(blank()); return n; });
@@ -114,7 +118,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
   const resetBill = () => { setRows([blank()]); setDisc(''); setDiscMode('amt'); setFreight(''); setOther(''); setOtherLbl(''); setGstPct('0'); setTransport(''); setLr(''); setBundles(''); };
 
   const cartPcs = cart.reduce((a, l) => a + l.qty, 0);
-  const dest = kind === 'Showroom' ? showroom : party.trim();
+  const dest = kind === 'Showroom' ? showroom : kind === 'Move' ? moveTo : party.trim();
   const isRet = kind === 'Return';
 
   const billSlips = slips.filter(x => x.kind === 'Bill');
@@ -148,9 +152,74 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
     } catch (err: any) { notify('Return தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
   };
 
+  /** Stock மாற்றம்: Central Godown-ல் உள்ள எந்த Item / எந்த Qty-ஐயும் வேறு Stock பிரிவுக்கு மாற்றும் (Slip No / Print இல்லை) */
+  const createMove = async () => {
+    if (isOffline()) return notify(OFFLINE_MSG, 'err');
+    if (cart.length === 0) return notify('மாற்ற வேண்டிய Item-ஐத் தேர்வு செய்யவும்.', 'err');
+    setBusy(true);
+    const undo: (() => Promise<void>)[] = [];
+    try {
+      const fresh = await loadStockCats();
+      const groups = new Map<string, SlipLine[]>();
+      cart.forEach(l => groups.set(l.batch, [...(groups.get(l.batch) || []), l]));
+      let moved = 0;
+      for (const [batch, ls] of groups) {
+        const row = readyList.find(r => r.batch_code === batch);
+        if (!row) throw new Error(`Batch ${batch} கிடைக்கவில்லை.`);
+        const { data: curA, error: ce } = await supabase.from('pommys_ready_stock').select('*').eq('id', row.id).limit(1);
+        if (ce || !curA || !curA[0]) throw ce || new Error(`Batch ${batch} கிடைக்கவில்லை.`);
+        const cur = curA[0]; const have = Math.floor(num(cur.ready_pieces)); const av = godownSizes(cur, have);
+        const take: SizeMap = {}; ls.forEach(l => { take[l.size] = (take[l.size] || 0) + l.qty; });
+        for (const k of Object.keys(take)) if (take[k] > (av[k] || 0)) throw new Error(`${batch} Size ${k === NO_SIZE ? '—' : k}: ${av[k] || 0} Pcs மட்டுமே உள்ளது.`);
+        const pcs = sumSizes(take);
+        if (pcs >= have) {
+          // the whole batch row moves → only its Stock பிரிவு changes
+          const before = catOf(fresh, batch);
+          await saveStockCats({ [batch]: moveTo }); undo.push(async () => { await saveStockCats({ [batch]: before }); });
+        } else {
+          // part of the batch moves → a child row (-P1, -P2 …) is made / topped-up in the new Stock பிரிவு
+          const base = String(batch).replace(/(-P\d*)+$/, '');
+          const { data: sib } = await supabase.from('pommys_ready_stock').select('*').like('batch_code', `${base}-P%`);
+          const kids = (sib || []) as any[];
+          const kid = kids.find(k => k.batch_code !== batch && catOf(fresh, k.batch_code) === moveTo && String(k.design_no || '') === String(cur.design_no || '') && String(k.color || '') === String(cur.color || '') && String(k.model_name || '') === String(cur.model_name || ''));
+          const kidSizes: SizeMap = kid ? { ...godownSizes(kid, Math.floor(num(kid.ready_pieces))) } : {};
+          Object.keys(take).forEach(k => { kidSizes[k] = (kidSizes[k] || 0) + take[k]; });
+          const rest: SizeMap = {}; Object.keys(av).forEach(k => { rest[k] = av[k] - (take[k] || 0); });
+          let kidCode = kid ? String(kid.batch_code) : '';
+          if (kid) {
+            const { error } = await supabase.from('pommys_ready_stock').update({ ready_pieces: Math.floor(num(kid.ready_pieces)) + pcs }).eq('id', kid.id); if (error) throw error;
+            undo.push(async () => { await supabase.from('pommys_ready_stock').update({ ready_pieces: Math.floor(num(kid.ready_pieces)) }).eq('id', kid.id); });
+          } else {
+            const taken = new Set<string>(kids.map(k => String(k.batch_code)));
+            let n = 1; while (taken.has(`${base}-P${n}`) || `${base}-P${n}` === batch) n++;
+            kidCode = `${base}-P${n}`;
+            const { data: ins, error } = await supabase.from('pommys_ready_stock').insert([{ batch_code: kidCode, model_name: cur.model_name, design_no: cur.design_no, color: cur.color, ready_pieces: pcs }]).select('id');
+            if (error) throw error;
+            const newId = ins && ins[0] ? ins[0].id : null;
+            undo.push(async () => { if (newId != null) await supabase.from('pommys_ready_stock').delete().eq('id', newId); else await supabase.from('pommys_ready_stock').delete().eq('batch_code', kidCode); });
+          }
+          const { error: ue } = await supabase.from('pommys_ready_stock').update({ ready_pieces: have - pcs }).eq('id', cur.id); if (ue) throw ue;
+          undo.push(async () => { await supabase.from('pommys_ready_stock').update({ ready_pieces: have }).eq('id', cur.id); });
+          await saveStockCats({ [kidCode]: moveTo });
+          try { await saveSizeUpdates({ [batch]: rest, [kidCode]: kidSizes }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை (Pcs சரியாக மாறியுள்ளது).', 'warn'); }
+        }
+        moved += pcs;
+      }
+      logAction(`Stock மாற்றம்: ${moved} pcs → ${moveTo} (${cart.map(l => `${l.batch} ${l.size} ×${l.qty}`).join(', ')})`);
+      notify(`✅ ${moved} Pcs → ${moveTo}-க்கு மாற்றப்பட்டது.`);
+      resetBill(); setNote('');
+      try { await onDone(); } finally { /* list refresh */ }
+    } catch (err: any) {
+      for (const u of undo.reverse()) { try { await u(); } catch { /* best effort */ } }
+      notify('Stock மாற்றம் தோல்வி (எதுவும் மாறவில்லை): ' + errMsg(err), 'err');
+    } finally { setBusy(false); }
+  };
+
   const create = async () => {
+    if (kind === 'Move') return createMove();
     if (isOffline()) return notify(OFFLINE_MSG + ' (Stock குறைவதால் Slip Online-ல் மட்டுமே.)', 'err');
     if (cart.length === 0) return notify('Slip-ல் எந்த Item-உம் இல்லை.', 'err');
+    if (kind === 'Bill' && !partyRec) return notify('பட்டியலில் இருந்து Party-ஐத் தேர்வு செய்யவும் (அல்லது புதிய Party சேர்க்கவும்).', 'err');
     if (!dest) return notify(kind === 'Showroom' ? 'Showroom தேர்வு செய்யவும்.' : 'Party பெயர் உள்ளிடவும்.', 'err');
     setBusy(true);
     const done: { id: any; prev: number; batch: string; prevSizes: SizeMap }[] = [];
@@ -172,7 +241,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
         plan.push({ cur: cur[0], avail: av, take, pcs: p });
       }
       // 2) slip number from the latest file
-      const slip = await addSlip(no => ({ no, date: date || todayStr(), kind, party: dest, ...(kind === 'Bill' && partyRec ? { partyPhone: partyRec.phone, partyGst: partyRec.gst } : {}), note: note.trim(), ...(totals.discount ? { discount: totals.discount, ...(discPct ? { discountPct: discPct } : {}) } : {}), ...(totals.freight ? { freight: totals.freight } : {}), ...(totals.other ? { other: totals.other, otherLabel: otherLbl.trim() || 'Other charges' } : {}), ...(extras.gstPct ? { gstPct: extras.gstPct } : {}), ...(transport.trim() ? { transport: transport.trim() } : {}), ...(lr.trim() ? { lr: lr.trim() } : {}), ...(bundles.trim() ? { bundles: bundles.trim() } : {}), lines: cart.map(l => ({ ...l, size: l.size === NO_SIZE ? '-' : l.size })), by: String(user?.full_name || user?.username || ''), at: new Date().toISOString() }));
+      const slip = await addSlip(no => ({ no, date: date || todayStr(), kind: kind as SlipKind, party: dest, ...(kind === 'Bill' && partyRec ? { partyPhone: partyRec.phone, partyGst: partyRec.gst } : {}), note: note.trim(), ...(totals.discount ? { discount: totals.discount, ...(discPct ? { discountPct: discPct } : {}) } : {}), ...(totals.freight ? { freight: totals.freight } : {}), ...(totals.other ? { other: totals.other, otherLabel: otherLbl.trim() || 'Other charges' } : {}), ...(extras.gstPct ? { gstPct: extras.gstPct } : {}), ...(transport.trim() ? { transport: transport.trim() } : {}), ...(lr.trim() ? { lr: lr.trim() } : {}), ...(bundles.trim() ? { bundles: bundles.trim() } : {}), lines: cart.map(l => ({ ...l, size: l.size === NO_SIZE ? '-' : l.size })), by: String(user?.full_name || user?.username || ''), at: new Date().toISOString() }));
       challan = slip.no;
       // 3) reduce stock (and write the showroom transfer rows for Showroom slips); undo everything if anything fails
       for (const p of plan) {
@@ -280,16 +349,17 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
   const slipDoc = (s: PackingSlip): ShareDoc => {
     const t = slipTotals(s); const m2 = (n: number) => n.toFixed(2);
     const pr = parties.find(x => x.name === s.party);
-    const toLine = `${s.kind === 'Bill' ? 'To' : 'Showroom'}: ${s.party}${s.partyPhone ? ' • ' + s.partyPhone : ''}${s.partyGst ? ' • GSTIN ' + s.partyGst : ''}${pr && (pr.address || pr.city) ? ' • ' + [pr.address, pr.city].filter(Boolean).join(', ') : ''}`;
+    const buyer = s.kind === 'Bill' ? partyLines({ ...(pr || {}), phone: pr?.phone || s.partyPhone || '', gst: pr?.gst || s.partyGst || '' }) : [];
+    const toLine = `${s.kind === 'Bill' ? 'To' : 'Showroom'}: ${s.party}`;
     const meta = [s.transport && `Transport: ${s.transport}`, s.lr && `LR / Vehicle: ${s.lr}`, s.bundles && `Bundles: ${s.bundles}`].filter(Boolean).join(' • ');
     const sameState = !!company.gst && !!s.partyGst && company.gst.slice(0, 2) === s.partyGst.slice(0, 2);
     const gstLines = t.gst <= 0 ? [] : sameState ? [`CGST ${(s.gstPct || 0) / 2}%: ₹ ${m2(t.gst / 2)}`, `SGST ${(s.gstPct || 0) / 2}%: ₹ ${m2(t.gst / 2)}`] : [`${company.gst && s.partyGst ? 'IGST' : 'GST'} ${s.gstPct}%: ₹ ${m2(t.gst)}`];
     const money = t.goods > 0;
     return {
       title: `Packing Slip ${s.no}`, subtitle: `${s.party} • ${fmtDate(s.date)}`,
-      header: company.name ? [...companyLines(company), toLine, ...(meta ? [meta] : [])] : undefined,
-      headers: ['S.N', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'Rate ₹', 'Amount ₹'],
-      rows: s.lines.map((l, i) => [i + 1, l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size === NO_SIZE || l.size === '-' ? '—' : l.size, l.qty, l.rate || '-', l.rate ? m2(l.qty * l.rate) : '-']),
+      header: company.name ? [...companyLines(company), toLine, ...buyer, ...(meta ? [meta] : [])] : [toLine, ...buyer, ...(meta ? [meta] : [])],
+      headers: ['S.N', 'Local Name', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'Rate ₹', 'Amount ₹'],
+      rows: s.lines.map((l, i) => [i + 1, nameFor(names, l.batch) || '-', l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size === NO_SIZE || l.size === '-' ? '—' : l.size, l.qty, l.rate || '-', l.rate ? m2(l.qty * l.rate) : '-']),
       footer: [`மொத்தம்: ${slipPcs(s)} Pcs`,
         ...(money ? [`Goods value: ₹ ${m2(t.goods)}`, ...(t.discount ? [`Discount${s.discountPct ? ` (${s.discountPct}%)` : ''}: − ₹ ${m2(t.discount)}`] : []), ...(t.freight ? [`Freight: ₹ ${m2(t.freight)}`] : []), ...(t.other ? [`${s.otherLabel || 'Other charges'}: ₹ ${m2(t.other)}`] : []), ...gstLines, ...(t.roundOff ? [`Round off: ₹ ${m2(t.roundOff)}`] : []), `GRAND TOTAL: ₹ ${m2(t.grand)}`, rupeesInWords(t.grand)] : []),
         ...(s.note ? [`Note: ${s.note}`] : []), DECLARATION],
@@ -311,7 +381,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
         </div>
         <div style={{ textAlign: 'right' }}>
           <div style={{ fontWeight: 'bold', color: '#0f172a' }}>📦 PACKING SLIP / BILL</div>
-          <div style={{ fontSize: 12, color: '#475569', margin: '2px 0 6px' }}>Slip No: <b>{isRet ? nextSlipNo(allSlips).replace('PS-', 'RT-') : nextSlipNo(allSlips)}</b></div>
+          <div style={{ fontSize: 12, color: '#475569', margin: '2px 0 6px' }}>Slip No: <b>{kind === 'Move' ? '— (Slip இல்லை)' : isRet ? nextSlipNo(allSlips).replace('PS-', 'RT-') : nextSlipNo(allSlips)}</b></div>
           <input aria-label="Slip Date" type="date" value={date} onChange={e => setDate(e.target.value)} style={{ ...styles.input, width: 160 }} />
         </div>
       </div>
@@ -337,8 +407,9 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '12px', marginBottom: '12px' }}>
         <div>
           <label style={styles.label}>Slip Type</label>
-          <select aria-label="Slip Type" value={kind} onChange={e => setKind(e.target.value as SlipKind)} style={styles.input}>
+          <select aria-label="Slip Type" value={kind} onChange={e => setKind(e.target.value as SlipKind | 'Move')} style={styles.input}>
             <option value="Showroom">🚚 Showroom Transfer</option>
+            <option value="Move">🔁 Stock மாற்றம் (Main / Online / Existing / Others)</option>
             <option value="Bill">🧾 Party Bill (நேரடி விற்பனை)</option>
             <option value="Return">↩️ Return (Party Bill திரும்பியது)</option>
           </select>
@@ -363,15 +434,41 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
               {[...billSlips].reverse().map(b => <option key={b.no} value={b.no}>{b.no} — {b.party} ({fmtDate(b.date)})</option>)}
             </select>
           </div>
-        ) : (
+        ) : kind === 'Move' ? (
           <div>
-            <label style={styles.label}>Party / Customer *</label>
-            <select aria-label="Slip Party" value={party} onChange={e => { if (e.target.value === '__new__') { setNewParty({ name: '', type: PARTY_TYPES[0], phone: '', gst: '', address: '', city: '' }); } else setParty(e.target.value); }} style={styles.input}>
-              <option value="">-- Party தேர்வு --</option>
-              {parties.map(x => <option key={x.id} value={x.name}>{x.name}{x.city ? ` — ${x.city}` : ''} ({x.type})</option>)}
-              <option value="__new__">+ புதிய Party / Customer சேர்க்க</option>
+            <label style={styles.label}>To (மாற்ற வேண்டிய Stock) *</label>
+            <select aria-label="Move To Stock" value={moveTo} onChange={e => { setMoveTo(e.target.value as StockCat); setRows([blank()]); }} style={styles.input}>
+              {STOCK_CATS.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
-            {partyRec && <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>{[partyRec.phone, partyRec.gst && `GSTIN ${partyRec.gst}`, [partyRec.address, partyRec.city].filter(Boolean).join(', ')].filter(Boolean).join(' • ')}</div>}
+          </div>
+        ) : (
+          <div style={{ position: 'relative' }}>
+            <label style={styles.label}>Party / Customer * — 1-4 எழுத்து தட்டவும்</label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input aria-label="Slip Party" autoComplete="off" value={partyQ} placeholder="Party பெயர் / ஊர் / Mobile" style={{ ...styles.input, flex: 1 }}
+                onFocus={() => { setPartyOpen(true); setPartyHi(0); }} onBlur={() => setTimeout(() => setPartyOpen(false), 150)}
+                onChange={e => { setPartyQ(e.target.value); setParty(''); setPartyOpen(true); setPartyHi(0); }}
+                onKeyDown={e => {
+                  const l = searchParties(parties, partyQ);
+                  if (e.key === 'ArrowDown') { e.preventDefault(); setPartyHi(h => Math.min(h + 1, Math.max(0, l.length - 1))); }
+                  else if (e.key === 'ArrowUp') { e.preventDefault(); setPartyHi(h => Math.max(0, h - 1)); }
+                  else if (e.key === 'Enter') { e.preventDefault(); if (l[partyHi]) chooseParty(l[partyHi].name); }
+                  else if (e.key === 'Escape') setPartyOpen(false);
+                }} />
+              <button type="button" aria-label="New Party" title="புதிய Party சேர்க்க" onClick={() => setNewParty({ ...blankParty(), name: partyQ.trim() })} style={{ ...styles.secondaryBtn, padding: '6px 10px' }}>➕</button>
+            </div>
+            {partyOpen && !party && partyQ.trim() && (() => {
+              const l = searchParties(parties, partyQ);
+              return (
+                <div role="listbox" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, border: '1px solid #94a3b8', borderRadius: 8, background: 'white', boxShadow: '0 6px 18px rgba(0,0,0,.15)', maxHeight: 280, overflowY: 'auto' }}>
+                  {l.length === 0 ? <div style={{ padding: '8px 10px', fontSize: 12, color: '#64748b' }}>பொருந்தும் Party இல்லை — ➕ அழுத்தி புதிதாகச் சேர்க்கவும்.</div> : l.map((x, j) => (
+                    <div key={x.id} role="option" onMouseDown={e => { e.preventDefault(); chooseParty(x.name); }} onMouseEnter={() => setPartyHi(j)}
+                      style={{ padding: '7px 10px', cursor: 'pointer', fontSize: 13, background: j === partyHi ? '#e0f2fe' : 'white', borderBottom: '1px solid #f1f5f9' }}>
+                      <b>{x.name}</b> <span style={{ color: '#64748b', fontSize: 11 }}>{[x.city, x.phone, x.type].filter(Boolean).join(' • ')}</span>
+                    </div>))}
+                </div>);
+            })()}
+            {partyRec && <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>{partyLines(partyRec).join(' • ')}</div>}
           </div>
         )}
       </div>
@@ -383,11 +480,16 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
             <div><label style={styles.label}>வகை</label><select aria-label="Party Type" value={newParty.type} onChange={e => setNewParty({ ...newParty, type: e.target.value })} style={styles.input}>{PARTY_TYPES.map(t => <option key={t}>{t}</option>)}</select></div>
             <div><label style={styles.label}>Mobile</label><input aria-label="Party Mobile" value={newParty.phone} onChange={e => setNewParty({ ...newParty, phone: e.target.value })} style={styles.input} /></div>
             <div><label style={styles.label}>GST (Optional)</label><input aria-label="Party GST" maxLength={15} value={newParty.gst} onChange={e => setNewParty({ ...newParty, gst: e.target.value.toUpperCase() })} style={styles.input} /></div>
+            <div><label style={styles.label}>2வது Mobile</label><input aria-label="Party Mobile 2" value={newParty.phone2} onChange={e => setNewParty({ ...newParty, phone2: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>தொடர்பு நபர்</label><input aria-label="Party Contact" value={newParty.contact} onChange={e => setNewParty({ ...newParty, contact: e.target.value })} style={styles.input} /></div>
+            <div style={{ gridColumn: '1 / -1' }}><label style={styles.label}>முகவரி</label><input aria-label="Party Address" value={newParty.address} onChange={e => setNewParty({ ...newParty, address: e.target.value })} style={styles.input} /></div>
             <div><label style={styles.label}>ஊர்</label><input aria-label="Party City" value={newParty.city} onChange={e => setNewParty({ ...newParty, city: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>முகவரி</label><input aria-label="Party Address" value={newParty.address} onChange={e => setNewParty({ ...newParty, address: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>மாவட்டம்</label><input aria-label="Party District" value={newParty.district} onChange={e => setNewParty({ ...newParty, district: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>மாநிலம்</label><input aria-label="Party State" value={newParty.state} onChange={e => setNewParty({ ...newParty, state: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>Pincode</label><input aria-label="Party Pincode" maxLength={6} value={newParty.pincode} onChange={e => setNewParty({ ...newParty, pincode: e.target.value.replace(/\D/g, '') })} style={styles.input} /></div>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-            <button type="button" aria-label="Save Party" style={{ ...styles.successBtn, padding: '8px 16px' }} onClick={async () => { try { if (isOffline()) { const nm = newParty.name.trim(); if (!nm) throw new Error('Party பெயர் தேவை.'); await outboxAdd('party', newParty); const tmp: Party = { id: 'tmp-' + nm, name: nm, type: newParty.type, phone: newParty.phone, gst: newParty.gst, address: newParty.address, city: newParty.city }; setParties(ps => [...ps.filter(x => x.name !== nm), tmp]); setParty(nm); setNewParty(null); notify(`📴 Offline: "${nm}" சேமிக்கப்பட்டது — Internet வந்ததும் தானாக அனுப்பப்படும்.`, 'info'); return; } const r = await saveParty(newParty); setParties(await loadParties()); setParty(r.name); setNewParty(null); notify(`✅ Party "${r.name}" சேர்க்கப்பட்டது.`); } catch (err: any) { notify(errMsg(err), 'err'); } }}>💾 சேமி</button>
+            <button type="button" aria-label="Save Party" style={{ ...styles.successBtn, padding: '8px 16px' }} onClick={async () => { try { if (isOffline()) { const nm = newParty.name.trim(); if (!nm) throw new Error('Party பெயர் தேவை.'); await outboxAdd('party', newParty); const tmp: Party = { id: 'tmp-' + nm, ...newParty, name: nm }; setParties(ps => [...ps.filter(x => x.name !== nm), tmp]); chooseParty(nm); setNewParty(null); notify(`📴 Offline: "${nm}" சேமிக்கப்பட்டது — Internet வந்ததும் தானாக அனுப்பப்படும்.`, 'info'); return; } const r = await saveParty(newParty); setParties(await loadParties()); chooseParty(r.name); setNewParty(null); notify(`✅ Party "${r.name}" சேர்க்கப்பட்டது.`); } catch (err: any) { notify(errMsg(err), 'err'); } }}>💾 சேமி</button>
             <button type="button" style={styles.secondaryBtn} onClick={() => setNewParty(null)}>ரத்து</button>
           </div>
         </div>
@@ -467,11 +569,11 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16, marginTop: 14, alignItems: 'start' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
               <div style={{ gridColumn: '1 / -1' }}><label style={styles.label}>Note (Optional)</label><input aria-label="Slip Note" type="text" value={note} onChange={e => setNote(e.target.value)} style={styles.input} /></div>
-              <div><label style={styles.label}>Transport</label><input aria-label="Slip Transport" value={transport} onChange={e => setTransport(e.target.value)} style={styles.input} /></div>
+              {kind !== 'Move' && <><div><label style={styles.label}>Transport</label><input aria-label="Slip Transport" value={transport} onChange={e => setTransport(e.target.value)} style={styles.input} /></div>
               <div><label style={styles.label}>LR / Vehicle No</label><input aria-label="Slip LR" value={lr} onChange={e => setLr(e.target.value)} style={styles.input} /></div>
-              <div><label style={styles.label}>Bundles / Packages</label><input aria-label="Slip Bundles" value={bundles} onChange={e => setBundles(e.target.value)} style={styles.input} /></div>
+              <div><label style={styles.label}>Bundles / Packages</label><input aria-label="Slip Bundles" value={bundles} onChange={e => setBundles(e.target.value)} style={styles.input} /></div></>}
             </div>
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 13 }}>
+            {kind === 'Move' ? <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 13 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Items / Pcs</span><b>{cart.length} / {fmtPcs(cartPcs)}</b></div><div style={{ color: '#64748b', marginTop: 4 }}>→ {moveTo}</div></div> : <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 13 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Items / Pcs</span><b>{cart.length} / {fmtPcs(cartPcs)}</b></div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Goods value</span><b>₹ {totals.goods.toFixed(2)}</b></div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, gap: 6 }}>
@@ -490,10 +592,10 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
               {totals.roundOff !== 0 && <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2, color: '#64748b' }}><span>Round off</span><span>{totals.roundOff.toFixed(2)}</span></div>}
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, paddingTop: 6, borderTop: '1px solid #cbd5e1', fontSize: 16 }}><b>Total</b><b aria-label="Grand total">₹ {totals.grand.toFixed(2)}</b></div>
               {totals.grand > 0 && <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{rupeesInWords(totals.grand)}</div>}
-            </div>
+            </div>}
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <button type="button" aria-label="Create Packing Slip" disabled={busy} onClick={create} style={{ ...styles.primaryBtn, background: '#059669' }}>{busy ? 'Saving...' : '📦 Packing Slip உருவாக்கு (Stock குறையும்)'}</button>
+            <button type="button" aria-label="Create Packing Slip" disabled={busy} onClick={create} style={{ ...styles.primaryBtn, background: '#059669' }}>{busy ? 'Saving...' : kind === 'Move' ? `🔁 ${moveTo}-க்கு மாற்று` : '📦 Packing Slip உருவாக்கு (Stock குறையும்)'}</button>
           </div>
         </div>
       )}

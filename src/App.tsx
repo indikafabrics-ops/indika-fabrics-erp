@@ -3,7 +3,7 @@ import OfflineBanner from './components/OfflineBanner';
 import { lockLeftMs, recordFail, recordOk } from './lib/loginGuard';
 import HelpModule from './modules/HelpModule';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { hashPassword, isHashed, verifyPassword } from './lib/password';
+import { verifyPassword } from './lib/password';
 import { supabase, POMMYS_LOGO_URL, errMsg } from './lib/supabase';
 import { LOGIN_TABS, MENU_ITEMS, MENU_GROUP, GROUP_TITLE, type MenuGroup, type MenuKey, type UserRole } from './lib/constants';
 import { getEffectiveMenus, normalizeRole } from './lib/helpers';
@@ -27,20 +27,33 @@ import { setAuditUser, logAction } from './lib/audit';
 import AnalysisModule from './modules/AnalysisModule';
 import { pendingCount } from './lib/approvals';
 import YearClosingModule from './modules/YearClosingModule';
+import PublicCatalog, { isPublicCatalogUrl } from './modules/PublicCatalog';
 
 const SESSION_KEY = 'pommys_session_user_id';
 const ACTIVE_KEY = 'pommys_last_active';
+const ADMIN_DEVICE_KEY = 'pommys_admin_device';
 const IDLE_LIMIT_MS = 8 * 60 * 60 * 1000; // 8 hours without any click / key press → login again
+const TEMP_IDLE_LIMIT_MS = 30 * 60 * 1000; // Admin on a computer that is not "my Admin computer": 30 minutes
 const lastActive = (): number => { try { return Number(window.localStorage.getItem(ACTIVE_KEY)) || 0; } catch { return 0; } };
 const touchActive = () => { try { window.localStorage.setItem(ACTIVE_KEY, String(Date.now())); } catch { /* ignore */ } };
 
-const readSession = (): string | null => {
-  try { return window.localStorage.getItem(SESSION_KEY); } catch { return null; }
-};
-const writeSession = (id: any) => {
+/** the Admin's own computer: only here Admin stays logged in / Chrome may fill the Admin password */
+const isAdminDevice = (): boolean => { try { return window.localStorage.getItem(ADMIN_DEVICE_KEY) === '1'; } catch { return false; } };
+const setAdminDevice = (on: boolean) => { try { if (on) window.localStorage.setItem(ADMIN_DEVICE_KEY, '1'); else window.localStorage.removeItem(ADMIN_DEVICE_KEY); } catch { /* ignore */ } };
+
+/** normal login → localStorage (stays after closing the app). Admin on a non-Admin computer → sessionStorage (gone when the app / tab is closed). */
+const readSession = (): { id: string; temp: boolean } | null => {
   try {
-    if (id === null) window.localStorage.removeItem(SESSION_KEY);
-    else window.localStorage.setItem(SESSION_KEY, String(id));
+    const l = window.localStorage.getItem(SESSION_KEY); if (l) return { id: l, temp: false };
+    const t = window.sessionStorage.getItem(SESSION_KEY); if (t) return { id: t, temp: true };
+  } catch { /* ignore */ }
+  return null;
+};
+const writeSession = (id: any, temp = false) => {
+  try {
+    window.localStorage.removeItem(SESSION_KEY); window.sessionStorage.removeItem(SESSION_KEY);
+    if (id === null) return;
+    (temp ? window.sessionStorage : window.localStorage).setItem(SESSION_KEY, String(id));
   } catch { /* private mode – ignore */ }
 };
 
@@ -54,16 +67,23 @@ function useIsCompact() {
   return isCompact;
 }
 
+/** /?m=…  or  /?list=…  = public catalog link (no login) */
 export default function App() {
+  return isPublicCatalogUrl() ? <PublicCatalog /> : <MainApp />;
+}
+
+function MainApp() {
   const [user, setUser] = useState<any>(null);
   const [booting, setBooting] = useState<boolean>(() => readSession() !== null);
+  const [tempSession, setTempSession] = useState<boolean>(() => !!readSession()?.temp);
 
   // stay logged in after page refresh (the user record is re-read, so changed rights apply)
   useEffect(() => {
-    const id = readSession();
-    if (!id) return;
+    const ss = readSession();
+    if (!ss) return;
+    const id = ss.id;
     const la = lastActive();
-    if (la && Date.now() - la > IDLE_LIMIT_MS) { writeSession(null); setBooting(false); return; }
+    if (la && Date.now() - la > (ss.temp ? TEMP_IDLE_LIMIT_MS : IDLE_LIMIT_MS)) { writeSession(null); setBooting(false); return; }
     (async () => {
       try {
         const { data } = await supabase.from('pommys_users').select('*').eq('id', id).limit(1);
@@ -77,7 +97,12 @@ export default function App() {
     })();
   }, []);
 
-  const handleLogin = (u: any) => { writeSession(u.id); touchActive(); setUser(u); };
+  const handleLogin = (u: any, myAdminPc = false) => {
+    const isAdm = normalizeRole(u?.role) === 'ADMIN';
+    if (isAdm) setAdminDevice(myAdminPc);
+    const temp = isAdm && !myAdminPc;
+    writeSession(u.id, temp); setTempSession(temp); touchActive(); setUser(u);
+  };
   const handleLogout = () => { writeSession(null); setUser(null); };
 
   // automatic logout after 8 hours of inactivity (checked every minute)
@@ -89,10 +114,10 @@ export default function App() {
     mark();
     const iv = window.setInterval(() => {
       const la = lastActive();
-      if (la && Date.now() - la > IDLE_LIMIT_MS) { writeSession(null); setUser(null); notify('நீண்ட நேரம் செயலற்று இருந்ததால் பாதுகாப்புக்காக Logout ஆனது. மீண்டும் Login செய்யவும்.', 'info'); }
+      if (la && Date.now() - la > (tempSession ? TEMP_IDLE_LIMIT_MS : IDLE_LIMIT_MS)) { writeSession(null); setUser(null); notify('நீண்ட நேரம் செயலற்று இருந்ததால் பாதுகாப்புக்காக Logout ஆனது. மீண்டும் Login செய்யவும்.', 'info'); }
     }, 60000);
     return () => { ['click', 'keydown', 'touchstart'].forEach(e => window.removeEventListener(e, mark)); window.clearInterval(iv); };
-  }, [user]);
+  }, [user, tempSession]);
 
   return (
     <>
@@ -108,12 +133,17 @@ export default function App() {
   );
 }
 
-function LoginScreen({ onLogin }: { onLogin: (user: any) => void }) {
+function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) => void }) {
   const [selectedPortal, setSelectedPortal] = useState<UserRole>('ADMIN');
   const [mobile, setMobile] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [myAdminPc, setMyAdminPc] = useState<boolean>(() => isAdminDevice());
+  const [unlocked, setUnlocked] = useState(false); // readOnly trick: Chrome does not auto-fill read-only fields
+  const trustedPc = isAdminDevice();
+  // Admin tab on a computer that is not the Admin's own: Chrome's saved (synced) password must not be filled
+  const blockFill = selectedPortal === 'ADMIN' && !trustedPc;
 
   const meta = LOGIN_TABS.find(t => t.role === selectedPortal) || LOGIN_TABS[0];
 
@@ -145,13 +175,10 @@ function LoginScreen({ onLogin }: { onLogin: (user: any) => void }) {
         setError(`Access Denied: இந்தக் கணக்கு ${actualRole} கணக்கு. மேலே ${actualRole} Login தேர்வு செய்யவும்.`);
         return;
       }
-      // old plain-text password -> store it hashed from now on (best effort, login works either way)
-      if (!isHashed(found.password)) {
-        try { await supabase.from('pommys_users').update({ password: await hashPassword(password.trim()) }).eq('id', found.id); } catch { /* ignore */ }
-      }
+      // passwords are kept as typed (Admin can view them in Security & Admin)
       recordOk();
       setAuditUser(found); logAction('Login');
-      onLogin(found);
+      onLogin(found, actualRole === 'ADMIN' ? myAdminPc : false);
     } catch (err: any) {
       setError('இணைய இணைப்பு பிழை: ' + errMsg(err));
     } finally {
@@ -187,8 +214,23 @@ function LoginScreen({ onLogin }: { onLogin: (user: any) => void }) {
         </div>
 
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <input type="text" inputMode="tel" autoComplete="username" placeholder="User ID / Mobile Number" value={mobile} onChange={e => setMobile(e.target.value)} style={styles.input} required />
-          <input type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} style={styles.input} required />
+          {blockFill ? (
+            <>
+              <input key="adm-id" type="text" name="pm-adm-id" inputMode="tel" autoComplete="off" readOnly={!unlocked} onFocus={() => setUnlocked(true)} placeholder="User ID / Mobile Number" value={mobile} onChange={e => setMobile(e.target.value)} style={styles.input} required />
+              <input key="adm-pw" type="text" name="pm-adm-pw" autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={!unlocked} onFocus={() => setUnlocked(true)} placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} style={{ ...styles.input, WebkitTextSecurity: 'disc' } as any} required />
+            </>
+          ) : (
+            <>
+              <input key="std-id" type="text" inputMode="tel" autoComplete="username" placeholder="User ID / Mobile Number" value={mobile} onChange={e => setMobile(e.target.value)} style={styles.input} required />
+              <input key="std-pw" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} style={styles.input} required />
+            </>
+          )}
+          {selectedPortal === 'ADMIN' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#334155', textAlign: 'left', cursor: 'pointer' }}>
+              <input type="checkbox" checked={myAdminPc} onChange={e => setMyAdminPc(e.target.checked)} />
+              <span>இது என் Admin கணினி (இங்கு மட்டும் தானாக Login ஆகும்; மற்ற கணினிகளில் ஒவ்வொரு முறையும் Password கேட்கும்)</span>
+            </label>
+          )}
           {error && <p style={{ color: '#ef4444', fontSize: '13px', margin: 0, fontWeight: 'bold' }}>{error}</p>}
           <button type="submit" disabled={loading} style={styles.primaryBtn}>{loading ? 'Authenticating...' : `Login as ${selectedPortal}`}</button>
         </form>
