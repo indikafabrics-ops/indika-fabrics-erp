@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase, fetchAll, errMsg } from '../lib/supabase';
+import { supabase, fetchAll, errMsg, adjustFabric } from '../lib/supabase';
 import { useMasters } from '../lib/useMasters';
 import { num, r3 } from '../lib/helpers';
 import { SelectNew, notify, styles } from '../components/ui';
@@ -118,7 +118,7 @@ export default function CuttingModule() {
     setSaving(true);
     let createdBatch = false;
     let createdWip = false;
-    const deducted: { id: any; prev: number }[] = [];
+    const deducted: { id: any; prev: number; issue: number }[] = [];
     let code = batchCode;
     try {
       // 1) Re-read fabric stock now (another user may have used it since this page opened)
@@ -181,9 +181,8 @@ export default function CuttingModule() {
       for (const f of fabricsJson) {
         const s = fresh.find((x: any) => String(x.id) === String(f.stockId));
         const prev = num(s.available_meters);
-        const { error: updErr } = await supabase.from('pommys_fabric_stock').update({ available_meters: r3(Math.max(0, prev - f.issueMeters)) }).eq('id', f.stockId);
-        if (updErr) throw updErr;
-        deducted.push({ id: f.stockId, prev });
+        await adjustFabric(f.stockId, -f.issueMeters);
+        deducted.push({ id: f.stockId, prev, issue: f.issueMeters });
       }
 
       let warn = photoWarn;
@@ -226,7 +225,7 @@ export default function CuttingModule() {
       masters.reload();
     } catch (err: any) {
       // roll back anything that was already written
-      for (const d of deducted) await supabase.from('pommys_fabric_stock').update({ available_meters: d.prev }).eq('id', d.id);
+      for (const d of deducted) { try { await adjustFabric(d.id, d.issue); } catch { /* best effort */ } }
       if (createdWip) await supabase.from('pommys_production_wip').delete().eq('batch_code', code);
       if (createdBatch) await supabase.from('pommys_cutting_batches').delete().eq('batch_code', code);
       notify('Batch Save தோல்வி (எதுவும் மாற்றப்படவில்லை): ' + errMsg(err), 'err');

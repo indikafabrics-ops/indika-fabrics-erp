@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { supabase, adjustReady } from './supabase';
 import { num } from './helpers';
 import { loadSlipsAll, saveSlipsAll, type PackingSlip, type SlipLine } from './packingSlip';
 import { loadSizeLedger, loadCutSizes, saveSizeUpdates, sizesFor, NO_SIZE, type SizeMap } from './sizeLedger';
@@ -58,9 +58,9 @@ async function moveStock(lines: { batch: string; size: string; delta: number; mo
       ls.forEach(l => { const k = sz(l.size); after[k] = (after[k] || 0) + l.delta; });
       for (const k of Object.keys(after)) if (after[k] < 0) throw new Error(`${batch} Size ${k}: Godown-ல் போதுமான Pcs இல்லை (${before[k] || 0} மட்டுமே).`);
       if (have + total < 0) throw new Error(`${batch}: Godown-ல் போதுமான Pcs இல்லை (${have} மட்டுமே).`);
-      const { error } = await supabase.from('pommys_ready_stock').update({ ready_pieces: have + total }).eq('id', row.id);
+      let error: any = null; try { await adjustReady(row.id, total); } catch (e) { error = e; }
       if (error) throw error;
-      undo.push(async () => { await supabase.from('pommys_ready_stock').update({ ready_pieces: have }).eq('id', row.id); await saveSizeUpdates({ [batch]: before }); });
+      undo.push(async () => { await adjustReady(row.id, -total); await saveSizeUpdates({ [batch]: before }); });
       try { await saveSizeUpdates({ [batch]: after }); } catch { /* Pcs are right; size detail can be fixed by hand */ }
     }
   } catch (e) { await rollback(); throw e; }

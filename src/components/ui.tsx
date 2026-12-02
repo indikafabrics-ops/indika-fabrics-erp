@@ -212,10 +212,6 @@ export function EmptyRow({ cols, text }: { cols: number; text: string }) {
   );
 }
 
-export function SectionTitle({ children }: { children: ReactNode }) {
-  return <h4 style={{ margin: '0 0 14px 0', color: '#0f172a' }}>{children}</h4>;
-}
-
 /** Collapsible section – keeps rarely-used set-up / import blocks out of the way */
 export function Collapsible({ title, children, defaultOpen = false, hint }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; hint?: string }) {
   const [open, setOpen] = useState(defaultOpen);

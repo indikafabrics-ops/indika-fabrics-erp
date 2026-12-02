@@ -1,6 +1,7 @@
 import ErrorBoundary from './components/ErrorBoundary';
 import OfflineBanner from './components/OfflineBanner';
 import { lockLeftMs, recordFail, recordOk } from './lib/loginGuard';
+import { cacheClearKeepOutbox } from './lib/offlineCache';
 import HelpModule from './modules/HelpModule';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { verifyPassword } from './lib/password';
@@ -108,7 +109,7 @@ function MainApp() {
     const temp = isAdm && !myAdminPc;
     writeSession(u.id, temp); setTempSession(temp); touchActive(); setUser(u);
   };
-  const handleLogout = () => { writeSession(null); setUser(null); };
+  const handleLogout = () => { writeSession(null); setUser(null); void cacheClearKeepOutbox(); };
 
   // automatic logout after 8 hours of inactivity (checked every minute)
   useEffect(() => {
@@ -119,7 +120,7 @@ function MainApp() {
     mark();
     const iv = window.setInterval(() => {
       const la = lastActive();
-      if (la && Date.now() - la > (tempSession ? TEMP_IDLE_LIMIT_MS : IDLE_LIMIT_MS)) { writeSession(null); setUser(null); notify('நீண்ட நேரம் செயலற்று இருந்ததால் பாதுகாப்புக்காக Logout ஆனது. மீண்டும் Login செய்யவும்.', 'info'); }
+      if (la && Date.now() - la > (tempSession ? TEMP_IDLE_LIMIT_MS : IDLE_LIMIT_MS)) { writeSession(null); setUser(null); void cacheClearKeepOutbox(); notify('நீண்ட நேரம் செயலற்று இருந்ததால் பாதுகாப்புக்காக Logout ஆனது. மீண்டும் Login செய்யவும்.', 'info'); }
     }, 60000);
     return () => { ['click', 'keydown', 'touchstart'].forEach(e => window.removeEventListener(e, mark)); window.clearInterval(iv); };
   }, [user, tempSession]);

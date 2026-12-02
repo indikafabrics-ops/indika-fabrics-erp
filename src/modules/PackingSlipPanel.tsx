@@ -1,6 +1,6 @@
 import { loadLists, rememberName } from '../lib/lists';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { supabase, errMsg } from '../lib/supabase';
+import { supabase, errMsg, adjustReady } from '../lib/supabase';
 import { num, todayStr, downloadCsv, fmtDate, pcs as fmtPcs, normalizeRole } from '../lib/helpers';
 import { saveSizeUpdates, sumSizes, sortSizes, fmtSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
 import { rateFor, type DesignInfo } from '../lib/masterStore';
@@ -155,7 +155,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
         const { data: cur } = await supabase.from('pommys_ready_stock').select('*').eq('batch_code', batch).limit(1);
         const sizes: SizeMap = cur && cur[0] ? godownSizes(cur[0], Math.floor(num(cur[0].ready_pieces))) : {};
         ls.forEach(l => { sizes[l.size] = (sizes[l.size] || 0) + l.qty; });
-        if (cur && cur[0]) { const { error } = await supabase.from('pommys_ready_stock').update({ ready_pieces: Math.floor(num(cur[0].ready_pieces)) + add }).eq('id', cur[0].id); if (error) throw error; }
+        if (cur && cur[0]) { await adjustReady(cur[0].id, add); }
         else { const { error } = await supabase.from('pommys_ready_stock').insert([{ batch_code: batch, model_name: ls[0].model, design_no: ls[0].design, color: ls[0].color, ready_pieces: add }]); if (error) throw error; }
         try { await saveSizeUpdates({ [batch]: sizes }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை.', 'warn'); }
       }
@@ -271,8 +271,8 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
           const rest: SizeMap = {}; Object.keys(av).forEach(k => { rest[k] = av[k] - (take[k] || 0); });
           let kidCode = kid ? String(kid.batch_code) : '';
           if (kid) {
-            const { error } = await supabase.from('pommys_ready_stock').update({ ready_pieces: Math.floor(num(kid.ready_pieces)) + pcs }).eq('id', kid.id); if (error) throw error;
-            undo.push(async () => { await supabase.from('pommys_ready_stock').update({ ready_pieces: Math.floor(num(kid.ready_pieces)) }).eq('id', kid.id); });
+            await adjustReady(kid.id, pcs);
+            undo.push(async () => { await adjustReady(kid.id, -pcs); });
           } else {
             const taken = new Set<string>(kids.map(k => String(k.batch_code)));
             let n = 1; while (taken.has(`${base}-P${n}`) || `${base}-P${n}` === batch) n++;
@@ -282,8 +282,8 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
             const newId = ins && ins[0] ? ins[0].id : null;
             undo.push(async () => { if (newId != null) await supabase.from('pommys_ready_stock').delete().eq('id', newId); else await supabase.from('pommys_ready_stock').delete().eq('batch_code', kidCode); });
           }
-          const { error: ue } = await supabase.from('pommys_ready_stock').update({ ready_pieces: have - pcs }).eq('id', cur.id); if (ue) throw ue;
-          undo.push(async () => { await supabase.from('pommys_ready_stock').update({ ready_pieces: have }).eq('id', cur.id); });
+          await adjustReady(cur.id, -pcs);
+          undo.push(async () => { await adjustReady(cur.id, pcs); });
           await saveStockCats({ [kidCode]: moveTo });
           try { await saveSizeUpdates({ [batch]: rest, [kidCode]: kidSizes }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை (Pcs சரியாக மாறியுள்ளது).', 'warn'); }
         }
@@ -344,9 +344,9 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
           const { error } = await supabase.from('pommys_showroom_transfers').insert(rows);
           if (error) throw error;
         }
-        const { error: ue } = await supabase.from('pommys_ready_stock').update({ ready_pieces: Math.floor(num(p.cur.ready_pieces)) - p.pcs }).eq('id', p.cur.id);
+        let ue: any = null; try { await adjustReady(p.cur.id, -p.pcs); } catch (e) { ue = e; }
         if (ue) { if (kind === 'Showroom') await supabase.from('pommys_showroom_transfers').delete().eq('challan_no', challan).eq('batch_code', p.cur.batch_code); throw ue; }
-        done.push({ id: p.cur.id, prev: Math.floor(num(p.cur.ready_pieces)), batch: p.cur.batch_code, prevSizes: p.avail });
+        done.push({ id: p.cur.id, prev: p.pcs, batch: p.cur.batch_code, prevSizes: p.avail });
         const rest: SizeMap = {}; Object.keys(p.avail).forEach(k => { rest[k] = p.avail[k] - (p.take[k] || 0); });
         try { await saveSizeUpdates({ [p.cur.batch_code]: rest }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை (Pcs சரியாக குறைந்துள்ளது).', 'warn'); }
       }
@@ -358,7 +358,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       await onDone();
     } catch (err: any) {
       // undo stock already reduced; the half-written slip (if any) is removed too
-      for (const d of done) { try { await supabase.from('pommys_ready_stock').update({ ready_pieces: d.prev }).eq('id', d.id); await saveSizeUpdates({ [d.batch]: d.prevSizes }); } catch { /* best effort */ } }
+      for (const d of done) { try { await adjustReady(d.id, d.prev); await saveSizeUpdates({ [d.batch]: d.prevSizes }); } catch { /* best effort */ } }
       if (challan) { try { await supabase.from('pommys_showroom_transfers').delete().eq('challan_no', challan); } catch { /* */ } try { const { readJson, writeJson } = await import('../lib/masterStore'); const j: any = await readJson<any>('store/slips.json'); await writeJson('store/slips.json', { slips: (j.slips || []).filter((s: any) => s.no !== challan) }); } catch { /* */ } }
       notify('Packing Slip தோல்வி (Stock மாறவில்லை): ' + errMsg(err), 'err');
     } finally { setBusy(false); }

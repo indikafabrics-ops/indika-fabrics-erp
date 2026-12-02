@@ -17,6 +17,12 @@ export async function cacheGet<T = any>(key: string): Promise<{ v: T; at: number
 export async function cacheSet(key: string, v: any): Promise<void> {
   try { const d = await open(); await new Promise<void>(res => { const tx = d.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put({ v, at: Date.now() }, key); tx.oncomplete = () => res(); tx.onerror = () => res(); }); } catch { /* cache is best-effort */ }
 }
+/** Logout: remove every saved copy of business data, but keep records still waiting to be sent (outbox) */
+export async function cacheClearKeepOutbox(): Promise<void> {
+  const ob = await cacheGet('outbox');
+  await cacheClear();
+  if (ob) await cacheSet('outbox', ob.v);
+}
 export async function cacheClear(): Promise<void> {
   try { const d = await open(); await new Promise<void>(res => { const tx = d.transaction(STORE, 'readwrite'); tx.objectStore(STORE).clear(); tx.oncomplete = () => res(); tx.onerror = () => res(); }); } catch { /* ignore */ }
 }

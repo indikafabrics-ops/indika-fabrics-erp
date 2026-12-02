@@ -51,3 +51,13 @@ export async function fetchAll(
 export function errMsg(err: any): string {
   return String(err?.message || err?.details || err || 'Unknown error');
 }
+
+/** Atomic stock change done inside the database (needs sql/01_atomic_stock.sql). delta can be negative. Throws if stock would go below 0. */
+export async function adjustReady(id: any, delta: number): Promise<void> {
+  const { error } = await supabase.rpc('pommys_adjust_ready', { p_id: id, p_delta: delta });
+  if (error) throw error;
+}
+export async function adjustFabric(id: any, delta: number): Promise<void> {
+  const { error } = await supabase.rpc('pommys_adjust_fabric', { p_id: id, p_delta: delta });
+  if (error) throw error;
+}

@@ -11,7 +11,7 @@ import { saveBatchNames, uniqueNames } from '../lib/batchNames';
 import { saveSupplierDetail, saveDesignInfo } from '../lib/masterStore';
 import { STOCK_CATS, saveStockCats, type StockCat } from '../lib/stockCat';
 import { GST_OPTIONS, GST_REGEX, type OpeningBulkRow } from '../lib/constants';
-import { downloadCsv, num, r3, money, todayStr } from '../lib/helpers';
+import { downloadCsv, num, r2, r3, money, todayStr } from '../lib/helpers';
 import { extractTextFromBillFile, parseBillTextToFields } from '../lib/bill';
 import { ImagePreview, SelectNew, notify, styles } from '../components/ui';
 
@@ -96,9 +96,9 @@ function GRNForm({ masters }: { masters: Masters }) {
     const gst = isJobWork ? 0 : num(it.gstPercentage);
     const disc = Math.min(100, Math.max(0, num(it.discount)));
     const base = qty * rate;
-    const discAmt = (base * disc) / 100;
-    const taxable = base - discAmt;
-    const total = taxable + (taxable * gst) / 100;
+    const discAmt = r2((base * disc) / 100);
+    const taxable = r2(base - discAmt);
+    const total = r2(taxable + r2((taxable * gst) / 100));
     const netRate = rate * (1 - disc / 100);
     const net = Math.max(0, qty - num(it.damage) - num(it.shortage) - num(it.returnEntry));
     return { qty, rate, gst, total, net, disc, discAmt, netRate };
