@@ -79,6 +79,8 @@ export const MENU_GROUP: Record<MenuKey, MenuGroup> = {
   reports: 'report', catalog: 'report', analysis: 'report',
   security: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin', orders: 'entry', orderform: 'entry', orderreports: 'report'
 };
+/** Security (user / rights management) and Approvals (Admin's edit-delete approvals) stay Admin-only – giving them away would let a user raise his own rights or approve his own changes */
+export const ADMIN_ONLY_MENUS: MenuKey[] = ['security', 'approvals'];
 export const GROUP_TITLE: Record<MenuGroup, string> = { main: '', entry: '✍️ ENTRY', report: '📊 REPORT', admin: '⚙️ ADMIN' };
 
 export const LOGIN_TABS: { role: UserRole; label: string; subtitle: string; badgeBg: string; badgeColor: string }[] = [

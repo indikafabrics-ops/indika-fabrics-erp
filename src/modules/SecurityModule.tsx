@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { isHashed } from '../lib/password';
 import { supabase, errMsg } from '../lib/supabase';
-import { ALL_MENU_KEYS, MENU_ITEMS, type MenuKey, type UserRole } from '../lib/constants';
+import { ALL_MENU_KEYS, MENU_ITEMS, MENU_GROUP, GROUP_TITLE, ADMIN_ONLY_MENUS, type MenuGroup, type MenuKey, type UserRole } from '../lib/constants';
 import { getDefaultMenusForRole, getEffectiveMenus, normalizeRole } from '../lib/helpers';
 import { loadShowroomLinks, loadPartyLinks, setShowroomLink, setPartyLink } from '../lib/showroomUsers';
 import { ErrorBanner, StatCard, TableWrap, notify, styles } from '../components/ui';
@@ -125,7 +125,8 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
     setSelectedRights(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
 
   const handleSaveRights = async (userId: any) => {
-    const finalMenus: MenuKey[] = selectedRights.length > 0 ? selectedRights : ['catalog'];
+    const clean = selectedRights.filter(k => !ADMIN_ONLY_MENUS.includes(k));
+    const finalMenus: MenuKey[] = clean.length > 0 ? clean : ['catalog'];
     setSavingRights(true);
     try {
       const { error: updErr } = await supabase.from('pommys_users').update({ allowed_menus: finalMenus }).eq('id', userId);
@@ -186,21 +187,37 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
             <h4 style={{ margin: 0, color: '#0f172a' }}>🔐 Menu Rights: <span style={{ color: '#2563eb' }}>{rightsTarget.full_name}</span> ({normalizeRole(rightsTarget.role)})</h4>
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button type="button" onClick={() => setSelectedRights([...ALL_MENU_KEYS])} style={{ ...styles.secondaryBtn, padding: '5px 10px', fontSize: '12px' }}>Select All</button>
+              <button type="button" onClick={() => setSelectedRights(ALL_MENU_KEYS.filter(k => !ADMIN_ONLY_MENUS.includes(k)))} style={{ ...styles.secondaryBtn, padding: '5px 10px', fontSize: '12px' }}>Select All</button>
               <button type="button" onClick={() => setSelectedRights(getDefaultMenusForRole(normalizeRole(rightsTarget.role)))} style={{ ...styles.secondaryBtn, padding: '5px 10px', fontSize: '12px' }}>Role Default</button>
             </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '10px', marginBottom: '16px' }}>
-            {MENU_ITEMS.map(m => {
-              const checked = selectedRights.includes(m.key);
-              return (
-                <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'white', padding: '10px 12px', borderRadius: '8px', border: checked ? '1px solid #2563eb' : '1px solid #cbd5e1', cursor: 'pointer', fontSize: '13px', fontWeight: checked ? 'bold' : 'normal' }}>
-                  <input type="checkbox" checked={checked} onChange={() => toggleRight(m.key)} />
-                  {m.label}
-                </label>
-              );
-            })}
-          </div>
+          {/* every menu of the app, grouped like the side menu – a menu added in constants.ts shows up here by itself */}
+          {(['main', 'entry', 'report', 'admin'] as MenuGroup[]).map(g => {
+            const items = MENU_ITEMS.filter(m => (MENU_GROUP[m.key] || 'admin') === g);
+            if (items.length === 0) return null;
+            const grantable = items.filter(m => !ADMIN_ONLY_MENUS.includes(m.key)).map(m => m.key);
+            const allOn = grantable.every(k => selectedRights.includes(k));
+            return (
+              <div key={g} style={{ marginBottom: '14px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+                  <b style={{ fontSize: '12px', letterSpacing: '1px', color: '#475569' }}>{GROUP_TITLE[g] || '🏠 MAIN'}</b>
+                  <button type="button" onClick={() => setSelectedRights(prev => allOn ? prev.filter(k => !grantable.includes(k)) : Array.from(new Set([...prev, ...grantable])))} style={{ ...styles.secondaryBtn, padding: '2px 8px', fontSize: '11px' }}>{allOn ? 'எல்லாம் நீக்கு' : 'எல்லாம் தேர்வு'}</button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '10px' }}>
+                  {items.map(m => {
+                    const locked = ADMIN_ONLY_MENUS.includes(m.key);
+                    const checked = !locked && selectedRights.includes(m.key);
+                    return (
+                      <label key={m.key} title={locked ? 'இது Admin-க்கு மட்டுமே (பாதுகாப்புக்காக)' : ''} style={{ display: 'flex', alignItems: 'center', gap: '8px', background: locked ? '#f1f5f9' : 'white', padding: '10px 12px', borderRadius: '8px', border: checked ? '1px solid #2563eb' : '1px solid #cbd5e1', cursor: locked ? 'not-allowed' : 'pointer', fontSize: '13px', fontWeight: checked ? 'bold' : 'normal', opacity: locked ? 0.6 : 1 }}>
+                        <input type="checkbox" checked={checked} disabled={locked} onChange={() => toggleRight(m.key)} />
+                        {m.label}{locked ? ' 🔒' : ''}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button type="button" onClick={() => handleSaveRights(rightsTarget.id)} disabled={savingRights} style={styles.successBtn}>{savingRights ? 'Saving Rights...' : '💾 Save User Rights'}</button>
             <button type="button" onClick={() => setRightsUserId(null)} style={styles.secondaryBtn}>Cancel</button>
