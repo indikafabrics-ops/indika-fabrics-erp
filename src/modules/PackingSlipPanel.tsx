@@ -96,7 +96,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
     const used = new Set(rows.map((r, j) => (j !== i ? r.key : '')).filter(Boolean));
     const toks = t.split(/\s+/);
     return stockRows.filter(x => !used.has(x.key) && (!catF || catOf(cats, x.r.batch_code) === catF) && (kind !== 'Move' || catOf(cats, x.r.batch_code) !== moveTo) && toks.every(tk => hay(x).includes(tk)))
-      .sort((a, b) => labelOf(a).localeCompare(labelOf(b)) || colorOf(a.r).localeCompare(colorOf(b.r)) || String(a.r.batch_code).localeCompare(String(b.r.batch_code)) || sortSizes(a.size, b.size)).slice(0, 12);
+      .sort((a, b) => labelOf(a).localeCompare(labelOf(b)) || colorOf(a.r).localeCompare(colorOf(b.r)) || sortSizes(a.size, b.size) || String(a.r.batch_code).localeCompare(String(b.r.batch_code))).slice(0, 14);
   };
   const pick = (i: number, x: { key: string; r: any }) => {
     setRows(prev => { const n = [...prev]; n[i] = { q: labelOf(x), key: x.key, qty: '' }; if (i === n.length - 1) n.push(blank()); return n; });
