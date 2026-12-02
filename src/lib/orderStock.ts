@@ -1,5 +1,5 @@
 import { fetchAll } from './supabase';
-import { num } from './helpers';
+import { num, baseBatchCode } from './helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE } from './sizeLedger';
 import { loadBatchMeta } from './batchMeta';
 import { loadDesignMaster, designLookup, type DesignInfo } from './masterStore';
@@ -34,13 +34,17 @@ export async function loadOrderStock(source: 'READY' | 'WIP' = 'READY'): Promise
     loadCutSizes().catch(() => ({} as any)),
     loadDesignMaster().then(designLookup).catch(() => (() => undefined) as (m: string, d: string) => DesignInfo | undefined)
   ]);
+  // On Process rows carry the cutting label as model_name ("X NIGHTY - L SIZE"): use the real Model / Size from the batch, like the Production page does
+  if (isWip) ready.forEach((r: any) => { const m = meta[r.batch_code || '']; if (m?.model) r.model_name = m.model; });
   const designOf = (r: any) => (r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code || '']?.design || '-');
   const colorOf = (r: any) => (r.color && r.color !== '-' ? r.color : meta[r.batch_code || '']?.color || '-');
   const infoOf = (r: any) => dm(r.model_name, designOf(r));
   const labelOf = (x: { r: any }) => `${nameFor(names, x.r.batch_code) || x.r.model_name} · ${designOf(x.r)}`;
   const stock: StockRow[] = [];
   ready.forEach((r: any) => {
-    const m = sizesFor(r.batch_code, Math.floor(num(r.ready_pieces)), ledger, cut);
+    let m = sizesFor(r.batch_code, Math.floor(num(r.ready_pieces)), ledger, cut);
+    const ms = meta[r.batch_code || '']?.size;
+    if (isWip && !Object.keys(m).length && ms && !ledger[r.batch_code]) m = { [ms]: Math.floor(num(r.ready_pieces)) };
     const keys = Object.keys(m).length ? Object.keys(m).sort(sortSizes) : [NO_SIZE];
     keys.forEach(k => { const have = Object.keys(m).length ? m[k] : Math.floor(num(r.ready_pieces)); if (have > 0) stock.push({ key: `${r.batch_code}|${k}`, r, size: k, left: have, ...(isWip ? { stage: String(r.current_status || '') } : {}) }); });
   });

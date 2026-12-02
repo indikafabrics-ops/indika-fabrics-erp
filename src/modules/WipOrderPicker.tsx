@@ -7,7 +7,10 @@ import { rateFor } from '../lib/masterStore';
 import { loadModelPhotos } from '../lib/batchMeta';
 import { sortSizes, NO_SIZE } from '../lib/sizeLedger';
 import { addToCart, inCartQty, useCart } from '../lib/orderCart';
+import { SwatchChips } from '../components/GallerySlots';
 import { Loading, notify, styles } from '../components/ui';
+
+const STAGE_ICON: Record<string, string> = { Cutting: '✂️', Stitching: '🧵', 'QC Check': '🔍', Packing: '📦' };
 
 /**
  * Order Form → "🏭 On Process": pieces still being made (cutting / stitching / finishing …).
@@ -36,17 +39,19 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
 
   const cards = useMemo(() => {
     if (!data) return [];
-    const m = new Map<string, { model: string; design: string; label: string; stages: Set<string>; colours: Set<string>; sizes: Map<string, { total: number; info: any }>; image: string }>();
+    const m = new Map<string, { model: string; design: string; label: string; stages: Set<string>; colours: Set<string>; sizes: Map<string, { total: number; info: any; stages: Map<string, number> }>; image: string; photos: string[]; swatches: any[]; material: string; fit: string; stageQty: Map<string, number> }>();
     data.stock.forEach(x => {
       const model = String(x.r.model_name || '-'), design = data.designOf(x.r), k = `${model}|${design}`;
       let c = m.get(k);
-      if (!c) { c = { model, design, label: data.labelOf(x), stages: new Set(), colours: new Set(), sizes: new Map(), image: '' }; m.set(k, c); }
+      if (!c) { c = { model, design, label: data.labelOf(x), stages: new Set(), colours: new Set(), sizes: new Map(), image: '', photos: [], swatches: [], material: '', fit: '', stageQty: new Map() }; m.set(k, c); }
       if (x.stage) c.stages.add(x.stage);
       const col = data.colorOf(x.r); if (col && col !== '-') c.colours.add(col);
       const inf: any = data.infoOf(x.r);
+      if (inf) { if (!c.photos.length) c.photos = (inf.photos || []).filter(Boolean); if (!c.swatches.length) c.swatches = inf.swatches || []; c.material = c.material || inf.material || ''; c.fit = c.fit || inf.fit || ''; }
       if (!c.image && !inf?.hideMain) c.image = (photoOf ? photoOf(model, design, col) || photoOf(model, design, '-') : '') || (inf?.photos || []).filter(Boolean)[0] || '';
-      const z = c.sizes.get(x.size) || { total: 0, info: data.infoOf(x.r) };
+      const z = c.sizes.get(x.size) || { total: 0, info: data.infoOf(x.r), stages: new Map<string, number>() };
       z.total += x.left; c.sizes.set(x.size, z);
+      const stg = x.stage || 'Production'; z.stages.set(stg, (z.stages.get(stg) || 0) + x.left); c.stageQty.set(stg, (c.stageQty.get(stg) || 0) + x.left);
     });
     const t = q.trim().toLowerCase();
     return Array.from(m.values()).filter(c => !t || `${c.label} ${c.model} ${c.design} ${Array.from(c.colours).join(' ')}`.toLowerCase().includes(t)).sort((a, b) => a.label.localeCompare(b.label));
@@ -78,7 +83,7 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
       </div>
       {zoom && <div onClick={() => setZoom('')} style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'zoom-out' }}><img src={zoom} alt="" style={{ maxWidth: '94vw', maxHeight: '92vh', objectFit: 'contain' }} /></div>}
       {cards.length === 0 ? <div style={{ padding: 16, textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: 10 }}>தற்போது Production-ல் Pieces எதுவும் இல்லை.</div> : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
           {cards.map(c => {
             const sizes = Array.from(c.sizes.entries()).sort((a, b) => sortSizes(a[0], b[0]));
             return (
@@ -86,9 +91,15 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
                 {c.image ? <img src={c.image} alt={c.design} loading="lazy" onClick={() => setZoom(c.image)} style={{ width: '100%', aspectRatio: '3 / 4', maxHeight: 320, objectFit: 'cover', objectPosition: 'center top', borderRadius: 10, cursor: 'zoom-in', background: '#f1f5f9', display: 'block', marginBottom: 8 }} /> : <div style={{ height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f1f5f9', color: '#94a3b8', fontSize: 12, borderRadius: 10, marginBottom: 8 }}>No Photo</div>}
                 <div style={{ fontWeight: 'bold', color: '#0f172a' }}>{c.label}</div>
                 <div style={{ fontSize: 12, color: '#64748b' }}>{c.model}{c.colours.size > 0 ? ` • ${Array.from(c.colours).join(', ')}` : ''}</div>
-                <div style={{ fontSize: 11, margin: '4px 0 6px', color: '#c2410c', fontWeight: 700 }}>🏭 {Array.from(c.stages).join(' / ') || 'Production'}</div>
+                {c.photos.length > 1 && <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 6 }}>{c.photos.map((u, i) => <img key={i} src={u} alt="" loading="lazy" onClick={() => setZoom(u)} style={{ width: 46, height: 58, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, border: '1px solid #cbd5e1', cursor: 'zoom-in' }} />)}</div>}
+                {c.swatches.length > 0 && <div style={{ marginBottom: 6 }}><SwatchChips swatches={c.swatches} size={30} /></div>}
+                {(c.material || c.fit) && <div style={{ fontSize: 11, color: '#475569' }}>{c.material ? `Material: ${c.material}` : ''}{c.fit ? ` • Fit: ${c.fit}` : ''}</div>}
+                <div style={{ margin: '6px 0', padding: '6px 8px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, fontSize: 12 }}>
+                  <div style={{ fontWeight: 800, color: '#c2410c', marginBottom: 2 }}>🏭 Process</div>
+                  {(Array.from(c.stageQty.entries()) as [string, number][]).map(([st, n]) => <div key={st} style={{ display: 'flex', justifyContent: 'space-between' }}><span>{STAGE_ICON[st] || '⚙️'} {st}</span>{!hideQty && <b>{n} Pcs</b>}</div>)}
+                </div>
                 <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
-                  <thead><tr style={{ background: '#fff7ed', textAlign: 'center' }}><th style={{ padding: 4, textAlign: 'left' }}>Size</th>{!hideQty && <th>வரும்</th>}<th>{kind === 'INDENT' ? 'MRP' : 'Rate'}</th><th>Order</th></tr></thead>
+                  <thead><tr style={{ background: '#fff7ed', textAlign: 'center' }}><th style={{ padding: 4, textAlign: 'left' }}>Size</th>{!hideQty && <th>வரும்</th>}<th>Process</th><th>{kind === 'INDENT' ? 'MRP' : 'Rate'}</th><th>Order</th></tr></thead>
                   <tbody>{sizes.map(([sz, z]) => {
                     const f = free(c.model, c.design, sz, z.total);
                     const rt = rateFor(z.info, sz);
@@ -97,6 +108,7 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
                       <tr key={sz} style={{ borderTop: '1px solid #f1f5f9', textAlign: 'center' }}>
                         <td style={{ padding: 4, textAlign: 'left', fontWeight: 700 }}>{sz === NO_SIZE ? '—' : sz}</td>
                         {!hideQty && <td>{f}</td>}
+                        <td style={{ fontSize: 11, color: '#9a3412' }}>{(Array.from(z.stages.keys()) as string[]).map(st => `${STAGE_ICON[st] || ''} ${st}`).join(' / ')}</td>
                         <td style={{ color: '#b91c1c', fontWeight: 700 }}>{(kind === 'INDENT' ? rt.mrp : rt.price) ? `₹${kind === 'INDENT' ? rt.mrp : rt.price}` : '-'}</td>
                         <td style={{ padding: 3 }}>
                           <input aria-label={`WIP Order Pcs ${c.model} ${c.design} ${sz}`} type="number" min={0} step={1} max={f} disabled={f <= 0} placeholder={f <= 0 ? (hideQty ? '—' : 'Full') : '0'} value={qty[key] || ''}
