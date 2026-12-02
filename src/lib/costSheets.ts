@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, archiveJsonItem } from './masterStore';
 import { num } from './helpers';
 
 /**
@@ -31,8 +31,9 @@ export async function saveCostSheet(s: CostSheet): Promise<void> {
   all[modelKey(s.model)] = { ...s, model: s.model.trim(), updated: new Date().toISOString() };
   await writeJson(PATH, all);
 }
-export async function deleteCostSheet(model: string): Promise<void> {
+export async function deleteCostSheet(model: string, impact?: string[]): Promise<void> {
   const all = await readJson<CostSheet>(PATH);
+  await archiveJsonItem({ path: PATH, key: modelKey(model), value: all[modelKey(model)], label: `Cost Sheet: ${model}`, impact });
   delete all[modelKey(model)];
   await writeJson(PATH, all);
 }

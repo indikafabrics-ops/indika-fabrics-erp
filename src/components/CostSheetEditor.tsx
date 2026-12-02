@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { fetchAll } from '../lib/supabase';
 import { money, num, parseModelLabel } from '../lib/helpers';
 import { COST_STAGES, SAMPLE_LINES, clothCost, cutToPack, totalCost, loadCostSheets, saveCostSheet, deleteCostSheet, modelKey, stageSum, type CostLine, type CostSheet } from '../lib/costSheets';
+import { askDelete } from '../lib/deleteGuard';
+import { costSheetImpact } from '../lib/impact';
 import { Field, notify, styles } from './ui';
 
 export default function CostSheetEditor() {
@@ -58,8 +60,10 @@ export default function CostSheetEditor() {
     finally { setBusy(false); }
   };
   const del = async (m: string) => {
-    if (!window.confirm(`${m} Cost Sheet-ஐ நீக்கவா?`)) return;
-    try { await deleteCostSheet(m); await reload(); } catch (e: any) { notify('நீக்க முடியவில்லை: ' + (e?.message || e), 'err'); }
+    try {
+      const imp = await costSheetImpact(m);
+      if (!askDelete(`${m} Cost Sheet`, imp, 'உறுதியாக நீக்கவா?')) return;
+      await deleteCostSheet(m, imp.lines); await reload(); } catch (e: any) { notify('நீக்க முடியவில்லை: ' + (e?.message || e), 'err'); }
   };
   const missing = models.filter(m => !sheets[modelKey(m)]);
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAll, errMsg } from '../lib/supabase';
 import { loadRequests, type ChangeRequest } from '../lib/approvals';
 import RowActions, { editableKeys } from '../components/RowActions';
+import RecycleBin from '../components/RecycleBin';
 import { EmptyRow, ErrorBanner, Loading, TableWrap, styles } from '../components/ui';
 
 const TABLES: { table: string; label: string; show: string[] }[] = [
@@ -111,6 +112,7 @@ export default function RecordsModule({ user }: { user: any }) {
           })}
         </div>
       )}
+      {admin && <RecycleBin />}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, archiveJsonItem } from './masterStore';
 
 /** Local (own) name for each batch – chosen per batch. Stored as assets/catalog/batchnames.json { "<batch code>": "name" } */
 const PATH = 'catalog/batchnames.json';
@@ -24,8 +24,9 @@ export const uniqueNames = (m: Record<string, string>) => Array.from(new Set(Obj
 export const nameFor = (m: Record<string, string>, code: string): string => m[code] || m[String(code || '').replace(/(-P\d*)+$/, '')] || '';
 
 /** removes the local name of one batch (the batch itself is not touched) */
-export async function deleteBatchName(code: string): Promise<void> {
+export async function deleteBatchName(code: string, impact?: string[]): Promise<void> {
   const all = await loadBatchNames();
+  await archiveJsonItem({ path: PATH, key: code, value: all[code], label: `Local Name: ${code} = ${all[code] || ''}`, impact });
   delete all[code];
   await writeJson(PATH, all as any);
 }

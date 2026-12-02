@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, archiveJsonItem } from './masterStore';
 
 /** Customer / party master for Packing Slip bills (Storage JSON store/parties.json – no database change). */
 export const PARTY_TYPES = ['Retail Customer', 'Wholesale', 'Dealer / Agent', 'Other'] as const;
@@ -50,7 +50,9 @@ export async function saveParty(p: Omit<Party, 'id'> & { id?: string }): Promise
 }
 
 /** removes a party from the master (re-reads the latest file first). Old orders / bills keep the printed name. */
-export async function deleteParty(id: string): Promise<void> {
+export async function deleteParty(id: string, impact?: string[]): Promise<void> {
   const cur = await loadParties();
+  const gone = cur.find(x => x.id === id);
+  if (gone) await archiveJsonItem({ path: PATH, arrayKey: 'parties', value: gone, label: `Party: ${gone.name}`, impact });
   await writeJson(PATH, { parties: cur.filter(x => x.id !== id) });
 }

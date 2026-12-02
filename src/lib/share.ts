@@ -18,7 +18,7 @@ export interface ShareDoc {
 }
 
 /** every date inside a document is shown as DD-MM-YYYY (print, WhatsApp text and Excel/CSV) */
-const withDmy = (doc: ShareDoc): ShareDoc => ({
+export const withDmy = (doc: ShareDoc): ShareDoc => ({
   ...doc,
   title: fmtDatesIn(doc.title),
   subtitle: doc.subtitle === undefined ? undefined : fmtDatesIn(doc.subtitle),

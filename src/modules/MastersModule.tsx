@@ -3,6 +3,9 @@ import { supabase, fetchAll, errMsg } from '../lib/supabase';
 import { loadParties, saveParty, deleteParty, PARTY_TYPES, type Party } from '../lib/parties';
 import { loadSupplierMaster, replaceSupplier, deleteSupplier, loadDesignMaster, saveDesignInfo, replaceDesignBasics, deleteDesign, type SupplierDetail, type DesignInfo } from '../lib/masterStore';
 import { loadOrders } from '../lib/orders';
+import { askDelete, confirmDeleteRow } from '../lib/deleteGuard';
+import { safeDeleteRow } from '../lib/recycle';
+import { partyImpact, supplierImpact, designImpact } from '../lib/impact';
 import { loadLists, addToList, renameInList, removeFromList, type ListKey } from '../lib/lists';
 import { loadBatchNames, saveBatchNames, deleteBatchName } from '../lib/batchNames';
 import { useMasters, type Masters } from '../lib/useMasters';
@@ -180,29 +183,33 @@ export default function MastersModule({ user }: { user: any }) {
     setBusy(true);
     try {
       if (tab === 'PARTY') {
-        const used = (await loadOrders()).filter(o => o.party === r.raw.name).length;
-        if (!window.confirm(`Party "${r.raw.name}" Master-ல் இருந்து நீக்கவா?${used ? `\n\n⚠️ இவருக்கு ${used} Order உள்ளது (அவை அப்படியே இருக்கும்).` : ''}`)) return;
-        await deleteParty(r.id);
+        const imp = await partyImpact(String(r.raw.name));
+        if (!askDelete(`Party "${r.raw.name}"`, imp, 'உறுதியாக நீக்கவா?')) return;
+        await deleteParty(r.id, imp.lines);
       } else if (LIST_TABS.some(x => x.tab === tab)) {
         const lt = LIST_TABS.find(x => x.tab === tab)!;
         if (!r.raw.stored) return notify('இது பழைய பதிவுகளில் இருந்து வருகிறது; Master-ல் இல்லை. "📌 Master-ல் சேர்" மூலம் Master ஆக்கலாம்.', 'err');
-        if (!window.confirm(`"${r.raw.name}" Master-ல் இருந்து நீக்கவா? (பழைய பதிவுகளில் இருந்தால் இந்தப் பெயர் பட்டியலில் தொடர்ந்து தெரியும்)`)) return;
+        if (!window.confirm(`"${r.raw.name}" பட்டியலில் இருந்து நீக்கவா?\n\n• பழைய பதிவுகளில் இந்தப் பெயர் இருந்தால் பட்டியலில் தொடர்ந்து தெரியும்.\n• தேவைப்பட்டால் "📌 Master-ல் சேர்" மூலம் மீண்டும் சேர்க்கலாம்.`)) return;
         await removeFromList(lt.key, String(r.raw.name)); masters.reload();
       } else if (tab === 'LOCAL') {
-        if (!window.confirm(`Batch ${r.raw.code}-இன் Local Name "${r.raw.name}" நீக்கவா?`)) return;
-        await deleteBatchName(String(r.raw.code));
+        const imp = { lines: ['இந்த Batch-இன் Local Name மட்டும் நீங்கும்; Batch / Stock மாறாது.'], heavy: false };
+        if (!askDelete(`Local Name "${r.raw.name}" (Batch ${r.raw.code})`, imp, 'உறுதியாக நீக்கவா?')) return;
+        await deleteBatchName(String(r.raw.code), imp.lines);
       } else if (tab === 'SUPPLIER') {
-        if (!window.confirm(`Supplier "${r.raw.name}" Master-ல் இருந்து நீக்கவா? (பழைய GRN பதிவுகள் மாறாது)`)) return;
-        await deleteSupplier(String(r.raw.name));
+        const imp = await supplierImpact(String(r.raw.name));
+        if (!askDelete(`Supplier "${r.raw.name}"`, imp, 'உறுதியாக நீக்கவா?')) return;
+        await deleteSupplier(String(r.raw.name), imp.lines);
       } else if (tab === 'SHOWROOM') {
         const name = String(r.raw.showroom_name).trim();
         const { data: tr } = await supabase.from('pommys_showroom_transfers').select('id').eq('showroom_name', name).limit(1);
         if (tr && tr.length > 0) return notify(`"${name}" Showroom-க்கு Stock Transfer பதிவுகள் உள்ளன — நீக்க முடியாது.`, 'err');
-        if (!window.confirm(`Showroom "${name}" நீக்கவா?`)) return;
-        const { error: e } = await supabase.from('pommys_showrooms').delete().eq('id', r.raw.id); if (e) throw e;
+        const lines = await confirmDeleteRow('pommys_showrooms', r.raw, `Showroom "${name}"`, true);
+        if (!lines) return;
+        await safeDeleteRow('pommys_showrooms', r.raw, `Showroom: ${name}`, lines);
       } else {
-        if (!window.confirm(`"${r.raw.model} ${r.raw.design}" Master (Rate, Size, Photos) நீக்கவா?\n\nStock-ல் உள்ள Pcs மாறாது; Catalog-ல் இந்த Design-இன் Rate / Photos போய்விடும்.`)) return;
-        await deleteDesign(String(r.raw.model), String(r.raw.design));
+        const imp = await designImpact(String(r.raw.model), String(r.raw.design));
+        if (!askDelete(`"${r.raw.model} ${r.raw.design}" Master`, imp, 'உறுதியாக நீக்கவா?')) return;
+        await deleteDesign(String(r.raw.model), String(r.raw.design), imp.lines);
       }
       logAction(`${cfg.title} நீக்கம்: ${r.cells[0]} (${user?.full_name || ''})`);
       notify('நீக்கப்பட்டது.'); await load();

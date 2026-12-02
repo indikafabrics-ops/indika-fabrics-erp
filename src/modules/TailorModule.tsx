@@ -5,6 +5,8 @@ import { money, num, parseModelLabel, todayStr, fmtDate } from '../lib/helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, sumSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
 import { loadBatchNames, nameFor, uniqueNames } from '../lib/batchNames';
 import { loadTailorX, saveTailorX, renameUnit, saveUnitInfo, removeUnit, unitOf, workList, isExtraWork, rateKey, dateOf, recPcsOf, DEFAULT_UNIT, type TailorStore, type TailorX, type UnitInfo } from '../lib/tailorX';
+import { confirmDeleteRow } from '../lib/deleteGuard';
+import { safeDeleteRow } from '../lib/recycle';
 import RowActions from '../components/RowActions';
 import ShareBar from '../components/ShareBar';
 import SizeAdder from '../components/SizeAdder';
@@ -207,10 +209,11 @@ export default function TailorModule({ user }: { user?: any }) {
   };
 
   const removeEntry = async (en: any) => {
-    if (!window.confirm(`${en.tailor_name} — ${en.batch_code} (${en.pieces} pcs) பதிவை நீக்கவா?`)) return;
-    const { error: delErr } = await supabase.from('pommys_tailor_ledger').delete().eq('id', en.id);
-    if (delErr) notify('Delete தோல்வி: ' + errMsg(delErr), 'err');
-    else load();
+    const label = `Tailor ${en.tailor_name} — ${en.batch_code} (${en.pieces} pcs)`;
+    const impact = await confirmDeleteRow('pommys_tailor_ledger', en, label, true);
+    if (!impact) return;
+    try { await safeDeleteRow('pommys_tailor_ledger', en, label, impact); load(); }
+    catch (e: any) { notify('Delete தோல்வி: ' + errMsg(e), 'err'); }
   };
 
   const tailorNames = Array.from(new Set(entries.map(e => String(e.tailor_name))));

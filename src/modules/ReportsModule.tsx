@@ -6,8 +6,8 @@ import {
 } from '../lib/helpers';
 import { useDrill } from '../components/DrillHost';
 import { loadSupplierMaster } from '../lib/masterStore';
-import { printDoc, docToText, openWhatsApp } from '../lib/share';
-import ShareBar from '../components/ShareBar';
+import { printDoc } from '../lib/share';
+import ShareBar, { whatsAppPdf } from '../components/ShareBar';
 import InsightsReport from './InsightsReport';
 import BatchReport from './BatchReport';
 import StageReport from '../components/StageReport';
@@ -642,7 +642,7 @@ export default function ReportsModule() {
                     const ph = supMaster[String(bill.supplier_name).trim().toLowerCase()]?.mobile;
                     return (<>
                       <button type="button" onClick={() => printDoc(doc)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>🖨️ Slip</button>
-                      <button type="button" onClick={() => openWhatsApp(docToText(doc), ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>📲 WhatsApp</button>
+                      <button type="button" onClick={() => whatsAppPdf(doc, ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>📲 WhatsApp</button>
                     </>);
                   })()}
                 </div>

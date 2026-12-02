@@ -4,6 +4,8 @@ import { supabase, errMsg } from '../lib/supabase';
 import { ALL_MENU_KEYS, MENU_ITEMS, MENU_GROUP, GROUP_TITLE, ADMIN_ONLY_MENUS, type MenuGroup, type MenuKey, type UserRole } from '../lib/constants';
 import { getDefaultMenusForRole, getEffectiveMenus, normalizeRole } from '../lib/helpers';
 import { loadShowroomLinks, loadPartyLinks, setShowroomLink, setPartyLink } from '../lib/showroomUsers';
+import { confirmDeleteRow } from '../lib/deleteGuard';
+import { safeDeleteRow } from '../lib/recycle';
 import { ErrorBanner, StatCard, TableWrap, notify, styles } from '../components/ui';
 
 export default function SecurityModule({ currentUser }: { currentUser: any }) {
@@ -143,10 +145,13 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
 
   const handleDelete = async (u: any) => {
     if (u.id === currentUser?.id) return notify('தற்போது Login செய்துள்ள கணக்கை நீக்க முடியாது.', 'err');
-    if (!window.confirm(`Delete user "${u.full_name}" (${u.mobile_number})?`)) return;
-    const { error: delErr } = await supabase.from('pommys_users').delete().eq('id', u.id);
-    if (delErr) notify('Delete தோல்வி: ' + errMsg(delErr), 'err');
-    else { try { await setShowroomLink(u.id, null); await setPartyLink(u.id, null); } catch { /* ignore */ } loadUsers(); }
+    try {
+      const lines = await confirmDeleteRow('pommys_users', u, `User "${u.full_name}" (${u.mobile_number})`, true);
+      if (!lines) return;
+      await safeDeleteRow('pommys_users', u, `User: ${u.full_name} (${u.mobile_number})`, lines);
+      try { await setShowroomLink(u.id, null); await setPartyLink(u.id, null); } catch { /* links only */ }
+      loadUsers();
+    } catch (e: any) { notify('Delete தோல்வி: ' + errMsg(e), 'err'); }
   };
 
   const rightsTarget = users.find(u => u.id === rightsUserId);

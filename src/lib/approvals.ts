@@ -3,6 +3,7 @@ import { readJson, writeJson } from './masterStore';
 import { logAction } from './audit';
 import { ADJ_TABLE, applyAdjOp, type AdjOp } from './showroomAdj';
 import { SLIP_TABLE, applySlipOp, type SlipOp } from './slipOps';
+import { safeDeleteRow } from './recycle';
 
 /**
  * Edit / Delete approval queue.
@@ -43,7 +44,7 @@ async function saveRequest(r: ChangeRequest) {
 }
 
 /** really perform the change in the database */
-export async function executeChange(r: Pick<ChangeRequest, 'action' | 'table' | 'rowId' | 'changes'>): Promise<void> {
+export async function executeChange(r: Pick<ChangeRequest, 'action' | 'table' | 'rowId' | 'changes'> & { label?: string }): Promise<void> {
   // Showroom hand corrections live in Storage JSON, not in a table: apply the saved operation
   if (r.table === ADJ_TABLE) {
     const op = r.changes?._op as AdjOp | undefined;
@@ -58,12 +59,12 @@ export async function executeChange(r: Pick<ChangeRequest, 'action' | 'table' | 
     await applySlipOp(op);
     return;
   }
-  const { data, error: readErr } = await supabase.from(r.table).select('id').eq('id', r.rowId).limit(1);
+  const { data, error: readErr } = await supabase.from(r.table).select('*').eq('id', r.rowId).limit(1);
   if (readErr) throw readErr;
   if (!data || data.length === 0) throw new Error('இந்த Record இப்போது இல்லை (ஏற்கனவே நீக்கப்பட்டிருக்கலாம்).');
   if (r.action === 'delete') {
-    const { error } = await supabase.from(r.table).delete().eq('id', r.rowId);
-    if (error) throw error;
+    // a full copy goes to the ♻️ Recycle Bin first; if the copy cannot be saved nothing is deleted
+    await safeDeleteRow(r.table, data[0], r.label || `${r.table} #${r.rowId}`, Array.isArray(r.changes?.['பாதிப்பு_list']) ? r.changes!['பாதிப்பு_list'] : undefined);
   } else {
     const { error } = await supabase.from(r.table).update(r.changes || {}).eq('id', r.rowId);
     if (error) throw error;

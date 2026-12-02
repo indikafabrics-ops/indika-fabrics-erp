@@ -15,6 +15,15 @@ export const supabase = createClient(supabaseUrl, supabaseKey, { global: { fetch
 export const POMMYS_LOGO_URL =
   'https://chaodxrbgiqotdxxvjcj.supabase.co/storage/v1/object/public/assets/Pommys%20Logo%20Jepeg.jpg';
 
+/** the actual filter calls (name + values) of a query builder callback – used as the offline-copy key */
+function filterSig(apply?: (q: any) => any): string {
+  if (!apply) return '';
+  const calls: string[] = [];
+  const rec: any = new Proxy({}, { get: (_t, m) => (...a: any[]) => { calls.push(String(m) + JSON.stringify(a)); return rec; } });
+  try { apply(rec); } catch { /* signature only */ }
+  return calls.join('.');
+}
+
 /**
  * Supabase returns max 1000 rows per request. This helper pages through
  * ALL rows so totals / reports are never silently cut off.
@@ -25,7 +34,7 @@ export async function fetchAll(
   apply?: (q: any) => any,
   orderBy: string | null = 'id'
 ): Promise<any[]> {
-  const ckey = `t:${table}|${columns}|${apply ? String(apply) : ''}|${orderBy}`;
+  const ckey = `t:${table}|${columns}|${filterSig(apply)}|${orderBy}`;
   const pageSize = 1000;
   const out: any[] = [];
   try {

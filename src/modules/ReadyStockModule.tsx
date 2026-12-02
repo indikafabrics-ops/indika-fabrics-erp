@@ -11,12 +11,13 @@ import { loadBatchMeta, loadModelPhotos } from '../lib/batchMeta';
 import { loadDesignMaster, designLookup, rateFor, type DesignInfo } from '../lib/masterStore';
 import { uniqueNames, loadBatchNames, saveBatchNames , nameFor } from '../lib/batchNames';
 import { logAction } from '../lib/audit';
-import ShareBar from '../components/ShareBar';
-import { printDoc, docToText, openWhatsApp } from '../lib/share';
+import ShareBar, { whatsAppPdf } from '../components/ShareBar';
+import { printDoc } from '../lib/share';
 import RowActions from '../components/RowActions';
 import ReadyEdit from '../components/ReadyEdit';
 import PackingSlipPanel from './PackingSlipPanel';
 import { submitChange, isAdmin } from '../lib/approvals';
+import { confirmDeleteRow } from '../lib/deleteGuard';
 import { STOCK_CATS, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
 import LocalNameEdit from '../components/LocalNameEdit';
 import { Collapsible, EmptyRow, ErrorBanner, Loading, StatCard, TableWrap, notify, styles } from '../components/ui';
@@ -160,11 +161,14 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
     const whole = keys.length <= 1 || sk === NO_SIZE;
     const q = whole ? Math.floor(num(r.ready_pieces)) : szMap[sk];
     if (!whole && !isAdmin(user)) return notify('ஒரு Size வரியை மட்டும் நீக்க Admin வேண்டும். (✏️ Edit-ல் Qty மாற்றலாம்; முழு Batch Delete கோரிக்கை அனுப்பலாம்.)', 'err');
-    if (!window.confirm(whole ? `"${r.batch_code}" (${r.model_name}) முழுவதும் Delete செய்யவா?` : `${r.batch_code} — Size ${sk} (${q} Pcs) மட்டும் Delete செய்யவா?`)) return;
+    const label = `Ready Stock ${r.batch_code} (${r.model_name})${whole ? '' : ' Size ' + sk}`;
+    let impact: string[] | null = null;
+    if (whole) impact = await confirmDeleteRow('pommys_ready_stock', r, `"${r.batch_code}" (${r.model_name}) முழுவதும்`, isAdmin(user));
+    else if (!window.confirm(`${r.batch_code} — Size ${sk} (${q} Pcs) மட்டும் Delete செய்யவா?\n\nGodown-ல் இந்த Size-ன் ${q} Pcs குறையும்.`)) return;
+    if (whole && !impact) return;
     try {
-      const label = `Ready Stock ${r.batch_code} (${r.model_name})${whole ? '' : ' Size ' + sk}`;
       if (whole) {
-        const res = await submitChange(user, { action: 'delete', table: 'pommys_ready_stock', rowId: r.id, label, before: r });
+        const res = await submitChange(user, { action: 'delete', table: 'pommys_ready_stock', rowId: r.id, label, before: r, changes: { 'பாதிப்பு': (impact || []).join(' • '), 'பாதிப்பு_list': impact || [] } });
         if (res === 'done') { try { await saveSizeUpdates({ [r.batch_code]: null }); } catch { /* optional */ } }
         notify(res === 'done' ? '✅ Delete முடிந்தது.' : '📨 Delete கோரிக்கை Admin ஒப்புதலுக்கு அனுப்பப்பட்டது.', res === 'done' ? 'ok' : 'info');
       } else {
@@ -464,7 +468,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
                     const ph = (showrooms.find(sr => String(sr.showroom_name).trim().toLowerCase() === String(t.showroom_name).trim().toLowerCase()) || {}).phone;
                     return (<div style={{ display: 'flex', gap: '4px' }}>
                       <button type="button" title="Challan Print" onClick={() => printDoc(doc)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '3px 7px' }}>🖨️</button>
-                      <button type="button" title="Challan WhatsApp" onClick={() => openWhatsApp(docToText(doc), ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '3px 7px' }}>📲</button>
+                      <button type="button" title="Challan WhatsApp" onClick={() => whatsAppPdf(doc, ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '3px 7px' }}>📲</button>
                     </div>);
                   })()}
                 </td>

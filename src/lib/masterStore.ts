@@ -43,6 +43,31 @@ export async function writeJson(path: string, obj: unknown): Promise<void> {
   void cacheSet('j:' + path, JSON.stringify(obj));
 }
 
+// ---------------------------------------------------------------- ♻️ Recycle Bin storage (used by every delete)
+export const RECYCLE_PATH = 'catalog/recycle.json';
+export interface RecycleEntry {
+  id: string; ts: string; by: string; label: string; impact: string[];
+  kind: 'db' | 'json';
+  /** db: table + the full row */
+  table?: string; row?: any; restorable?: boolean;
+  /** json: the file, the key (or list name + id) and the removed value */
+  path?: string; key?: string; arrayKey?: string; value?: any;
+  restored?: { at: string; by: string };
+}
+let actorName: () => string = () => 'unknown';
+export const setActorNameFn = (f: () => string) => { actorName = f; };
+export const newRecycleId = () => `rb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+export async function putRecycleEntry(e: RecycleEntry): Promise<void> {
+  const all = await readJson<RecycleEntry>(RECYCLE_PATH); // latest file first, so two people never overwrite each other
+  all[e.id] = e;
+  await writeJson(RECYCLE_PATH, all);
+}
+/** keeps a copy of a removed JSON master item. If the copy cannot be saved this throws and the caller must NOT delete. */
+export async function archiveJsonItem(p: { path: string; key?: string; arrayKey?: string; value: any; label: string; impact?: string[] }): Promise<void> {
+  if (p.value === undefined) return; // nothing to keep
+  await putRecycleEntry({ id: newRecycleId(), ts: new Date().toISOString(), by: actorName(), label: p.label, impact: p.impact || [], kind: 'json', path: p.path, key: p.key, arrayKey: p.arrayKey, value: p.value, restorable: true });
+}
+
 // ---------------------------------------------------------------- designs
 export interface Swatch { name: string; photo?: string }
 
@@ -157,9 +182,11 @@ export async function replaceSupplier(oldName: string | null, d: SupplierDetail)
   master[name.toLowerCase()] = clean;
   await writeJson(SUPPLIER_PATH, master);
 }
-export async function deleteSupplier(name: string): Promise<void> {
+export async function deleteSupplier(name: string, impact?: string[]): Promise<void> {
   const master = await loadSupplierMaster();
-  delete master[name.trim().toLowerCase()];
+  const k = name.trim().toLowerCase();
+  await archiveJsonItem({ path: SUPPLIER_PATH, key: k, value: master[k], label: `Supplier: ${name}`, impact });
+  delete master[k];
   await writeJson(SUPPLIER_PATH, master);
 }
 /** edits the basic details of a Model + Design (photos / swatches are kept) */
@@ -170,8 +197,10 @@ export async function replaceDesignBasics(model: string, design: string, p: { ma
   master[k] = { ...old, material: p.material.trim() || undefined, fit: p.fit.trim() || undefined, sizes: p.sizes.trim() || undefined, price: p.price > 0 ? p.price : undefined, mrp: p.mrp > 0 ? p.mrp : undefined };
   await writeJson(DESIGN_PATH, master);
 }
-export async function deleteDesign(model: string, design: string): Promise<void> {
+export async function deleteDesign(model: string, design: string, impact?: string[]): Promise<void> {
   const master = await loadDesignMaster();
-  delete master[designKey(model, design || '-')];
+  const k = designKey(model, design || '-');
+  await archiveJsonItem({ path: DESIGN_PATH, key: k, value: master[k], label: `Product / Design: ${model} ${design}`, impact });
+  delete master[k];
   await writeJson(DESIGN_PATH, master);
 }
