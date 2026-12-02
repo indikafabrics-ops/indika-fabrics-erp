@@ -27,6 +27,7 @@ import { setAuditUser, logAction } from './lib/audit';
 import AnalysisModule from './modules/AnalysisModule';
 import { pendingCount } from './lib/approvals';
 import YearClosingModule from './modules/YearClosingModule';
+import OrdersModule from './modules/OrdersModule';
 import PublicCatalog, { isPublicCatalogUrl } from './modules/PublicCatalog';
 
 const SESSION_KEY = 'pommys_session_user_id';
@@ -315,6 +316,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'approvals': return <ApprovalsModule admin={user} />;
       case 'security': return <SecurityModule currentUser={user} />;
       case 'yearclosing': return <YearClosingModule />;
+      case 'orders': return <OrdersModule user={user} onNavigate={select} />;
       default: return null;
     }
   };

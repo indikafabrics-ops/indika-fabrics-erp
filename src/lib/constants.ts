@@ -18,7 +18,8 @@ export type MenuKey =
   | 'approvals'
   | 'security'
   | 'yearclosing'
-  | 'guide';
+  | 'guide'
+  | 'orders';
 
 export const ALL_MENU_KEYS: MenuKey[] = [
   'dashboard',
@@ -38,7 +39,8 @@ export const ALL_MENU_KEYS: MenuKey[] = [
   'approvals',
   'security',
   'yearclosing',
-  'guide'
+  'guide',
+  'orders'
 ];
 
 export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: UserRole[] }[] = [
@@ -49,6 +51,7 @@ export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: Us
   { key: 'production', label: '🏭 Production WIP', title: 'Live Production Tracking (WIP)', roles: ['ADMIN', 'OFFICE'] },
   { key: 'storeroom', label: '🏪 Store Room & Trims', title: 'Store Room, Accessories & Trims Stock', roles: ['ADMIN', 'OFFICE'] },
   { key: 'readystock', label: '👕 Ready Stock', title: 'Ready Stock (Godown)', roles: ['ADMIN', 'OFFICE', 'SALESMAN'] },
+  { key: 'orders', label: '📝 Sales Orders', title: 'Sales Orders — Order Form & Sales Desk', roles: ['ADMIN', 'OFFICE', 'SALESMAN'] },
   { key: 'trading', label: '📦 Busy Stock Upload', title: 'Busy Stock Upload & Showroom Stock (Entry / Edit / Delete)', roles: ['ADMIN', 'OFFICE'] },
   { key: 'costing', label: '🧮 Costing & Rate Fixer', title: 'Garment Costing & Wholesale/Retail Rate Fixer', roles: ['ADMIN'] },
   { key: 'records', label: '✏️ Edit / Delete Records', title: 'Edit / Delete Records (Admin Approval)', roles: ['ADMIN', 'OFFICE'] },
@@ -68,7 +71,7 @@ export const MENU_GROUP: Record<MenuKey, MenuGroup> = {
   dashboard: 'main',
   grn: 'entry', cutting: 'entry', production: 'entry', storeroom: 'entry', readystock: 'entry', tailor: 'entry', costing: 'entry', trading: 'entry', records: 'entry', approvals: 'entry',
   reports: 'report', catalog: 'report', analysis: 'report',
-  security: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin'
+  security: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin', orders: 'entry'
 };
 export const GROUP_TITLE: Record<MenuGroup, string> = { main: '', entry: '✍️ ENTRY', report: '📊 REPORT', admin: '⚙️ ADMIN' };
 

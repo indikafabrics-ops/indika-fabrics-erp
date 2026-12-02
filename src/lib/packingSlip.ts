@@ -6,8 +6,8 @@ import { fmtDate } from './helpers';
  * The stock itself is reduced in pommys_ready_stock; Showroom slips also write pommys_showroom_transfers (challan = slip no).
  */
 export type SlipKind = 'Showroom' | 'Bill' | 'Return';
-export interface SlipLine { batch: string; model: string; design: string; color: string; size: string; qty: number; mrp: number; rate: number }
-export interface PackingSlip { no: string; date: string; kind: SlipKind; party: string; partyPhone?: string; partyGst?: string; note: string; ref?: string; lines: SlipLine[]; by: string; at: string;
+export interface SlipLine { batch: string; model: string; design: string; color: string; size: string; qty: number; mrp: number; rate: number; /** Order only: colour wish (Assorted / Light / Dark / Medium) and free remark */ pref?: string; remark?: string }
+export interface PackingSlip { no: string; date: string; kind: SlipKind; party: string; partyPhone?: string; partyGst?: string; note: string; ref?: string; /** Sales Order (OR-0001) this slip was made from */ orderNo?: string; lines: SlipLine[]; by: string; at: string;
   /** bill extras (all optional) */
   discount?: number; discountPct?: number; freight?: number; other?: number; otherLabel?: string; gstPct?: number; transport?: string; lr?: string; bundles?: string;
   /** deleted slips stay in the file (number never re-used, audit trail) but are hidden everywhere */
