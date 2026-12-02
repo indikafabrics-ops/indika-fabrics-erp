@@ -29,6 +29,7 @@ import { pendingCount } from './lib/approvals';
 import YearClosingModule from './modules/YearClosingModule';
 import OrdersModule from './modules/OrdersModule';
 import OrderReports from './modules/OrderReports';
+import MastersModule from './modules/MastersModule';
 import OrderEntryModule from './modules/OrderEntryModule';
 import { withShowroom } from './lib/showroomUsers';
 import PublicCatalog, { isPublicCatalogUrl } from './modules/PublicCatalog';
@@ -319,6 +320,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'approvals': return role === 'ADMIN' ? <ApprovalsModule admin={user} /> : null;
       case 'security': return role === 'ADMIN' ? <SecurityModule currentUser={user} /> : null;
       case 'yearclosing': return <YearClosingModule />;
+      case 'masters': return <MastersModule user={user} />;
       case 'orderreports': return <OrderReports user={user} />;
       case 'orderform': return <OrderEntryModule user={user} onNavigate={select} />;
     case 'orders': return <OrdersModule user={user} onNavigate={select} />;

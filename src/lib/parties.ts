@@ -48,3 +48,9 @@ export async function saveParty(p: Omit<Party, 'id'> & { id?: string }): Promise
   await writeJson(PATH, { parties: [...cur.filter(x => x.id !== rec.id), rec] });
   return rec;
 }
+
+/** removes a party from the master (re-reads the latest file first). Old orders / bills keep the printed name. */
+export async function deleteParty(id: string): Promise<void> {
+  const cur = await loadParties();
+  await writeJson(PATH, { parties: cur.filter(x => x.id !== id) });
+}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { errMsg } from '../lib/supabase';
 import { normalizeRole, todayStr } from '../lib/helpers';
 import { loadParties, saveParty, searchParties, blankParty, partyLines, PARTY_TYPES, type Party } from '../lib/parties';
-import { loadOrderStock, type OrderStock } from '../lib/orderStock';
+import { loadOrderStock, loadReserved, type OrderStock } from '../lib/orderStock';
 import { addOrder, loadOrders, wipBooked, orderPcs, orderValue, type Order } from '../lib/orders';
 import { loadSlipsAll } from '../lib/packingSlip';
 import { loadOutstanding, outstandingFor, type Outstanding } from '../lib/outstanding';
@@ -14,6 +14,7 @@ import { useCart, saveCart, clearCart, newCartId, type CartLine } from '../lib/o
 import { logAction } from '../lib/audit';
 import { isOffline, OFFLINE_MSG } from '../lib/net';
 import { COLOUR_PREFS } from './OrderPicker';
+import { PartyAddModal } from './MastersModule';
 import { Loading, notify, styles } from '../components/ui';
 
 interface Props {
@@ -47,6 +48,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
   const [note, setNote] = useState(''); const [expected, setExpected] = useState('');
   const [np, setNp] = useState<ReturnType<typeof blankParty> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reserved, setReserved] = useState<Map<string, number>>(new Map());
   const [wip, setWip] = useState<OrderStock | null>(null);
   const [booked, setBooked] = useState<Map<string, number>>(new Map());
   const [os, setOs] = useState<Outstanding>([]);
@@ -56,6 +58,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
   useEffect(() => {
     loadOrderStock().then(setData).catch(e => setErr('Stock ஏற்ற முடியவில்லை: ' + errMsg(e)));
     loadParties().then(setParties).catch(() => { /* optional */ });
+    loadReserved().then(setReserved);
     if (showOs) loadOutstanding().then(setOs).catch(() => { /* optional */ });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -69,7 +72,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
   // godown rows that can fill one cart line
   const dataFor = (c: CartLine): OrderStock | null => (c.src === 'WIP' ? wip : data);
   const rowsFor = (c: CartLine) => { const d = dataFor(c); return d ? d.stock.filter(x => String(x.r.model_name) === c.model && d.designOf(x.r) === c.design && x.size === c.size && (c.src === 'WIP' || !c.cat || catOf(d.cats, x.r.batch_code) === c.cat)) : []; };
-  const total = (c: CartLine) => Math.max(0, rowsFor(c).reduce((a, x) => a + x.left, 0) - (c.src === 'WIP' ? booked.get(`${c.model}|${c.design}|${c.size}`) || 0 : 0));
+  const total = (c: CartLine) => Math.max(0, rowsFor(c).reduce((a, x) => a + x.left, 0) - (c.src === 'WIP' ? booked.get(`${c.model}|${c.design}|${c.size}`) || 0 : reserved.get(`${c.model}|${c.design}|${c.size}`) || 0));
   const colourTotal = (c: CartLine, colour: string) => rowsFor(c).filter(x => dataFor(c)!.colorOf(x.r) === colour).reduce((a, x) => a + x.left, 0);
   const coloursOf = (c: CartLine) => Array.from(new Set<string>(rowsFor(c).map(x => dataFor(c)!.colorOf(x.r)).filter(v => v && v !== '-'))).sort();
   const sameGroup = (a: CartLine, b: CartLine) => a.model === b.model && a.design === b.design && a.size === b.size && a.cat === b.cat && a.src === b.src;
@@ -184,20 +187,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
               </div>);
           })()}
           {partyRec && <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>{partyLines(partyRec).join(' • ')}</div>}
-          {np && (
-            <div style={{ border: '2px solid #bfdbfe', background: '#f8fbff', borderRadius: 10, padding: 10, marginTop: 8 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
-                <input aria-label="New Party Name" placeholder="பெயர் *" value={np.name} onChange={e => setNp({ ...np, name: e.target.value })} style={styles.input} />
-                <select aria-label="New Party Type" value={np.type} onChange={e => setNp({ ...np, type: e.target.value })} style={styles.input}>{PARTY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select>
-                <input aria-label="New Party Mobile" placeholder="Mobile" value={np.phone} onChange={e => setNp({ ...np, phone: e.target.value })} style={styles.input} />
-                <input aria-label="New Party City" placeholder="ஊர்" value={np.city} onChange={e => setNp({ ...np, city: e.target.value })} style={styles.input} />
-              </div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                <button type="button" style={styles.successBtn} onClick={async () => { try { const p = await saveParty({ ...np, id: undefined } as any); setParties(await loadParties()); choose(p.name); setNp(null); notify('Party சேர்க்கப்பட்டது.'); } catch (e: any) { notify(errMsg(e), 'err'); } }}>சேமி</button>
-                <button type="button" style={styles.secondaryBtn} onClick={() => setNp(null)}>ரத்து</button>
-              </div>
-            </div>
-          )}
+          {np && <PartyAddModal initialName={np.name} onClose={() => setNp(null)} onSaved={async p => { setNp(null); setParties(await loadParties()); choose(p.name); }} />}
         </div>
       ) : (
         <div>

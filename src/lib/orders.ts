@@ -70,8 +70,10 @@ export async function updateOrder(no: string, fn: (o: Order) => Order | null): P
 const ev = (o: Order, t: string, by: string, note?: string): OrderEvent[] => [...(o.events || []), { t, by, at: new Date().toISOString(), ...(note ? { note } : {}) }];
 
 /** Office takes the order to make a slip. Returns the order, or null if somebody else already has it. */
-export async function claimOrder(no: string, by: string): Promise<Order | null> {
+export async function claimOrder(no: string, by: string, isAdmin = false): Promise<Order | null> {
   return updateOrder(no, o => {
+    // a customer's own order needs the Salesman's approval first (Admin may take it at any stage)
+    if (o.status === 'SUBMITTED' && o.byRole === 'CUSTOMER' && !o.salesmanOk && !isAdmin) return null;
     const open = o.status === 'SUBMITTED' || o.status === 'PARTLY';
     const stale = o.status === 'PROCESSING' && (o.lockedBy === by || Date.now() - Date.parse(o.lockedAt || '') > LOCK_MS);
     if (!open && !stale) return null;
@@ -94,7 +96,7 @@ export const cancelOrder = (no: string, by: string) => updateOrder(no, o => (o.s
 
 /** an item is the same item whatever batch / colour it was taken from */
 export const lineKey = (l: Pick<SlipLine, 'model' | 'design' | 'size'>) => `${l.model}|${l.design}|${l.size}`;
-export interface Balance { key: string; model: string; design: string; size: string; ordered: number; billed: number; left: number; wip: boolean; stage?: string }
+export interface Balance { key: string; model: string; design: string; size: string; ordered: number; billed: number; left: number; wipOrdered: number; /** pieces still waiting for production (billing fills the Ready part of an item first) */ leftWip: number; wip: boolean; stage?: string }
 /** per item: ordered, billed so far (all non-deleted slips of this order) and what is still to be given */
 export function orderBalance(o: Order, slips: PackingSlip[]): Balance[] {
   const billed = new Map<string, number>();
@@ -102,16 +104,17 @@ export function orderBalance(o: Order, slips: PackingSlip[]): Balance[] {
   const rows = new Map<string, Balance>();
   o.lines.forEach(l => {
     const k = lineKey(l); const r = rows.get(k);
-    if (r) { r.ordered += l.qty; r.wip = r.wip && l.src === 'WIP'; } else rows.set(k, { key: k, model: l.model, design: l.design, size: l.size, ordered: l.qty, billed: 0, left: 0, wip: l.src === 'WIP', stage: l.stage });
+    const w = l.src === 'WIP' ? l.qty : 0;
+    if (r) { r.ordered += l.qty; r.wipOrdered += w; if (l.src === 'WIP') r.stage = r.stage || l.stage; } else rows.set(k, { key: k, model: l.model, design: l.design, size: l.size, ordered: l.qty, billed: 0, left: 0, wipOrdered: w, leftWip: 0, wip: false, stage: l.stage });
   });
-  rows.forEach(r => { r.billed = billed.get(r.key) || 0; r.left = Math.max(0, r.ordered - r.billed); });
+  rows.forEach(r => { r.billed = billed.get(r.key) || 0; r.left = Math.max(0, r.ordered - r.billed); r.leftWip = Math.min(r.left, Math.max(0, r.wipOrdered - Math.max(0, r.billed - (r.ordered - r.wipOrdered)))); r.wip = r.leftWip > 0; });
   return Array.from(rows.values());
 }
 export const PARTLY_LATE_DAYS = 15;
 /** pieces already promised (booked) against production by orders that are still open – per model|design|size */
 export function wipBooked(orders: Order[], slips: PackingSlip[]): Map<string, number> {
   const m = new Map<string, number>();
-  orders.filter(o => o.status !== 'REJECTED' && o.status !== 'CANCELLED').forEach(o => orderBalance(o, slips).filter(b => b.wip && b.left > 0).forEach(b => m.set(b.key, (m.get(b.key) || 0) + b.left)));
+  orders.filter(o => o.status !== 'REJECTED' && o.status !== 'CANCELLED').forEach(o => orderBalance(o, slips).filter(b => b.leftWip > 0).forEach(b => m.set(b.key, (m.get(b.key) || 0) + b.leftWip)));
   return m;
 }
 
@@ -123,7 +126,7 @@ export function effectiveStatus(o: Order, slips: PackingSlip[]): { status: Order
   const mine = slips.filter(x => !x.void && x.orderNo === o.no);
   const slipNos = mine.map(x => x.no);
   const bal = orderBalance(o, slips);
-  const left = bal.reduce((a, b) => a + b.left, 0), leftWip = bal.filter(b => b.wip).reduce((a, b) => a + b.left, 0);
+  const left = bal.reduce((a, b) => a + b.left, 0), leftWip = bal.reduce((a, b) => a + b.leftWip, 0);
   const late = leftWip > 0 && Date.now() - Date.parse(o.at || o.date) > PARTLY_LATE_DAYS * 24 * 3600 * 1000;
   const base = { slipNos, slipNo: slipNos[slipNos.length - 1], left, leftWip, late };
   if (o.status === 'REJECTED' || o.status === 'CANCELLED') return { ...base, status: o.status };
@@ -134,8 +137,9 @@ export function effectiveStatus(o: Order, slips: PackingSlip[]): { status: Order
 /** Office gives up the part still waiting for production (customer will not wait) */
 export const releaseWip = (no: string, by: string, slips: PackingSlip[]) => updateOrder(no, o => {
   if (o.status === 'PROCESSING') return null;
-  const bal = new Map(orderBalance(o, slips).map(b => [b.key, b]));
-  const lines = o.lines.map(l => (l.src === 'WIP' ? { ...l, qty: Math.min(l.qty, bal.get(lineKey(l))?.billed || 0) } : l)).filter(l => l.qty > 0);
+  // per item keep only the WIP pieces that were already given (billing fills the Ready part first)
+  const keep = new Map(orderBalance(o, slips).map(b => [b.key, Math.max(0, b.billed - (b.ordered - b.wipOrdered))]));
+  const lines = o.lines.map(l => { if (l.src !== 'WIP') return l; const k = lineKey(l); const q = Math.min(l.qty, keep.get(k) || 0); keep.set(k, (keep.get(k) || 0) - q); return { ...l, qty: q }; }).filter(l => l.qty > 0);
   if (lines.length === o.lines.length && lines.every((l, i) => l.qty === o.lines[i].qty)) return null;
   const cancelAll = lines.length === 0;
   return { ...o, lines: cancelAll ? o.lines : lines, status: cancelAll ? 'CANCELLED' : o.status, events: ev(o, 'RELEASE_WIP', by) };

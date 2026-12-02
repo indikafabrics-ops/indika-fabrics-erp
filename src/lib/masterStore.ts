@@ -144,3 +144,34 @@ export function rateFor(info: DesignInfo | undefined, size: string): { price: nu
   const r = info?.rates?.[size];
   return { price: Number(r?.price || info?.price || 0), mrp: Number(r?.mrp || info?.mrp || 0) };
 }
+
+// ------------------------------------------------ master edit / delete (Masters page)
+/** replaces a supplier completely (the normal save never erases a value); oldName = the name before a rename */
+export async function replaceSupplier(oldName: string | null, d: SupplierDetail): Promise<void> {
+  const name = d.name.trim();
+  if (!name) throw new Error('பெயர் தேவை.');
+  const master = await loadSupplierMaster();
+  if (oldName) delete master[oldName.trim().toLowerCase()];
+  const clean: SupplierDetail = { name };
+  (['place', 'address', 'state', 'gst', 'mobile', 'email', 'contact'] as const).forEach(f => { const v = (d[f] || '').trim(); if (v) clean[f] = v; });
+  master[name.toLowerCase()] = clean;
+  await writeJson(SUPPLIER_PATH, master);
+}
+export async function deleteSupplier(name: string): Promise<void> {
+  const master = await loadSupplierMaster();
+  delete master[name.trim().toLowerCase()];
+  await writeJson(SUPPLIER_PATH, master);
+}
+/** edits the basic details of a Model + Design (photos / swatches are kept) */
+export async function replaceDesignBasics(model: string, design: string, p: { material: string; fit: string; sizes: string; price: number; mrp: number }): Promise<void> {
+  const master = await loadDesignMaster();
+  const k = designKey(model, design || '-');
+  const old = master[k] || { model, design: design || '-' };
+  master[k] = { ...old, material: p.material.trim() || undefined, fit: p.fit.trim() || undefined, sizes: p.sizes.trim() || undefined, price: p.price > 0 ? p.price : undefined, mrp: p.mrp > 0 ? p.mrp : undefined };
+  await writeJson(DESIGN_PATH, master);
+}
+export async function deleteDesign(model: string, design: string): Promise<void> {
+  const master = await loadDesignMaster();
+  delete master[designKey(model, design || '-')];
+  await writeJson(DESIGN_PATH, master);
+}

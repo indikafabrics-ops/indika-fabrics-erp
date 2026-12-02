@@ -119,7 +119,7 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
     if (isOffline()) return notify(OFFLINE_MSG, 'err');
     setBusy(true);
     try {
-      const got = await claimOrder(o.no, me);
+      const got = await claimOrder(o.no, me, isAdmin);
       if (!got) { notify(`Order ${o.no}-ஐ வேறொருவர் எடுத்துள்ளார் அல்லது நிலை மாறிவிட்டது. புதுப்பிக்கிறேன்.`, 'err'); await load(); return; }
       try { sessionStorage.setItem(PREFILL_KEY, o.no); } catch { /* ignore */ }
       logAction(`Order ${o.no} → Slip தொடக்கம் (${me})`);

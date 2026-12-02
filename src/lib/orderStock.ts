@@ -6,6 +6,8 @@ import { loadDesignMaster, designLookup, type DesignInfo } from './masterStore';
 import { loadBatchNames, nameFor } from './batchNames';
 import { loadStockCats, catOf, type StockCat } from './stockCat';
 import type { StockRow } from '../modules/OrderPicker';
+import { loadOrders, wipBooked } from './orders';
+import { loadSlipsAll } from './packingSlip';
 
 export interface OrderStock {
   stock: StockRow[];
@@ -51,3 +53,19 @@ export async function loadOrderStock(source: 'READY' | 'WIP' = 'READY'): Promise
   return { stock, labelOf, colorOf, designOf, infoOf, names, cats };
 }
 export { catOf };
+
+/**
+ * Ready pieces that are already promised to an open order which was booked on production.
+ * When a booked batch reaches Ready Stock, its pieces must not be sold again: reserved = booked − pieces still in production.
+ * key = model|design|size
+ */
+export async function loadReserved(): Promise<Map<string, number>> {
+  try {
+    const [orders, slips, wip] = await Promise.all([loadOrders(), loadSlipsAll(), loadOrderStock('WIP')]);
+    const inProd = new Map<string, number>();
+    wip.stock.forEach(x => { const k = `${x.r.model_name || '-'}|${wip.designOf(x.r)}|${x.size}`; inProd.set(k, (inProd.get(k) || 0) + x.left); });
+    const out = new Map<string, number>();
+    wipBooked(orders, slips).forEach((n, k) => { const r = n - (inProd.get(k) || 0); if (r > 0) out.set(k, r); });
+    return out;
+  } catch { return new Map(); }
+}

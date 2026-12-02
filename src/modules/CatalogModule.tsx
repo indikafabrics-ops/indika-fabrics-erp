@@ -14,6 +14,7 @@ import { STOCK_CATS, catOf, loadStockCats, type StockCat } from '../lib/stockCat
 import { catalogLink, catalogListLink } from './PublicCatalog';
 import { ErrorBanner, Loading, notify, styles } from '../components/ui';
 import { addToCart, inCartQty, useCart } from '../lib/orderCart';
+import { loadReserved } from '../lib/orderStock';
 
 function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; hideStockQty: boolean }) {
   const [designs, setDesigns] = useState<any[]>([]);
@@ -101,6 +102,8 @@ interface GarmentCard { model: string; design: string; image: string; colorCount
 /** Salesman "menu card": one card per Model + Design with photo, colors and live stock. */
 function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly = false, hideMrp = false }: { hideStockQty: boolean; canEdit: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean; hideMrp?: boolean }) {
   const cart = useCart();
+  const [reserved, setReserved] = useState<Map<string, number>>(new Map()); // Ready pieces promised to booked (On Process) orders
+  useEffect(() => { if (cartKind) loadReserved().then(setReserved); }, [cartKind]);
   const [qtyIn, setQtyIn] = useState<Record<string, Record<string, string>>>({}); // `${model}|${design}` → size → typed Pcs
   const [raw, setRaw] = useState<any>(null);
   // Godown division shown: Main Stock first; 'ALL' = every division + Showroom (customers always see ALL)
@@ -277,7 +280,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     const k = `${card.model}|${card.design}`; const q = qtyIn[k] || {};
     const items = visSizes(card).map(sz => ({ sz, n: Math.floor(Number(q[sz]) || 0) })).filter(x => x.n > 0);
     if (items.length === 0) return notify('ஏதேனும் ஒரு Size-க்கு Order Pcs உள்ளிடவும்.', 'err');
-    for (const x of items) { const have = card.sizeStock.get(x.sz)?.godown || 0; const used = inCartQty(cart, card.model, card.design, x.sz, catF === 'ALL' ? '' : catF); if (x.n + used > have) return notify(`Size ${x.sz}: Stock ${have} Pcs மட்டுமே (Cart-ல் ${used}).`, 'err'); }
+    for (const x of items) { const have = Math.max(0, (card.sizeStock.get(x.sz)?.godown || 0) - (reserved.get(`${card.model}|${card.design}|${x.sz}`) || 0)); const used = inCartQty(cart, card.model, card.design, x.sz, catF === 'ALL' ? '' : catF); if (x.n + used > have) return notify(`Size ${x.sz}: Stock ${have} Pcs மட்டுமே (Cart-ல் ${used}).`, 'err'); }
     addToCart(items.map(x => ({ model: card.model, design: card.design, size: x.sz, qty: x.n, cat: catF === 'ALL' ? '' : catF })));
     setQtyIn(p => ({ ...p, [k]: {} }));
     notify(`🛒 ${items.reduce((t, x) => t + x.n, 0)} Pcs Cart-ல் சேர்க்கப்பட்டது.`);
@@ -345,7 +348,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                       {!mrpOnly && <td style={{ padding: '6px 8px', color: '#b91c1c', fontWeight: 800, fontSize: 15 }}>{r.price ? `₹${r.price}` : '-'}</td>}
                       {(mrpOnly || (!cartKind && !hideMrp)) && <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>}
                       {cartKind && <td style={{ padding: '4px 6px' }}>
-                        {(() => { const free = Math.max(0, st.godown - inCartQty(cart, card.model, card.design, sz, catF === 'ALL' ? '' : catF)); return (
+                        {(() => { const free = Math.max(0, st.godown - (reserved.get(`${card.model}|${card.design}|${sz}`) || 0) - inCartQty(cart, card.model, card.design, sz, catF === 'ALL' ? '' : catF)); return (
                         <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={free < st.godown ? `Cart-ல் ஏற்கனவே ${st.godown - free} Pcs உள்ளது` : ''} placeholder={free <= 0 ? 'Cart' : '0'} value={(qtyIn[`${card.model}|${card.design}`] || {})[sz] || ''}
                           onChange={e => { const v = e.target.value; const k = `${card.model}|${card.design}`; setQtyIn(p => ({ ...p, [k]: { ...(p[k] || {}), [sz]: v === '' ? '' : String(Math.min(free, Math.max(0, Math.floor(Number(v) || 0)))) } })); }}
                           style={{ ...styles.tblInput, width: 70, textAlign: 'center', border: '2px solid #5eead4' }} />); })()}

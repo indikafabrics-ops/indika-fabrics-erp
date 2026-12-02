@@ -21,7 +21,8 @@ export type MenuKey =
   | 'guide'
   | 'orders'
   | 'orderform'
-  | 'orderreports';
+  | 'orderreports'
+  | 'masters';
 
 export const ALL_MENU_KEYS: MenuKey[] = [
   'dashboard',
@@ -44,7 +45,8 @@ export const ALL_MENU_KEYS: MenuKey[] = [
   'guide',
   'orders',
   'orderform',
-  'orderreports'
+  'orderreports',
+  'masters'
 ];
 
 export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: UserRole[] }[] = [
@@ -62,6 +64,7 @@ export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: Us
   { key: 'records', label: '✏️ Edit / Delete Records', title: 'Edit / Delete Records (Admin Approval)', roles: ['ADMIN', 'OFFICE'] },
   { key: 'approvals', label: '✅ Approvals', title: 'Edit / Delete Approvals (Admin)', roles: ['ADMIN'] },
   { key: 'reports', label: '📊 Master Reports & Export', title: 'Stock Summary, Godown, Showroom, End-Bit/Damage & Supplier Reports', roles: ['ADMIN', 'OFFICE'] },
+  { key: 'masters', label: '🗂️ Masters', title: 'Masters — Party, Supplier, Showroom, Product / Design (Add / Edit / Delete)', roles: ['ADMIN', 'OFFICE'] },
   { key: 'orderreports', label: '📈 Order Reports', title: 'Production Demand & Salesman-wise Order Reports', roles: ['ADMIN', 'OFFICE'] },
   { key: 'catalog', label: '📒 Salesman & Customer Catalog', title: 'Design Catalog & Sample Sheet', roles: ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM'] },
   { key: 'analysis', label: '🔎 Search & Analysis', title: 'Search, Batch Timeline, Profit, Daily Summary', roles: ['ADMIN', 'OFFICE'] },
@@ -77,7 +80,7 @@ export const MENU_GROUP: Record<MenuKey, MenuGroup> = {
   dashboard: 'main',
   grn: 'entry', cutting: 'entry', production: 'entry', storeroom: 'entry', readystock: 'entry', tailor: 'entry', costing: 'entry', trading: 'entry', records: 'entry', approvals: 'entry',
   reports: 'report', catalog: 'report', analysis: 'report',
-  security: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin', orders: 'entry', orderform: 'entry', orderreports: 'report'
+  security: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin', orders: 'entry', orderform: 'entry', orderreports: 'report', masters: 'entry'
 };
 /** Security (user / rights management) and Approvals (Admin's edit-delete approvals) stay Admin-only – giving them away would let a user raise his own rights or approve his own changes */
 export const ADMIN_ONLY_MENUS: MenuKey[] = ['security', 'approvals'];

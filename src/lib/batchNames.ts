@@ -22,3 +22,10 @@ export const uniqueNames = (m: Record<string, string>) => Array.from(new Set(Obj
 
 /** child codes (…-P1) share the name of their base cutting batch */
 export const nameFor = (m: Record<string, string>, code: string): string => m[code] || m[String(code || '').replace(/(-P\d*)+$/, '')] || '';
+
+/** removes the local name of one batch (the batch itself is not touched) */
+export async function deleteBatchName(code: string): Promise<void> {
+  const all = await loadBatchNames();
+  delete all[code];
+  await writeJson(PATH, all as any);
+}

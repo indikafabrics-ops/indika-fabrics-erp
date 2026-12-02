@@ -28,7 +28,15 @@ export async function loadOutstanding(): Promise<Outstanding> {
 export function outstandingFor(list: Outstanding, party: string): number {
   const p = norm(party);
   if (!p) return 0;
-  return list.filter(e => { const n = norm(e.name); return n && (n === p || (Math.min(n.length, p.length) >= 4 && (n.includes(p) || p.includes(n)))); }).reduce((a, e) => a + e.amount, 0);
+  const toks = (x: string) => x.split(' ').filter(Boolean);
+  const pt = toks(p);
+  // exact name, same words in another order, or the shorter name (at least 2 words) fully inside the longer one – a single word never matches loosely
+  return list.filter(e => {
+    const n = norm(e.name); if (!n) return false;
+    if (n === p) return true;
+    const nt = toks(n); const [sh, lo] = nt.length <= pt.length ? [nt, pt] : [pt, nt];
+    return sh.length >= 2 && sh.every(t => lo.includes(t));
+  }).reduce((a, e) => a + e.amount, 0);
 }
 
 /** "1,23,456.50 Dr" → 123456.5   ·   "... Cr" → negative (an advance, not outstanding) */

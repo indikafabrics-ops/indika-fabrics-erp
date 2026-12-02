@@ -1,3 +1,4 @@
+import { loadLists, rememberName } from '../lib/lists';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, errMsg } from '../lib/supabase';
 import { num, todayStr, downloadCsv, fmtDate, pcs as fmtPcs, normalizeRole } from '../lib/helpers';
@@ -60,6 +61,8 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
   const itemRefs = useRef<(HTMLInputElement | null)[]>([]);
   const qtyRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [disc, setDisc] = useState(''); const [discMode, setDiscMode] = useState<'amt' | 'pct'>('amt'); const [freight, setFreight] = useState(''); const [other, setOther] = useState(''); const [otherLbl, setOtherLbl] = useState('');
+  const [transportList, setTransportList] = useState<string[]>([]);
+  useEffect(() => { loadLists().then(l => setTransportList(l.transport || [])).catch(() => { /* optional */ }); }, []);
   const [gstPct, setGstPct] = useState('0'); const [transport, setTransport] = useState(''); const [lr, setLr] = useState(''); const [bundles, setBundles] = useState('');
   const [company, setCompany] = useState<Company>(emptyCompany());
   const [coEdit, setCoEdit] = useState(false);
@@ -347,6 +350,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
         const rest: SizeMap = {}; Object.keys(p.avail).forEach(k => { rest[k] = p.avail[k] - (p.take[k] || 0); });
         try { await saveSizeUpdates({ [p.cur.batch_code]: rest }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை (Pcs சரியாக குறைந்துள்ளது).', 'warn'); }
       }
+      rememberName('transport', transport);
       logAction(`Packing Slip ${challan}: ${kind === 'Bill' ? 'Bill' : 'Transfer'} → ${dest} ${slipPcs(slip)} pcs (${fmtSizes(Object.fromEntries(plan.flatMap(p => Object.entries(p.take))))})`);
       notify(`✅ Packing Slip ${challan}: ${slipPcs(slip)} Pcs → ${dest}. Godown Stock குறைந்தது.`);
       if (fromOrder) { try { await markOrderBilled(fromOrder.no, slip.no, byName); } catch { notify(`Slip ${slip.no} உருவானது; Order நிலை Sales Orders-ல் தானாகச் சரியாகும்.`, 'warn'); } setFromOrder(null); }
@@ -666,7 +670,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16, marginTop: 14, alignItems: 'start' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
               <div style={{ gridColumn: '1 / -1' }}><label style={styles.label}>Note (Optional)</label><input aria-label="Slip Note" type="text" value={note} onChange={e => setNote(e.target.value)} style={styles.input} /></div>
-              {kind !== 'Move' && !isOrder && <><div><label style={styles.label}>Transport</label><input aria-label="Slip Transport" value={transport} onChange={e => setTransport(e.target.value)} style={styles.input} /></div>
+              {kind !== 'Move' && !isOrder && <><div><label style={styles.label}>Transport</label><input aria-label="Slip Transport" list="slip-transports" value={transport} onChange={e => setTransport(e.target.value)} style={styles.input} /><datalist id="slip-transports">{transportList.map(t => <option key={t} value={t} />)}</datalist></div>
               <div><label style={styles.label}>LR / Vehicle No</label><input aria-label="Slip LR" value={lr} onChange={e => setLr(e.target.value)} style={styles.input} /></div>
               <div><label style={styles.label}>Bundles / Packages</label><input aria-label="Slip Bundles" value={bundles} onChange={e => setBundles(e.target.value)} style={styles.input} /></div></>}
             </div>
@@ -789,7 +793,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
                 <div><label style={styles.label}>Other பெயர்</label><input aria-label="Edit Other Label" value={ef.otherLbl} onChange={e => setEf({ ...ef, otherLbl: e.target.value })} style={styles.input} /></div>
                 <div><label style={styles.label}>Other ₹</label><input aria-label="Edit Other" type="number" min={0} value={ef.other} onChange={e => setEf({ ...ef, other: e.target.value })} style={styles.input} /></div>
                 <div><label style={styles.label}>GST %</label><select aria-label="Edit GST Percent" value={ef.gst} onChange={e => setEf({ ...ef, gst: e.target.value })} style={styles.input}><option value="0">GST இல்லை</option><option value="5">5%</option><option value="12">12%</option><option value="18">18%</option></select></div>
-                <div><label style={styles.label}>Transport</label><input aria-label="Edit Transport" value={ef.transport} onChange={e => setEf({ ...ef, transport: e.target.value })} style={styles.input} /></div>
+                <div><label style={styles.label}>Transport</label><input aria-label="Edit Transport" list="slip-transports" value={ef.transport} onChange={e => setEf({ ...ef, transport: e.target.value })} style={styles.input} /></div>
                 <div><label style={styles.label}>LR / Vehicle</label><input aria-label="Edit LR" value={ef.lr} onChange={e => setEf({ ...ef, lr: e.target.value })} style={styles.input} /></div>
                 <div><label style={styles.label}>Bundles</label><input aria-label="Edit Bundles" value={ef.bundles} onChange={e => setEf({ ...ef, bundles: e.target.value })} style={styles.input} /></div>
               </div>
