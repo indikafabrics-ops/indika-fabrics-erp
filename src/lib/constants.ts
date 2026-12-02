@@ -17,7 +17,8 @@ export type MenuKey =
   | 'records'
   | 'approvals'
   | 'security'
-  | 'yearclosing';
+  | 'yearclosing'
+  | 'guide';
 
 export const ALL_MENU_KEYS: MenuKey[] = [
   'dashboard',
@@ -36,7 +37,8 @@ export const ALL_MENU_KEYS: MenuKey[] = [
   'records',
   'approvals',
   'security',
-  'yearclosing'
+  'yearclosing',
+  'guide'
 ];
 
 export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: UserRole[] }[] = [
@@ -56,6 +58,7 @@ export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: Us
   { key: 'analysis', label: '🔎 Search & Analysis', title: 'Search, Batch Timeline, Profit, Daily Summary', roles: ['ADMIN', 'OFFICE'] },
   { key: 'security', label: '🔐 Security & Admin', title: 'User Roles, Rights & User Manager', roles: ['ADMIN'] },
   { key: 'yearclosing', label: '📁 Year Closing & Backup', title: 'Financial Year Closing & Data Backup Center', roles: ['ADMIN'] },
+  { key: 'guide', label: '📖 உதவி / Guide', title: 'உதவி / Guide', roles: ['ADMIN', 'OFFICE'] },
   { key: 'networth', label: '💰 Net Position (Admin)', title: 'Net Position — Stock, S.D, S.C, Fixed Assets, Loans, Bank & Cash', roles: ['ADMIN'] }
 ];
 
@@ -65,7 +68,7 @@ export const MENU_GROUP: Record<MenuKey, MenuGroup> = {
   dashboard: 'main',
   grn: 'entry', cutting: 'entry', production: 'entry', storeroom: 'entry', readystock: 'entry', tailor: 'entry', costing: 'entry', trading: 'entry', records: 'entry', approvals: 'entry',
   reports: 'report', catalog: 'report', analysis: 'report',
-  security: 'admin', yearclosing: 'admin', networth: 'admin'
+  security: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin'
 };
 export const GROUP_TITLE: Record<MenuGroup, string> = { main: '', entry: '✍️ ENTRY', report: '📊 REPORT', admin: '⚙️ ADMIN' };
 

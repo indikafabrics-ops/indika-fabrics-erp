@@ -246,7 +246,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
   setAuditUser(user);
   const role = normalizeRole(user?.role);
   const effectiveKeys = getEffectiveMenus(user);
-  const allowedMenus = MENU_ITEMS.filter(m => effectiveKeys.includes(m.key) && (m.key !== 'networth' || role === 'ADMIN'));
+  const allowedMenus = MENU_ITEMS.filter(m => effectiveKeys.includes(m.key) && (m.key !== 'networth' || role === 'ADMIN') && m.key !== 'guide');
   const [activeMenu, setActiveMenu] = useState<MenuKey>(allowedMenus[0]?.key || 'catalog');
   const [showHelp, setShowHelp] = useState(false);
   const [pending, setPending] = useState(0);
@@ -354,7 +354,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
               </div>
             );
           })}
-          <div style={styles.menuItem(showHelp)} onClick={() => { setShowHelp(true); if (isCompact) setSidebarOpen(false); }}>📖 உதவி / Guide</div>
+          {effectiveKeys.includes('guide') && <div style={styles.menuItem(showHelp)} onClick={() => { setShowHelp(true); if (isCompact) setSidebarOpen(false); }}>📖 உதவி / Guide</div>}
         </div>
 
         <div style={{ padding: '14px 16px max(14px, env(safe-area-inset-bottom)) 16px', borderTop: '1px solid #1e293b' }}>
