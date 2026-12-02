@@ -78,6 +78,8 @@ export const releaseOrder = (no: string, by: string) => updateOrder(no, o => (o.
 export const markOrderBilled = (no: string, slipNo: string, by: string) => updateOrder(no, o => (o.status === 'BILLED' ? null : { ...o, status: 'BILLED', slipNo, lockedBy: undefined, lockedAt: undefined, events: ev(o, 'BILLED', by, slipNo) }));
 export const rejectOrder = (no: string, by: string, reason: string) => updateOrder(no, o => (o.status === 'SUBMITTED' ? { ...o, status: 'REJECTED', reason, events: ev(o, 'REJECT', by, reason) } : null));
 export const confirmReceived = (no: string, by: string) => updateOrder(no, o => (o.kind === 'INDENT' && o.status === 'BILLED' && !o.received ? { ...o, received: { at: new Date().toISOString(), by }, events: ev(o, 'RECEIVED', by) } : null));
+/** Office / Admin corrects a pending order (Pcs, Colour, Rate, Remarks, delete lines) before approving it */
+export const editOrder = (no: string, by: string, patch: { lines: SlipLine[]; note: string; expected?: string }, summary: string) => updateOrder(no, o => (o.status === 'SUBMITTED' && patch.lines.length > 0 ? { ...o, lines: patch.lines, note: patch.note, expected: patch.expected || undefined, events: ev(o, 'EDIT', by, summary) } : null));
 export const cancelOrder = (no: string, by: string) => updateOrder(no, o => (o.status === 'SUBMITTED' ? { ...o, status: 'CANCELLED', events: ev(o, 'CANCEL', by) } : null));
 
 /**

@@ -7,9 +7,13 @@ import { loadCompany, emptyCompany, type Company } from '../lib/company';
 import { loadBatchNames } from '../lib/batchNames';
 import { logAction } from '../lib/audit';
 import { isOffline, OFFLINE_MSG } from '../lib/net';
-import { loadOrders, claimOrder, rejectOrder, cancelOrder, confirmReceived, effectiveStatus, orderDoc, orderPcs, orderValue, STATUS_LABEL, PREFILL_KEY, NEW_ORDER_KEY, ORDER_ITEM_KEY, type Order, type OrderStatus } from '../lib/orders';
+import { loadOrders, claimOrder, rejectOrder, cancelOrder, editOrder, confirmReceived, effectiveStatus, orderDoc, orderPcs, orderValue, STATUS_LABEL, PREFILL_KEY, type Order, type OrderStatus } from '../lib/orders';
 import ShareBar from '../components/ShareBar';
 import OrderForm from './OrderForm';
+import OrderPicker, { COLOUR_PREFS } from './OrderPicker';
+import { loadOrderStock, type OrderStock } from '../lib/orderStock';
+import type { SlipLine } from '../lib/packingSlip';
+import { OPEN_CART_KEY, useCart } from '../lib/orderCart';
 import { EmptyRow, ErrorBanner, Loading, Modal, StatCard, TableWrap, notify, styles } from '../components/ui';
 import type { MenuKey } from '../lib/constants';
 import { NO_SIZE } from '../lib/sizeLedger';
@@ -28,8 +32,11 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
   const me = String(user?.full_name || user?.username || '');
   const isShow = role === 'SHOWROOM';
   const myShowroom = String(user?.showroom || '');
-  const [creating, setCreating] = useState<null | 'ORDER' | 'INDENT'>(null);
-  const [focusItem, setFocusItem] = useState<{ model: string; design: string } | null>(null);
+  const cart = useCart();
+  const [addStock, setAddStock] = useState<OrderStock | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [draft, setDraft] = useState<{ lines: SlipLine[]; note: string; expected: string } | null>(null);
+  const [showCart, setShowCart] = useState(false);
   const [shopNames, setShopNames] = useState<string[]>([]);
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [slips, setSlips] = useState<PackingSlip[]>([]);
@@ -55,15 +62,8 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
     loadCompany().then(setCompany).catch(() => { /* optional */ });
     loadBatchNames().then(setNames).catch(() => { /* optional */ });
     if (desk) fetchAll('pommys_showrooms', '*').then(r => setShopNames(r.map((x: any) => String(x.showroom_name || '')).filter(Boolean))).catch(() => { /* optional */ });
-    // opened from the Catalog's "🛒 Order" button
-    try {
-      if (sessionStorage.getItem(NEW_ORDER_KEY)) {
-        sessionStorage.removeItem(NEW_ORDER_KEY);
-        setCreating(isShow ? 'INDENT' : 'ORDER');
-        const it = sessionStorage.getItem(ORDER_ITEM_KEY); sessionStorage.removeItem(ORDER_ITEM_KEY);
-        if (it) { const [model, design] = it.split('|'); setFocusItem({ model, design }); }
-      }
-    } catch { /* ignore */ }
+    // opened from the Catalog's cart bar
+    try { if (sessionStorage.getItem(OPEN_CART_KEY)) { sessionStorage.removeItem(OPEN_CART_KEY); setShowCart(true); } } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
@@ -83,6 +83,21 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
     return !t || `${r.o.no} ${r.o.party} ${r.o.by}`.toLowerCase().includes(t);
   });
 
+  const saveEdit = async (o: Order) => {
+    if (!draft) return;
+    if (draft.lines.length === 0) return notify('குறைந்தது ஒரு வரி இருக்க வேண்டும் (இல்லையெனில் Reject / Cancel செய்யவும்).', 'err');
+    if (draft.lines.some(l => !(l.qty >= 1))) return notify('எல்லா வரிகளிலும் Pcs 1 அல்லது அதற்கு மேல் இருக்க வேண்டும்.', 'err');
+    if (isOffline()) return notify(OFFLINE_MSG, 'err');
+    setBusy(true);
+    try {
+      const before = orderPcs(o), after = draft.lines.reduce((a, l) => a + l.qty, 0);
+      const r = await editOrder(o.no, me, { lines: draft.lines, note: draft.note.trim(), expected: draft.expected }, `Pcs ${before} → ${after}, வரிகள் ${o.lines.length} → ${draft.lines.length}`);
+      if (!r) { notify('நிலை மாறிவிட்டது; மாற்றம் சேமிக்கப்படவில்லை.', 'err'); await load(); return; }
+      logAction(`Order ${o.no} திருத்தம் (${me}): Pcs ${before} → ${after}`);
+      notify('✅ Order திருத்தம் சேமிக்கப்பட்டது.');
+      setDraft(null); setView(r); await load();
+    } catch (err: any) { notify('சேமிக்க முடியவில்லை: ' + errMsg(err), 'err'); } finally { setBusy(false); }
+  };
   const receive = async (o: Order) => {
     if (!window.confirm(`${o.no} — சரக்கு Showroom-க்கு வந்துவிட்டதா? உறுதி செய்யவா?`)) return;
     setBusy(true);
@@ -137,14 +152,14 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
         <StatCard label="REJECTED / CANCELLED" value={count(['REJECTED', 'CANCELLED'])} color="#dc2626" onClick={() => setFilter('CLOSED')} />
       </div>
 
-      {creating && <OrderForm user={user} kind={creating} showroom={isShow ? myShowroom : undefined} showrooms={shopNames} focusItem={focusItem} onCancel={() => { setCreating(null); setFocusItem(null); }} onDone={async o => { setCreating(null); setFocusItem(null); await load(); setView(o); }} />}
+      {showCart && <OrderForm user={user} showroom={isShow ? myShowroom : undefined} showrooms={shopNames} onAddMore={() => { setShowCart(false); onNavigate('catalog'); }} onCancel={() => setShowCart(false)} onDone={async o => { setShowCart(false); await load(); setView(o); }} />}
 
       <div style={styles.card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
           <h4 style={{ margin: 0, color: '#0f172a' }}>📝 {desk ? 'Sales Desk — Orders & Indents' : isShow ? `🏬 ${myShowroom} — Indents` : 'என் Orders'}</h4>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {!isShow && <button type="button" onClick={() => setCreating('ORDER')} style={styles.primaryBtn}>➕ புதிய Order</button>}
-            {(desk || isShow) && <button type="button" onClick={() => setCreating('INDENT')} style={{ ...styles.primaryBtn, background: '#6d28d9' }}>🏬 புதிய Showroom Indent</button>}
+            <button type="button" onClick={() => onNavigate('catalog')} style={styles.primaryBtn}>{isShow ? '➕ புதிய Indent (Catalog)' : '➕ புதிய Order (Catalog)'}</button>
+            {cart.length > 0 && <button type="button" onClick={() => setShowCart(true)} style={{ ...styles.primaryBtn, background: '#0f766e' }}>🛒 Cart ({cart.reduce((t, l) => t + l.qty, 0)} Pcs)</button>}
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
@@ -192,10 +207,52 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
       </div>
 
       {view && (
-        <Modal onClose={() => setView(null)}>
+        <Modal onClose={() => { setView(null); setDraft(null); }} maxWidth={draft ? 860 : 620}>
           <div style={{ textAlign: 'left', maxHeight: '80vh', overflowY: 'auto' }}>
             <h4 style={{ margin: '0 0 4px 0' }}>📝 {view.no} — {view.party}</h4>
             <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>{fmtDate(view.date)} • எடுத்தவர்: {view.by}{view.expected ? ` • எதிர்பார்ப்பு: ${fmtDate(view.expected)}` : ''}</div>
+            {draft ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, minWidth: 700 }}>
+                  <thead><tr style={{ background: '#f1f5f9' }}>{['Item', 'Size', 'Pcs', 'Colour', ...(view.kind === 'INDENT' ? [] : ['Rate ₹']), 'Remarks', ''].map(h => <th key={h} style={{ padding: 4, textAlign: 'left' }}>{h}</th>)}</tr></thead>
+                  <tbody>{draft.lines.map((l, i) => {
+                    const set = (patch: Partial<SlipLine>) => setDraft({ ...draft, lines: draft.lines.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+                    const specific = !COLOUR_PREFS.includes(l.color) && l.color !== '-' ? l.color : '';
+                    return (
+                      <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                        <td style={{ padding: 4 }}>{names[l.batch] || l.model}<div style={{ fontSize: 10, color: '#64748b' }}>{l.design === '-' ? '' : l.design}</div></td>
+                        <td style={{ padding: 4, fontWeight: 'bold' }}>{l.size === NO_SIZE ? '—' : l.size}</td>
+                        <td style={{ padding: 4 }}><input aria-label={`Edit Pcs ${i + 1}`} type="number" min={1} step={1} value={l.qty || ''} onChange={e => set({ qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} style={{ ...styles.tblInput, width: 64 }} /></td>
+                        <td style={{ padding: 4 }}>
+                          <select aria-label={`Edit Colour ${i + 1}`} value={l.color} onChange={e => { const v = e.target.value; if (COLOUR_PREFS.includes(v)) set({ color: v, pref: v }); else set({ color: v, pref: undefined }); }} style={{ ...styles.tblInput, minWidth: 100 }}>
+                            {COLOUR_PREFS.map(p => <option key={p} value={p}>{p}</option>)}
+                            {specific && <option value={specific}>{specific}</option>}
+                            {l.color === '-' && <option value="-">—</option>}
+                          </select>
+                        </td>
+                        {view.kind !== 'INDENT' && <td style={{ padding: 4 }}><input aria-label={`Edit Rate ${i + 1}`} type="number" min={0} step="0.01" value={l.rate || ''} onChange={e => set({ rate: Math.max(0, Number(e.target.value) || 0) })} style={{ ...styles.tblInput, width: 80 }} /></td>}
+                        <td style={{ padding: 4 }}><input aria-label={`Edit Remark ${i + 1}`} value={l.remark || ''} onChange={e => set({ remark: e.target.value || undefined })} style={{ ...styles.tblInput, minWidth: 120 }} /></td>
+                        <td style={{ padding: 4 }}><button type="button" aria-label={`Delete line ${i + 1}`} onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, k) => k !== i) })} style={styles.dangerBtn}>✕</button></td>
+                      </tr>);
+                  })}</tbody>
+                </table>
+                <div style={{ marginTop: 10 }}>
+                  <button type="button" aria-label="Add Item To Order" onClick={async () => { setAddOpen(o => !o); if (!addStock) { try { setAddStock(await loadOrderStock()); } catch (err: any) { notify('Stock ஏற்ற முடியவில்லை: ' + errMsg(err), 'err'); setAddOpen(false); } } }} style={{ ...styles.secondaryBtn, padding: '6px 12px' }}>{addOpen ? '▲ Item சேர்ப்பதை மூடு' : '➕ புதிய Item சேர்'}</button>
+                  {addOpen && (addStock
+                    ? <div style={{ marginTop: 8, border: '2px solid #bfdbfe', borderRadius: 10, padding: 10, background: '#f8fbff' }}><OrderPicker hideLines mode={view.kind === 'INDENT' ? 'showroom' : 'customer'} stock={addStock.stock} labelOf={addStock.labelOf} colorOf={addStock.colorOf} designOf={addStock.designOf} infoOf={addStock.infoOf} lines={draft.lines} onChange={ls => setDraft({ ...draft, lines: ls })} /></div>
+                    : <div style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>⏳ Stock ஏற்றுகிறது...</div>)}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8, marginTop: 8 }}>
+                  <input aria-label="Edit Note" value={draft.note} placeholder="Note" onChange={e => setDraft({ ...draft, note: e.target.value })} style={styles.input} />
+                  <input aria-label="Edit Expected Date" type="date" value={draft.expected} onChange={e => setDraft({ ...draft, expected: e.target.value })} style={styles.input} />
+                </div>
+                <div style={{ marginTop: 8, display: 'flex', gap: 8 }}>
+                  <button type="button" aria-label="Save Edit" disabled={busy} onClick={() => saveEdit(view)} style={styles.successBtn}>💾 திருத்தம் சேமி</button>
+                  <button type="button" onClick={() => setDraft(null)} style={styles.secondaryBtn}>ரத்து</button>
+                </div>
+              </div>
+            ) : (
+              <>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead><tr style={{ background: '#f1f5f9' }}>{['Item', 'Design', 'Colour', 'Size', 'Qty', view.kind === 'INDENT' ? 'MRP' : 'Rate'].map(h => <th key={h} style={{ padding: 4, textAlign: 'left' }}>{h}</th>)}</tr></thead>
               <tbody>{view.lines.map((l, i) => (
@@ -205,15 +262,24 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
                 </tr>))}</tbody>
             </table>
             <div style={{ marginTop: 8, fontSize: 13 }}><b>மொத்தம்: {orderPcs(view)} Pcs</b>{view.kind !== 'INDENT' && orderValue(view) ? ` • ₹ ${orderValue(view).toFixed(2)}` : ''}</div>
+              </>
+            )}
             {view.note && <div style={{ marginTop: 4, fontSize: 12, color: '#475569' }}>Note: {view.note}</div>}
             {(view.events || []).length > 0 && (
               <div style={{ marginTop: 10, fontSize: 11, color: '#64748b' }}>
                 {(view.events || []).map((e, i) => <div key={i}>{new Date(e.at).toLocaleString('en-IN')} — {e.t} ({e.by}){e.note ? ` : ${e.note}` : ''}</div>)}
               </div>
             )}
+            {!draft && desk && effectiveStatus(view, slips).status === 'SUBMITTED' && (
+              <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', padding: '10px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10 }}>
+                <button type="button" aria-label="Edit Order" onClick={() => { setAddOpen(false); setDraft({ lines: view.lines.map(l => ({ ...l })), note: view.note || '', expected: view.expected || '' }); }} style={{ ...styles.secondaryBtn, padding: '6px 12px' }}>✏️ திருத்து (Edit)</button>
+                <button type="button" aria-label="Approve Order" disabled={busy} onClick={() => { const o = view; setView(null); approve(o); }} style={styles.successBtn}>✅ Approve → Slip</button>
+                <button type="button" aria-label="Reject Order" disabled={busy} onClick={async () => { const o = view; await reject(o); setView(null); }} style={styles.dangerBtn}>❌ Reject</button>
+              </div>
+            )}
             <div style={{ marginTop: 12, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <ShareBar doc={orderDoc(view, company, parties, names)} phone={view.partyPhone} />
-              <button type="button" onClick={() => setView(null)} style={styles.secondaryBtn}>மூடு</button>
+              <button type="button" onClick={() => { setView(null); setDraft(null); }} style={styles.secondaryBtn}>மூடு</button>
             </div>
           </div>
         </Modal>

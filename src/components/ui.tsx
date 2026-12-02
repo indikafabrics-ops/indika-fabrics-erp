@@ -174,10 +174,10 @@ export function Loading({ text = 'Loading...' }: { text?: string }) {
   return <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>⏳ {text}</div>;
 }
 
-export function Modal({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+export function Modal({ children, onClose, maxWidth = 500 }: { children: ReactNode; onClose: () => void; maxWidth?: number }) {
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000, padding: '16px' }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: 'white', padding: '20px', borderRadius: '10px', textAlign: 'center', maxWidth: '500px', width: '100%' }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: 'white', padding: '20px', borderRadius: '10px', textAlign: 'center', maxWidth: `${maxWidth}px`, width: '100%' }}>
         {children}
       </div>
     </div>

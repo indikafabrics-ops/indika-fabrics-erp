@@ -21,6 +21,8 @@ interface Props {
   /** open this Model + Design card straight away (from the Catalog's Order button) */
   focusItem?: { model: string; design: string } | null;
   onFocused?: () => void;
+  /** the caller already shows the lines (Order edit) */
+  hideLines?: boolean;
 }
 
 /**
@@ -28,7 +30,7 @@ interface Props {
  * Colour (Assorted / Light / Dark / Medium அல்லது குறிப்பிட்ட Colour) + Remarks → "Order-ல் சேர்".
  * Stock இங்கே குறையாது; Office Approve செய்து Slip ஆகும்போதுதான் குறையும்.
  */
-export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf, lines, onChange, mode = 'customer', focusItem, onFocused }: Props) {
+export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf, lines, onChange, mode = 'customer', focusItem, onFocused, hideLines = false }: Props) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string>('');           // chosen item (group label)
   const [pref, setPref] = useState('Assorted');
@@ -169,7 +171,7 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
         </div>
       )}
 
-      {lines.length > 0 && (
+      {!hideLines && lines.length > 0 && (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 560 }}>
             <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['#', 'Item', 'Colour', 'Size', 'Pcs', mode === 'showroom' ? 'MRP' : 'Rate', 'Remarks', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>

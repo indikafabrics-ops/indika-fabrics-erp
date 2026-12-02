@@ -6,77 +6,127 @@ import { loadOrderStock, type OrderStock } from '../lib/orderStock';
 import { addOrder, orderPcs, orderValue, type Order } from '../lib/orders';
 import type { SlipLine } from '../lib/packingSlip';
 import { catOf } from '../lib/stockCat';
+import { rateFor } from '../lib/masterStore';
+import { NO_SIZE } from '../lib/sizeLedger';
+import { useCart, saveCart, clearCart, newCartId, type CartLine } from '../lib/orderCart';
 import { logAction } from '../lib/audit';
 import { isOffline, OFFLINE_MSG } from '../lib/net';
-import OrderPicker from './OrderPicker';
+import { COLOUR_PREFS } from './OrderPicker';
 import { Loading, notify, styles } from '../components/ui';
 
 interface Props {
   user: any;
-  kind: 'ORDER' | 'INDENT';
-  /** Showroom user: fixed. Office / Admin making an indent: pick from `showrooms`. */
+  /** Showroom user: fixed. Office / Admin: may choose Customer Order or Showroom Indent. */
   showroom?: string;
   showrooms?: string[];
-  focusItem?: { model: string; design: string } | null;
+  onAddMore: () => void;
   onDone: (o: Order) => void;
   onCancel: () => void;
 }
 
-/** Party Order (customer, Rate) or Showroom Indent (MRP) – nothing is taken from stock; the Office approves and makes the Packing Slip */
-export default function OrderForm({ user, kind, showroom: fixedShowroom, showrooms = [], focusItem, onDone, onCancel }: Props) {
+/**
+ * The Order form = the Cart. Items come from the Catalog (Size → Pcs → Add to Cart); here the user
+ * sets Colour (Assorted / Light / Dark / Medium / a colour) and Remarks, edits or deletes lines,
+ * picks the Party (or Showroom) and saves. Nothing is taken from stock; the Office approves it into a Packing Slip.
+ */
+export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [], onAddMore, onDone, onCancel }: Props) {
   const me = String(user?.full_name || user?.username || '');
+  const role = normalizeRole(user?.role);
+  const cart = useCart();
+  const [kind, setKind] = useState<'ORDER' | 'INDENT'>(role === 'SHOWROOM' ? 'INDENT' : 'ORDER');
   const [data, setData] = useState<OrderStock | null>(null);
   const [err, setErr] = useState('');
   const [parties, setParties] = useState<Party[]>([]);
   const [party, setParty] = useState(''); const [partyQ, setPartyQ] = useState(''); const [open, setOpen] = useState(false); const [hi, setHi] = useState(0);
   const [showroom, setShowroom] = useState(fixedShowroom || '');
-  const [lines, setLines] = useState<SlipLine[]>([]);
   const [note, setNote] = useState(''); const [expected, setExpected] = useState('');
-  const [catF, setCatF] = useState('');
   const [np, setNp] = useState<ReturnType<typeof blankParty> | null>(null);
-  const [focus, setFocus] = useState(focusItem || null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     loadOrderStock().then(setData).catch(e => setErr('Stock ஏற்ற முடியவில்லை: ' + errMsg(e)));
-    if (kind === 'ORDER') loadParties().then(setParties).catch(() => { /* optional */ });
-  }, [kind]);
+    loadParties().then(setParties).catch(() => { /* optional */ });
+  }, []);
   const partyRec = parties.find(p => p.name === party.trim());
-  const stock = useMemo(() => (data ? data.stock.filter(x => !catF || catOf(data.cats, x.r.batch_code) === catF) : []), [data, catF]);
 
+  // godown rows that can fill one cart line
+  const rowsFor = (c: CartLine) => (data ? data.stock.filter(x => String(x.r.model_name) === c.model && data.designOf(x.r) === c.design && x.size === c.size && (!c.cat || catOf(data.cats, x.r.batch_code) === c.cat)) : []);
+  const total = (c: CartLine) => rowsFor(c).reduce((a, x) => a + x.left, 0);
+  const colourTotal = (c: CartLine, colour: string) => rowsFor(c).filter(x => data!.colorOf(x.r) === colour).reduce((a, x) => a + x.left, 0);
+  const coloursOf = (c: CartLine) => Array.from(new Set<string>(rowsFor(c).map(x => data!.colorOf(x.r)).filter(v => v && v !== '-'))).sort();
+  const sameGroup = (a: CartLine, b: CartLine) => a.model === b.model && a.design === b.design && a.size === b.size && a.cat === b.cat;
+  const label = (c: CartLine) => { const x = rowsFor(c)[0]; return x && data ? data.labelOf(x) : `${c.model} · ${c.design}`; };
+
+  const edit = (id: string, patch: Partial<CartLine>) => saveCart(cart.map(l => (l.id === id ? { ...l, ...patch } : l)));
+  const remove = (id: string) => saveCart(cart.filter(l => l.id !== id));
+  const split = (c: CartLine) => saveCart(cart.flatMap(l => (l.id === c.id ? [l, { ...l, id: newCartId(), qty: 1, pref: 'Assorted', remark: '' }] : [l])));
   const choose = (n: string) => { setParty(n); setPartyQ(n); setOpen(false); };
+  const pcs = cart.reduce((a, l) => a + l.qty, 0);
+
   const submit = async () => {
     if (isOffline()) return notify(OFFLINE_MSG, 'err');
     if (!data) return;
-    if (lines.length === 0) return notify('Order-ல் எந்த Item-உம் இல்லை.', 'err');
+    if (cart.length === 0) return notify('Cart காலியாக உள்ளது.', 'err');
     if (kind === 'ORDER' && !partyRec) return notify('பட்டியலில் இருந்து Party-ஐத் தேர்வு செய்யவும் (அல்லது ➕ புதிய Party சேர்க்கவும்).', 'err');
     if (kind === 'INDENT' && !showroom.trim()) return notify('Showroom பெயர் தேவை.', 'err');
-    // an item+size must not be promised more than the godown holds (colour wishes share the item's total)
-    const need = new Map<string, number>(); const have = new Map<string, number>();
-    lines.forEach(l => { const x = data.stock.find(y => y.key === `${l.batch}|${l.size}`); if (!x) return; const g = `${data.labelOf(x)}|${l.size}`; need.set(g, (need.get(g) || 0) + l.qty); if (!have.has(g)) have.set(g, data.stock.filter(y => data.labelOf(y) === data.labelOf(x) && y.size === l.size).reduce((a, y) => a + y.left, 0)); });
-    for (const [g, n] of need) if (n > (have.get(g) || 0)) return notify(`${g.replace('|', ' Size ')}: Stock-ல் ${have.get(g) || 0} Pcs மட்டுமே உள்ளது.`, 'err');
+    // an item+size must not be promised more than the godown holds (a colour wish shares the item's total)
+    for (const c of cart) {
+      if (c.qty < 1) return notify(`${label(c)} ${c.size}: Pcs 1 அல்லது அதற்கு மேல் இருக்க வேண்டும் (வேண்டாமெனில் ✕).`, 'err');
+      if (total(c) === 0) return notify(`${label(c)} ${c.size}: இப்போது Stock இல்லை — ✕ அழுத்தி நீக்கவும்.`, 'err');
+      const grp = cart.filter(l => sameGroup(l, c));
+      const need = grp.reduce((a, l) => a + l.qty, 0);
+      if (need > total(c)) return notify(`${label(c)} Size ${c.size}: Stock-ல் ${total(c)} Pcs மட்டுமே உள்ளது (Cart-ல் ${need}).`, 'err');
+      if (!COLOUR_PREFS.includes(c.pref)) {
+        const needC = grp.filter(l => l.pref === c.pref).reduce((a, l) => a + l.qty, 0);
+        if (needC > colourTotal(c, c.pref)) return notify(`${label(c)} Size ${c.size} ${c.pref}: Stock-ல் ${colourTotal(c, c.pref)} Pcs மட்டுமே உள்ளது.`, 'err');
+      }
+    }
+    const lines: SlipLine[] = [];
+    for (const c of cart) {
+      const isPref = COLOUR_PREFS.includes(c.pref);
+      const cand = rowsFor(c).filter(x => isPref || data.colorOf(x.r) === c.pref).sort((a, b) => b.left - a.left)[0]; // the batch with the most stock stands for this line
+      if (!cand) return notify(`${label(c)} ${c.size}: ${c.pref} Stock இல்லை.`, 'err');
+      const rt = rateFor(data.infoOf(cand.r), c.size);
+      lines.push({ batch: cand.r.batch_code, model: cand.r.model_name || '-', design: data.designOf(cand.r), color: isPref ? c.pref : data.colorOf(cand.r), size: c.size, qty: c.qty, mrp: rt.mrp || 0, rate: rt.price || 0, ...(isPref ? { pref: c.pref } : {}), ...(c.remark.trim() ? { remark: c.remark.trim() } : {}) });
+    }
     setBusy(true);
     try {
       const at = new Date().toISOString();
       const o = await addOrder(no => ({
         no, date: todayStr(), party: kind === 'INDENT' ? showroom.trim() : partyRec!.name, ...(kind === 'ORDER' ? { partyPhone: partyRec!.phone, partyGst: partyRec!.gst } : { kind: 'INDENT' as const, showroom: showroom.trim() }),
-        note: note.trim(), lines, status: 'SUBMITTED', by: me, byRole: normalizeRole(user?.role), at, ...(expected ? { expected } : {}), events: [{ t: 'CREATE', by: me, at }]
+        note: note.trim(), lines, status: 'SUBMITTED', by: me, byRole: role, at, ...(expected ? { expected } : {}), events: [{ t: 'CREATE', by: me, at }]
       }));
+      clearCart();
       logAction(`${kind === 'INDENT' ? 'Indent' : 'Order'} ${o.no}: ${o.party} ${orderPcs(o)} pcs`);
       notify(`✅ ${kind === 'INDENT' ? 'Indent' : 'Order'} ${o.no} பதிவானது (${orderPcs(o)} Pcs). Office Approve செய்தபின் Packing Slip ஆகும்.`);
       onDone(o);
     } catch (e: any) { notify('பதிவு தோல்வி: ' + errMsg(e), 'err'); } finally { setBusy(false); }
   };
 
+  const val = useMemo(() => {
+    if (!data || kind !== 'ORDER') return 0;
+    return orderValue({ lines: cart.map(c => { const x = rowsFor(c)[0]; const rt = x ? rateFor(data.infoOf(x.r), c.size) : { price: 0, mrp: 0 }; return { qty: c.qty, rate: rt.price || 0 } as any; }) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart, data, kind]);
+
   if (err) return <div style={{ color: '#b91c1c' }}>{err}</div>;
   if (!data) return <Loading />;
-  const val = orderValue({ lines });
   return (
-    <div style={{ border: '2px solid #93c5fd', borderRadius: 12, padding: 14, background: 'white', display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div style={{ border: '2px solid #5eead4', borderRadius: 12, padding: 14, background: 'white', display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <h4 style={{ margin: 0, color: '#0f172a' }}>{kind === 'INDENT' ? '🏬 புதிய Showroom Indent' : '📝 புதிய Order'}</h4>
-        <button type="button" onClick={onCancel} style={{ ...styles.secondaryBtn, padding: '4px 12px', fontSize: 12 }}>✕ மூடு</button>
+        <h4 style={{ margin: 0, color: '#0f172a' }}>🛒 {kind === 'INDENT' ? 'Showroom Indent Form' : 'Order Form'} — Cart</h4>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button type="button" onClick={onAddMore} style={{ ...styles.secondaryBtn, padding: '4px 12px', fontSize: 12 }}>➕ மேலும் Item சேர் (Catalog)</button>
+          <button type="button" onClick={onCancel} style={{ ...styles.secondaryBtn, padding: '4px 12px', fontSize: 12 }}>✕ மூடு</button>
+        </div>
       </div>
+
+      {(role === 'ADMIN' || role === 'OFFICE') && (
+        <div style={{ display: 'flex', gap: 14, fontSize: 13 }}>
+          <label><input type="radio" name="okind" checked={kind === 'ORDER'} onChange={() => setKind('ORDER')} /> Customer / Party Order</label>
+          <label><input type="radio" name="okind" checked={kind === 'INDENT'} onChange={() => setKind('INDENT')} /> Showroom Indent</label>
+        </div>
+      )}
 
       {kind === 'ORDER' ? (
         <div style={{ position: 'relative' }}>
@@ -132,22 +182,56 @@ export default function OrderForm({ user, kind, showroom: fixedShowroom, showroo
         </div>
       )}
 
-      {kind === 'ORDER' && <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label style={{ ...styles.label, margin: 0 }}>Stock பிரிவு</label>
-        <select aria-label="Order Stock Category" value={catF} onChange={e => setCatF(e.target.value)} style={{ ...styles.input, maxWidth: 240 }}><option value="">எல்லா பிரிவு</option>{['Main Stock', 'Online Stock', 'Existing Stock', 'Others'].map(c => <option key={c} value={c}>{c}</option>)}</select>
-      </div>}
-
-      <OrderPicker stock={stock} labelOf={data.labelOf} colorOf={data.colorOf} designOf={data.designOf} infoOf={data.infoOf} lines={lines} onChange={setLines} mode={kind === 'INDENT' ? 'showroom' : 'customer'} focusItem={focus} onFocused={() => setFocus(null)} />
+      {cart.length === 0 ? (
+        <div style={{ padding: 16, textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: 10 }}>Cart காலியாக உள்ளது. Catalog-இல் Size-க்கு Pcs உள்ளிட்டு "🛒 Add to Cart" அழுத்தவும்.</div>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 700 }}>
+            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['#', 'Item', 'Size', 'Stock', 'Pcs', 'Colour', 'Remarks', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <tbody>
+              {cart.map((c, i) => {
+                const t = total(c);
+                const over = c.qty > t;
+                return (
+                  <tr key={c.id} style={{ borderBottom: '1px solid #e2e8f0', background: over ? '#fef2f2' : 'white' }}>
+                    <td style={styles.td}>{i + 1}</td>
+                    <td style={styles.td}><b>{label(c)}</b><div style={{ fontSize: 11, color: '#64748b' }}>{c.model}{c.cat ? ` • ${c.cat}` : ''}</div></td>
+                    <td style={{ ...styles.td, fontWeight: 'bold' }}>{c.size === NO_SIZE ? '—' : c.size}</td>
+                    <td style={{ ...styles.td, color: t > 0 ? '#059669' : '#b91c1c', fontWeight: 'bold' }}>{t}</td>
+                    <td style={styles.td}><input aria-label={`Cart Pcs ${i + 1}`} type="number" min={1} step={1} value={c.qty || ''} onChange={e => edit(c.id, { qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} style={{ ...styles.tblInput, width: 70, borderColor: over ? '#dc2626' : undefined }} /></td>
+                    <td style={styles.td}>
+                      <select aria-label={`Cart Colour ${i + 1}`} value={c.pref} onChange={e => edit(c.id, { pref: e.target.value })} style={{ ...styles.tblInput, minWidth: 110 }}>
+                        <optgroup label="விருப்பம்">{COLOUR_PREFS.map(p => <option key={p} value={p}>{p}</option>)}</optgroup>
+                        {coloursOf(c).length > 0 && <optgroup label="குறிப்பிட்ட Colour">{coloursOf(c).map(p => <option key={p} value={p}>{p}</option>)}</optgroup>}
+                      </select>
+                    </td>
+                    <td style={styles.td}><input aria-label={`Cart Remark ${i + 1}`} value={c.remark} placeholder="உதா: Dark அதிகம்" onChange={e => edit(c.id, { remark: e.target.value })} style={{ ...styles.tblInput, minWidth: 140 }} /></td>
+                    <td style={styles.td}>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button type="button" aria-label={`Split line ${i + 1}`} title="இதே Size-க்கு வேறு Colour வரி" onClick={() => split(c)} style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 11 }}>＋</button>
+                        <button type="button" aria-label={`Remove cart line ${i + 1}`} onClick={() => remove(c.id)} style={styles.dangerBtn}>✕</button>
+                      </div>
+                    </td>
+                  </tr>);
+              })}
+            </tbody>
+          </table>
+          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>＋ = அதே Item/Size-க்கு இன்னொரு Colour வரி சேர்க்க (உதா: 30 Dark + 20 Light).</div>
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
         <div><label style={styles.label}>Note (Optional)</label><input aria-label="Order Note" value={note} onChange={e => setNote(e.target.value)} style={styles.input} /></div>
         <div><label style={styles.label}>எதிர்பார்க்கும் தேதி (விருப்பம்)</label><input aria-label="Order Expected Date" type="date" value={expected} onChange={e => setExpected(e.target.value)} style={styles.input} /></div>
       </div>
       <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 13, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-        <span>Items / Pcs: <b>{lines.length} / {orderPcs({ lines })}</b></span>
+        <span>Lines / Pcs: <b>{cart.length} / {pcs}</b></span>
         {kind === 'ORDER' && val > 0 && <span>Order மதிப்பு (GST தவிர): <b>₹ {val.toFixed(2)}</b></span>}
       </div>
-      <button type="button" aria-label="Submit Order" disabled={busy} onClick={submit} style={styles.primaryBtn}>{busy ? 'Saving...' : kind === 'INDENT' ? '🏬 Indent சமர்ப்பி (Stock குறையாது)' : '📝 Order சமர்ப்பி (Stock குறையாது)'}</button>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" aria-label="Save Order" disabled={busy || cart.length === 0} onClick={submit} style={{ ...styles.primaryBtn, flex: 1 }}>{busy ? 'Saving...' : kind === 'INDENT' ? '💾 Save → Indent Form (Stock குறையாது)' : '💾 Save → Order Form (Stock குறையாது)'}</button>
+        {cart.length > 0 && <button type="button" aria-label="Clear Cart" onClick={() => { if (window.confirm('Cart-ஐ முழுவதும் காலி செய்யவா?')) clearCart(); }} style={styles.dangerBtn}>🗑 Cart காலி</button>}
+      </div>
     </div>
   );
 }
