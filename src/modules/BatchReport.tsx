@@ -1,12 +1,16 @@
 import { loadSlips, type PackingSlip } from '../lib/packingSlip';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAll, errMsg } from '../lib/supabase';
-import { baseBatchCode, fmtDate, num, pcs, r3 } from '../lib/helpers';
+import { baseBatchCode, fmtDate, num, pcs, r2, r3 } from '../lib/helpers';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { sortSizes } from '../lib/sizeLedger';
+import { loadCostSheets, sheetFor, type CostSheet } from '../lib/costSheets';
+import { loadDesignMaster, designLookup, rateFor, type DesignInfo } from '../lib/masterStore';
 import { loadTailorX, dateOf, recPcsOf, BASE_WORKS, type TailorStore } from '../lib/tailorX';
 import ShareBar from '../components/ShareBar';
-import { EmptyRow, ErrorBanner, Loading, StatCard, TableWrap, styles } from '../components/ui';
+import { supabase } from '../lib/supabase';
+import { logAction } from '../lib/audit';
+import { EmptyRow, ErrorBanner, Loading, StatCard, TableWrap, styles, notify } from '../components/ui';
 
 /**
  * Cutting Batch-wise Report – one line per cutting batch, so every batch can be checked from cut to showroom:
@@ -22,23 +26,52 @@ interface Row {
   transfers: { date: string; shop: string; qty: number }[];
   sizes: Record<string, number>;
   fabrics: { item: string; design: string; color: string; meters: number }[]; fit: string; material: string; price: number; mrp: number; created: string;
+  stdSizes: number | null; rateKnown: boolean; fabRate: number; fabCost: number; wage: number; sheet: CostSheet | undefined; dInfo: DesignInfo | undefined;
 }
+
+/** Cutting-stage only: fabric used, End Bit (valued at half rate) and gain/loss against the Cost Sheet standard */
+function calc(r: Row) {
+  const cutN = r.cut ?? 0;
+  const netM = Math.max(0, r.fabricM - r.endBit);
+  const endPct = r.fabricM > 0 ? r.endBit / r.fabricM * 100 : 0;
+  const perPc = cutN > 0 ? r.fabricM / cutN : 0;
+  const netPerPc = cutN > 0 ? netM / cutN : 0;
+  const stdFromSizes = r.stdSizes;
+  const planned = stdFromSizes !== null && cutN > 0 ? stdFromSizes / cutN : num(r.sheet?.consumption);
+  const endValue = r2(r.endBit * r.fabRate / 2); // End Bit = half the fabric rate
+  const issuedCost = r.fabCost;
+  const actualCost = r2(issuedCost - endValue); // cloth cost of the garments actually cut
+  const stdM = stdFromSizes !== null ? stdFromSizes : planned > 0 ? r3(planned * cutN) : null;
+  const stdCost = stdM === null ? null : r2(stdM * r.fabRate);
+  const result = stdCost === null || !r.rateKnown ? null : r2(stdCost - actualCost); // + = profit (less cloth used), - = loss
+  const resPc = result !== null && cutN > 0 ? result / cutN : null;
+  const resPct = result !== null && stdCost ? result / stdCost * 100 : null;
+  const extraM = stdM === null ? null : r3(netM - stdM); // + = more cloth than standard
+  const warns: string[] = [];
+  if (!r.rateKnown) warns.push('Fabric rate தெரியவில்லை (Job Work) – கீழே "Rate / Standard போடு" மூலம் போடவும்');
+  if (planned <= 0) warns.push('Standard M / Garment இல்லை – கீழே "Rate / Standard போடு" மூலம் போடவும்');
+  return { cutN, netM, endPct, perPc, netPerPc, planned, endValue, issuedCost, actualCost, stdM, stdCost, result, resPc, resPct, extraM, warns };
+}
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
 const asArr = (v: any): any[] => { if (Array.isArray(v)) return v; try { const p = JSON.parse(String(v || '[]')); return Array.isArray(p) ? p : []; } catch { return []; } };
 
 export default function BatchReport() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [data, setData] = useState<{ cut: any[]; wip: any[]; tl: any[]; ready: any[]; tr: any[]; ex: any[]; tx: TailorStore | null; names: Record<string, string>; slips: PackingSlip[] } | null>(null);
+  const [data, setData] = useState<{ cut: any[]; wip: any[]; tl: any[]; ready: any[]; tr: any[]; ex: any[]; tx: TailorStore | null; names: Record<string, string>; slips: PackingSlip[]; stock: any[]; sheets: Record<string, CostSheet>; dm: Record<string, DesignInfo> } | null>(null);
   const [q, setQ] = useState('');
   const [onlyDiff, setOnlyDiff] = useState(false);
   const [open, setOpen] = useState('');
+  const [edRate, setEdRate] = useState('');
+  const [edStd, setEdStd] = useState('');
+  const [edBusy, setEdBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
       const safe = <T,>(p: Promise<T>, d: T) => p.catch(() => d);
-      const [cut, wip, tl, ready, tr, ex, tx, names, slips] = await Promise.all([
+      const [cut, wip, tl, ready, tr, ex, tx, names, slips, stock, sheets, dm] = await Promise.all([
         fetchAll('pommys_cutting_batches', '*', undefined, 'batch_code'),
         fetchAll('pommys_production_wip', '*'),
         safe(fetchAll('pommys_tailor_ledger', '*'), [] as any[]),
@@ -47,16 +80,21 @@ export default function BatchReport() {
         safe(fetchAll('pommys_exceptions_stock', '*'), [] as any[]),
         safe(loadTailorX(), null as TailorStore | null),
         safe(loadBatchNames(), {} as Record<string, string>),
-        safe(loadSlips(), [] as PackingSlip[])
+        safe(loadSlips(), [] as PackingSlip[]),
+        safe(fetchAll('pommys_fabric_stock', 'id,rate_per_meter'), [] as any[]),
+        safe(loadCostSheets(), {} as Record<string, CostSheet>),
+        safe(loadDesignMaster(), {} as Record<string, DesignInfo>)
       ]);
-      setData({ cut, wip, tl, ready, tr, ex, tx, names, slips });
+      setData({ cut, wip, tl, ready, tr, ex, tx, names, slips, stock, sheets, dm });
     } catch (e: any) { setError('Batch Report load தோல்வி: ' + errMsg(e)); } finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
   const rows: Row[] = useMemo(() => {
     if (!data) return [];
-    const { cut, wip, tl, ready, tr, ex, tx, names, slips } = data;
+    const { cut, wip, tl, ready, tr, ex, tx, names, slips, stock, sheets, dm } = data;
+    const rateOfStock = new Map<string, number>(stock.map((x: any) => [String(x.id), num(x.rate_per_meter)]));
+    const lookup = designLookup(dm);
     const codes = new Set<string>();
     cut.forEach(c => codes.add(baseBatchCode(c.batch_code)));
     const map = new Map<string, Row>();
@@ -69,9 +107,21 @@ export default function BatchReport() {
         r = { code: b, name: nameFor(names, b), model: String(c?.product_model || '-'), cut: num(c?.total_pieces), hasCut: true, fabricM: r3(fabrics.reduce((a, f) => a + num(f.issueMeters), 0)), endBit: num(c?.end_bit_meters),
           stages: {}, inProd: 0, godown: 0, toShow: 0, billed: 0, soldBack: 0, damage: 0, tIssued: {}, tMain: 0, tExtra: 0, tRec: 0, tPend: 0, yetToIssue: null, diff: null, tailorRows: [], transfers: [], sizes: {},
           fabrics: fabrics.map((f: any) => ({ item: String(f.item_name || '-'), design: String(f.design_no || '-'), color: String(f.color || '-'), meters: num(f.issueMeters) })),
-          fit: String(fabrics[0]?.fit || ''), material: String(fabrics[0]?.material || ''), price: num(fabrics[0]?.price), mrp: num(fabrics[0]?.mrp), created: String(c?.created_at || '').slice(0, 10) };
+          fit: String(fabrics[0]?.fit || ''), material: String(fabrics[0]?.material || ''), price: num(fabrics[0]?.price), mrp: num(fabrics[0]?.mrp), created: String(c?.created_at || '').slice(0, 10),
+          stdSizes: null, rateKnown: false, fabRate: 0, fabCost: 0, wage: 0, sheet: sheetFor(sheets, String(c?.product_model || '')), dInfo: undefined };
+        const sheetRate = num(r.sheet?.clothRate);
+        let cost = 0, known = true;
+        fabrics.forEach((f: any) => { const m = num(f.issueMeters); let rt = num(f.rate) || rateOfStock.get(String(f.stockId)) || 0; if (!(rt > 0)) rt = sheetRate; if (!(rt > 0) && m > 0) known = false; cost += m * rt; });
+        r.fabCost = r2(cost); r.rateKnown = known && r.fabricM > 0; r.fabRate = r.fabricM > 0 ? r3(cost / r.fabricM) : 0;
+        r.dInfo = lookup(r.model, String(fabrics[0]?.design_no || '-')) || lookup(r.model, '-');
+        if (!(r.price > 0)) { const rt = rateFor(r.dInfo, ''); r.price = rt.price; if (!(r.mrp > 0)) r.mrp = rt.mrp; }
         // size_pieces_json is an array of { size, pieces }
         asArr(c?.size_pieces_json).forEach(sz => { const k = String(sz.size || '-'); r!.sizes[k] = (r!.sizes[k] || 0) + num(sz.pieces); });
+        { // Standard M/Pc entered per size at Cutting (falls back to the Cost Sheet value)
+          const szs = asArr(c?.size_pieces_json); const sheetC = num(r.sheet?.consumption); let tot = 0, miss = szs.length === 0;
+          szs.forEach(sz => { const cs = num(sz.consumption) || sheetC; if (!(cs > 0)) miss = true; tot += num(sz.pieces) * cs; });
+          r.stdSizes = miss ? null : r3(tot);
+        }
         map.set(b, r);
       }
       return r;
@@ -89,6 +139,7 @@ export default function BatchReport() {
       r.tIssued[w] = (r.tIssued[w] || 0) + issued;
       if (BASE_WORKS.includes(w)) r.tMain += issued; else r.tExtra += issued;
       if (BASE_WORKS.includes(w)) { r.tRec += rec; if (e.status !== 'Received') r.tPend += issued; }
+      r.wage = r2(r.wage + (e.status === 'Received' ? rec : issued) * num(e.rate_per_pc));
       r.tailorRows.push({ date: dateOf(e, x), tailor: String(e.tailor_name), work: w, issued, rec, status: String(e.status) });
     });
     map.forEach(r => {
@@ -106,6 +157,22 @@ export default function BatchReport() {
   const sum = (f: (r: Row) => number) => shown.reduce((a, r) => a + f(r), 0);
   const diffCount = rows.filter(r => r.diff !== null && Math.abs(r.diff) > 0.001).length;
   const cur = rows.find(r => r.code === open);
+  /** writes the fabric rate and the standard M/Pc into the cutting batch itself (no table change) */
+  const saveRateStd = async (code: string) => {
+    const rate = num(edRate), std = num(edStd);
+    if (!(rate > 0) && !(std > 0)) return notify('Rate அல்லது Standard M / Garment ஒன்றையாவது போடவும்.', 'err');
+    setEdBusy(true);
+    try {
+      const c = data?.cut.find(x => baseBatchCode(x.batch_code) === code);
+      if (!c) throw new Error('Cutting batch கிடைக்கவில்லை.');
+      const fabs = asArr(c.selected_fabrics_json).map((f: any) => (rate > 0 ? { ...f, rate } : f));
+      const szs = asArr(c.size_pieces_json).map((z: any) => (std > 0 ? { ...z, consumption: std } : z));
+      const { error: e } = await supabase.from('pommys_cutting_batches').update({ selected_fabrics_json: fabs, size_pieces_json: szs }).eq('batch_code', c.batch_code);
+      if (e) throw e;
+      logAction(`Cutting ${code}: Fabric Rate ₹${rate || '-'} / Standard ${std || '-'} M per Pc`);
+      notify('சேமிக்கப்பட்டது.', 'ok'); setEdRate(''); setEdStd(''); await load();
+    } catch (e: any) { notify('சேமிக்க முடியவில்லை: ' + errMsg(e), 'err'); } finally { setEdBusy(false); }
+  };
 
   const doc = {
     title: 'Cutting Batch-wise Report', subtitle: 'Cut → Tailor → Production → Godown → Showroom',
@@ -173,6 +240,7 @@ export default function BatchReport() {
       {cur && (() => {
         const bad = cur.diff !== null && Math.abs(cur.diff) > 0.001;
         const cutN = cur.cut ?? 0;
+        const pl = calc(cur);
         const sizeRows = Object.entries(cur.sizes).sort((a, b) => sortSizes(a[0], b[0]));
         const tIs = cur.tMain + cur.tExtra;
         const tilesCfg: [string, string, string, string][] = [
@@ -199,6 +267,13 @@ export default function BatchReport() {
             ['Godown Ready', '', pcs(cur.godown), ''], ['Showroom-க்கு', '', pcs(cur.toShow), ''],
             ...(cur.billed > 0 ? [['நேரடி Bill', '', pcs(cur.billed), '']] : []), ['Damage', '', pcs(cur.damage), ''],
             ['வித்தியாசம்', '', cur.diff === null ? '-' : pcs(cur.diff), bad ? '⚠️ சரிபார்க்கவும்' : '✅ சரி'],
+            sec('Cutting — துணி பயன்பாடு & லாபம்/நஷ்டம்'),
+            ['Fabric எடுத்தது', `Rate ₹${r3(cur.fabRate)} / M`, `${r3(cur.fabricM)} M`, inr(pl.issuedCost)],
+            ['End Bit (மீதம்)', `${pl.endPct.toFixed(1)}%  × ½ Rate`, `${r3(cur.endBit)} M`, `−${inr(pl.endValue)}`],
+            ['உண்மையாகப் பயன்பட்டது', `${r3(pl.netPerPc)} M / Pc`, `${r3(pl.netM)} M`, inr(pl.actualCost)],
+            ['Standard', pl.planned > 0 ? `${r3(pl.planned)} M / Pc` : '-', pl.stdM === null ? '-' : `${r3(pl.stdM)} M`, pl.stdCost === null ? '' : inr(pl.stdCost)],
+            [pl.result === null ? 'லாபம் / நஷ்டம்' : pl.result >= 0 ? '✅ லாபம்' : '⚠️ நஷ்டம்', pl.extraM === null ? '' : pl.extraM > 0 ? `${r3(pl.extraM)} M கூடுதல்` : `${r3(-pl.extraM)} M குறைவு`, pl.result === null ? 'கணக்கிட இயலவில்லை' : inr(Math.abs(pl.result)), pl.resPct === null ? '' : `${pl.resPct.toFixed(1)}%`],
+            ...pl.warns.map(w => ['⚠️ ' + w, '', '', '']),
             sec('Fabric'),
             ...cur.fabrics.map(f => [f.item, `${f.design} • ${f.color}`, `${r3(f.meters)} M`, '']),
             ...(cur.endBit > 0 ? [['End Bit', '', `${r3(cur.endBit)} M`, '']] : []),
@@ -239,6 +314,32 @@ export default function BatchReport() {
                   {sub && <div style={{ fontSize: 11, color: '#64748b' }}>{sub}</div>}
                 </div>
               ))}
+            </div>
+
+            <div style={{ border: '1px solid #e2e8f0', borderTop: `4px solid ${pl.result === null ? '#64748b' : pl.result >= 0 ? '#059669' : '#dc2626'}`, borderRadius: 8, padding: 12, background: pl.result === null ? '#f8fafc' : pl.result >= 0 ? '#f0fdf4' : '#fef2f2' }}>
+              <b style={{ fontSize: 14 }}>✂️ Cutting-ல் துணி — லாபம் / நஷ்டம்</b>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', margin: '6px 0 10px' }}>
+                <span style={{ fontSize: 26, fontWeight: 800, color: pl.result === null ? '#64748b' : pl.result >= 0 ? '#059669' : '#dc2626' }}>{pl.result === null ? 'கணக்கிட இயலவில்லை' : `${pl.result >= 0 ? '✅ லாபம்' : '⚠️ நஷ்டம்'} ${inr(Math.abs(pl.result))}`}</span>
+                {pl.resPct !== null && <span style={{ fontWeight: 700 }}>{pl.resPct >= 0 ? '+' : ''}{pl.resPct.toFixed(1)}%{pl.resPc !== null ? ` • ${inr(Math.abs(pl.resPc))} / Pc` : ''}{pl.extraM !== null ? ` • ${pl.extraM > 0 ? `${r3(pl.extraM)} M கூடுதல்` : `${r3(-pl.extraM)} M குறைவு`}` : ''}</span>}
+              </div>
+              <TableWrap minWidth={460}>
+                <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['விவரம்', 'Meters', 'M / Garment', '₹'].map(th)}</tr></thead>
+                <tbody>
+                  {[
+                    [`Fabric எடுத்தது (Rate ₹${r3(cur.fabRate)} / M)`, `${r3(cur.fabricM)} M`, pl.perPc ? `${r3(pl.perPc)}` : '-', inr(pl.issuedCost)],
+                    [`End Bit — ${pl.endPct.toFixed(1)}% (½ Rate மதிப்பு கழிவு)`, `${r3(cur.endBit)} M`, '', `− ${inr(pl.endValue)}`],
+                    ['உண்மையாகப் பயன்பட்ட துணி', `${r3(pl.netM)} M`, pl.cutN ? `${r3(pl.netPerPc)}` : '-', inr(pl.actualCost)],
+                    [`Standard (Cost Sheet × ${pcs(pl.cutN)} Pcs)`, pl.stdM === null ? '-' : `${r3(pl.stdM)} M`, pl.planned > 0 ? `${r3(pl.planned)}` : '-', pl.stdCost === null ? '-' : inr(pl.stdCost)]
+                  ].map(([k, m, g, v]) => <tr key={k} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}>{k}</td><td style={styles.td}>{m}</td><td style={styles.td}>{g}</td><td style={{ ...styles.td, fontWeight: 700 }}>{v}</td></tr>)}
+                </tbody>
+              </TableWrap>
+              <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', padding: 8, background: 'white', border: '1px dashed #cbd5e1', borderRadius: 8 }}>
+                <div><label style={styles.label}>Fabric Rate ₹ / Meter</label><input type="number" min="0" step="any" aria-label="Fabric rate per meter" value={edRate} onChange={e => setEdRate(e.target.value)} placeholder={cur.fabRate ? String(cur.fabRate) : 'Rate'} style={{ ...styles.input, width: 130 }} /></div>
+                <div><label style={styles.label}>Standard M / Garment</label><input type="number" min="0" step="any" aria-label="Standard meters per garment" value={edStd} onChange={e => setEdStd(e.target.value)} placeholder={pl.planned ? String(r3(pl.planned)) : 'M / Pc'} style={{ ...styles.input, width: 150 }} /></div>
+                <button type="button" disabled={edBusy} onClick={() => saveRateStd(cur.code)} style={styles.primaryBtn}>{edBusy ? '...' : '💾 Rate / Standard போடு'}</button>
+              </div>
+              {pl.warns.length > 0 && <div style={{ marginTop: 8, fontSize: 12, color: '#b45309' }}>{pl.warns.map(w => <div key={w}>⚠️ {w}</div>)}</div>}
+              <div style={{ marginTop: 6, fontSize: 11, color: '#64748b' }}>கணக்கு: லாபம்/நஷ்டம் = Standard Cost − (Fabric Cost − End Bit ½ Rate மதிப்பு). Standard = Cost Sheet-ல் உள்ள M / Garment × Cut Pcs. Tailor / Sales கணக்கு இதில் இல்லை — Cutting மட்டும்.</div>
             </div>
 
             <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 10 }}>
