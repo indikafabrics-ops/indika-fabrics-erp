@@ -11,6 +11,9 @@ import { PRESET_FITS, PRESET_SIZES } from '../lib/constants';
 import { GalleryEditor } from './GallerySlots';
 import { Modal, notify, styles } from './ui';
 
+/** defined OUTSIDE the editor: a component created inside it is a new component on every key press, so the input lost focus after each letter */
+const L = ({ t, children }: { t: string; children: any }) => <div><label style={{ ...styles.label, fontSize: '11px' }}>{t}</label>{children}</div>;
+
 interface SzRow { size: string; qty: string; price: string; mrp: string }
 
 /**
@@ -107,7 +110,6 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
     } catch (err: any) { notify('Delete தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
   });
 
-  const L = ({ t, children }: { t: string; children: any }) => <div><label style={{ ...styles.label, fontSize: '11px' }}>{t}</label>{children}</div>;
   return (
     <>
       <Modal onClose={onClose}>

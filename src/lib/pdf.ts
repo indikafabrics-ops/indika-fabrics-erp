@@ -1,6 +1,7 @@
 import { buildPdf, type PdfPage } from './pdfWriter';
 import { fmtDate, todayStr } from './helpers';
 import { withDmy, openWhatsApp, type ShareDoc } from './share';
+import { askWhatsAppNumber } from './waPhone';
 
 /**
  * Real PDF files for every report / order / slip.
@@ -243,7 +244,9 @@ export async function sharePdfWhatsApp(rawDoc: ShareDoc, phone?: string): Promis
     try { await nav.share({ files: [file], title: doc.title, text: doc.title }); return 'shared'; }
     catch (e: any) { if (e?.name === 'AbortError') return 'cancelled'; /* otherwise fall back to saving the file */ }
   }
+  const chosen = await askWhatsAppNumber(phone, doc.title);
+  if (chosen === null) return 'cancelled';
   saveFile(file);
-  openWhatsApp(`${doc.title}\n(PDF இணைக்கப்பட்டுள்ளது)`, phone);
+  await openWhatsApp(`${doc.title}\n(PDF இணைக்கப்பட்டுள்ளது)`, chosen, false);
   return 'saved';
 }

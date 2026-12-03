@@ -682,15 +682,22 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
 
   const downloadTemplate = () => {
     downloadCsv('pommys-opening-stock-template.csv', [
-      ['Stage', 'Model', 'Design', 'Color', 'Color 2', 'Material', 'Fit', 'Size', 'Showroom', 'Qty', 'Rate/Price', 'MRP', 'Batch', 'Local Name'],
-      ['Ready Godown', 'Nighty', 'D-101', 'Red', 'White', 'Cotton', 'Regular', 'M', '', 120, 450, 599, '', ''],
-      ['Ready Godown', 'Nighty', 'D-102', 'Assorted', '', 'Cotton', 'Loose', 'L', '', 80, 450, 599, '', ''],
-      ['Fabric', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 250.5, 95, '', '', ''],
-      ['WIP', 'Kurti', 'K-9', 'Black', '', '', '', '', '', 60, '', '', '', ''],
-      ['End Bit', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 3.5, '', '', '', ''],
-      ['Damage', 'Nighty', 'D-101', 'Red', '', '', '', '', '', 4, '', '', '', '']
+      ['Stage', 'Stock பிரிவு', 'Model', 'Design', 'Color', 'Color 2', 'Material', 'Fit', 'Size', 'Showroom', 'Qty', 'Rate/Price', 'MRP', 'Batch', 'Local Name'],
+      ['Ready Godown', 'Existing Stock', 'Nighty', 'D-101', 'Red', 'White', 'Cotton', 'Regular', 'M', '', 120, 450, 599, '', ''],
+      ['Ready Godown', 'Main Stock', 'Nighty', 'D-102', 'Assorted', '', 'Cotton', 'Loose', 'L', '', 80, 450, 599, '', ''],
+      ['Fabric', '', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 250.5, 95, '', '', ''],
+      ['WIP', '', 'Kurti', 'K-9', 'Black', '', '', '', '', '', 60, '', '', '', ''],
+      ['End Bit', '', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 3.5, '', '', '', ''],
+      ['Damage', '', 'Nighty', 'D-101', 'Red', '', '', '', '', '', 4, '', '', '', '']
     ]);
-    notify('Template download ஆனது. Stage: Fabric / Cutparts / WIP / QC / Packing / Ready Godown / End Bit / Damage.', 'ok');
+    notify('Template download ஆனது. Stage: Fabric / Cutparts / WIP / QC / Packing / Ready Godown / End Bit / Damage. Stock பிரிவு (Ready Godown-க்கு மட்டும்): Main / Online / Existing / Others.', 'ok');
+  };
+
+  /** 'Main' / 'online stock' / 'existing' / 'others' (any spelling) → one of the four Stock பிரிவு names */
+  const catFromText = (t: string): StockCat | undefined => {
+    const x = t.toLowerCase();
+    if (!x) return undefined;
+    return x.includes('main') ? 'Main Stock' : x.includes('online') ? 'Online Stock' : x.includes('exist') ? 'Existing Stock' : x.includes('other') ? 'Others' : undefined;
   };
 
   const importFile = async (f: File | null) => {
@@ -702,7 +709,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
       const header = t[hi >= 0 ? hi : 0].map(c => c.toLowerCase());
       const find = (re: RegExp) => header.findIndex(c => re.test(c));
       const ci = {
-        stage: find(/stage|type|stock/), model: find(/model|item|variety|name/), design: find(/design/), color: find(/^colou?r$|^colou?r\s*1/), color2: find(/colou?r\s*2|second/), material: find(/material|fabric type|quality/), fit: find(/^fit/), size: find(/^size/),
+        stage: (() => { const a = find(/^stage|^type/); return a >= 0 ? a : header.findIndex(c => /stock/.test(c) && !/பிரிவு|categ|division/.test(c)); })(), cat: find(/பிரிவு|categ|division/), model: find(/model|item|variety|name/), design: find(/design/), color: find(/^colou?r$|^colou?r\s*1/), color2: find(/colou?r\s*2|second/), material: find(/material|fabric type|quality/), fit: find(/^fit/), size: find(/^size/),
         showroom: find(/showroom|shop|branch/), qty: find(/qty|quantity|pcs|piece|meter|mtr/), localName: find(/local|nick|short name/), rate: find(/rate|selling|^price/), mrp: find(/mrp/), batch: find(/batch|code|ref/)
       };
       if (ci.model < 0 || ci.qty < 0) return notify('Model மற்றும் Qty column கோப்பில் தேவை. Template-ஐப் பாருங்கள்.', 'err');
@@ -723,7 +730,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
           const hit = known.find(k => k.toLowerCase().replace(/[^a-z0-9]+/g, '') === n);
           if (hit) showroom = hit; else { showroom = ''; noShowroom++; }
         }
-        imported.push({ stage, model, designNo: get(r, ci.design), color: get(r, ci.color), color2: get(r, ci.color2), material: get(r, ci.material), fit: get(r, ci.fit), size: get(r, ci.size), qty: String(qty), rate: get(r, ci.rate), mrp: get(r, ci.mrp), showroom, batchCode: get(r, ci.batch), localName: get(r, ci.localName) });
+        imported.push({ stage, model, designNo: get(r, ci.design), color: get(r, ci.color), color2: get(r, ci.color2), material: get(r, ci.material), fit: get(r, ci.fit), size: get(r, ci.size), qty: String(qty), rate: get(r, ci.rate), mrp: get(r, ci.mrp), showroom, batchCode: get(r, ci.batch), localName: get(r, ci.localName), cat: catFromText(get(r, ci.cat)) });
       });
       if (imported.length === 0) return notify('இறக்குமதி செய்யக்கூடிய வரிகள் இல்லை (Stage பெயர்கள் சரியா?).', 'err');
       setRows(prev => [...prev.filter(r => num(r.qty) > 0 || r.model.trim()), ...imported]);

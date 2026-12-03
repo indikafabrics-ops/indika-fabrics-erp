@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { openWhatsApp } from '../lib/share';
 import { fetchAll, errMsg } from '../lib/supabase';
 import { r3, num, uniqueSorted, computeShowroomLines, sizeOfRow } from '../lib/helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
@@ -12,7 +13,7 @@ import { SwatchChips } from '../components/GallerySlots';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { STOCK_CATS, catOf, loadStockCats, type StockCat } from '../lib/stockCat';
 import { catalogLink, catalogListLink } from './PublicCatalog';
-import { ErrorBanner, Loading, notify, styles } from '../components/ui';
+import { ErrorBanner, Loading, Modal, notify, styles } from '../components/ui';
 import { addToCart, inCartQty, useCart } from '../lib/orderCart';
 import { loadReserved } from '../lib/orderStock';
 
@@ -126,6 +127,11 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   const [editing, setEditing] = useState<{ model: string; design: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [labelCopies, setLabelCopies] = useState('1');
+  // ✔ choose many designs and send them to a customer in ONE WhatsApp message with rates
+  const [waSel, setWaSel] = useState<Set<string>>(new Set());
+  const [waOpen, setWaOpen] = useState(false);
+  const [waRate, setWaRate] = useState(true); const [waMrp, setWaMrp] = useState(true); const [waMeta, setWaMeta] = useState(true);
+  const [waText, setWaText] = useState('');
   const [touchX, setTouchX] = useState<number | null>(null);
 
   useEffect(() => {
@@ -233,13 +239,34 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     w.document.close();
   };
   // WhatsApp-ல் Link மட்டும் போகும்; Link-ஐத் திறந்தால் எல்லா Photo, Size, Rate, Stock-ம் தெரியும் (Login தேவையில்லை)
-  const shareCard = (card: GarmentCard, _lines: ColorLine[]) => {
-    window.open('https://wa.me/?text=' + encodeURIComponent(catalogLink(card.model, card.design)), '_blank', 'noopener');
-  };
+  const shareCard = (card: GarmentCard, _lines: ColorLine[]) => { void openWhatsApp(catalogLink(card.model, card.design)); };
 
-  const shareAll = () => {
-    window.open('https://wa.me/?text=' + encodeURIComponent(catalogListLink(catF)), '_blank', 'noopener');
+  const shareAll = () => { void openWhatsApp(catalogListLink(catF)); };
+
+  // ----- many designs → one WhatsApp message with rates -----
+  const keyOf = (c: { model: string; design: string }) => `${c.model}|${c.design}`;
+  const toggleSel = (c: GarmentCard) => setWaSel(prev => { const n = new Set(prev); const k = keyOf(c); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const buildMsg = (rate: boolean, mrp: boolean, meta: boolean): string => {
+    const picked = cards.filter(c => waSel.has(keyOf(c)));
+    const out: string[] = ['🧵 *Pommys Collection*', ''];
+    picked.forEach((c, i) => {
+      const ln = Array.from(c.names)[0];
+      out.push(`${i + 1}) *${c.model} — ${c.design}*${ln && !hideStockQty ? ` (${ln})` : ''}`);
+      if (meta) { const m = [c.material && `Material: ${c.material}`, c.fit && `Fit: ${c.fit}`].filter(Boolean).join(' | '); if (m) out.push(m); }
+      const groups = new Map<string, string[]>();
+      visSizes(c).forEach(sz => { const r = rateOf(c, sz); const k = `${r.price || 0}|${r.mrp || 0}`; groups.set(k, [...(groups.get(k) || []), sz]); });
+      groups.forEach((szs, k) => {
+        const [pr, mr] = k.split('|').map(Number);
+        const bits = [rate && !mrpOnly && pr > 0 ? `₹${pr}` : '', mrp && !hideMrp && mr > 0 ? `MRP ₹${mr}` : ''].filter(Boolean).join('  ');
+        if (bits) out.push(`${szs.join(', ')} : ${bits}`);
+      });
+      out.push('');
+    });
+    out.push(`மொத்தம் ${picked.length} Design(s)`);
+    return out.join('\n');
   };
+  const openWaPanel = () => { setWaText(buildMsg(waRate, waMrp, waMeta)); setWaOpen(true); };
+  const rebuildWa = (r: boolean, m: boolean, me: boolean) => setWaText(buildMsg(r, m, me));
 
   const printSheet = () => {
     const esc = (t: string) => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
@@ -290,6 +317,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     const zi = zoomItemsOf(card);
     return (
       <div key={card.model + card.design} style={{ border: '1px solid #e5e7eb', borderRadius: '14px', padding: '12px', background: 'white', boxShadow: '0 2px 10px rgba(15,23,42,0.08)' }}>
+        {!cartKind && <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: waSel.has(keyOf(card)) ? '#166534' : '#475569', marginBottom: 6, cursor: 'pointer' }}><input type="checkbox" aria-label={`தேர்வு ${card.model} ${card.design}`} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /> 📲 அனுப்ப தேர்வு</label>}
         <div style={big ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px', alignItems: 'start' } : undefined}>
         <div>
         {(() => {
@@ -459,6 +487,11 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           ))}
         </div>
         {canEdit && <label style={{ fontSize: '12px', color: '#475569' }}>🏷️ Label/Size <input type="number" min="1" max="50" value={labelCopies} onChange={e => setLabelCopies(e.target.value)} style={{ ...styles.input, width: '56px', display: 'inline-block' }} /></label>}
+        {!cartKind && <>
+          <button type="button" onClick={() => setWaSel(prev => { const n = new Set(prev); shown.forEach(x => n.add(keyOf(x.card))); return n; })} disabled={shown.length === 0} style={styles.secondaryBtn}>☑ தெரிவதை எல்லாம் தேர்வு</button>
+          {waSel.size > 0 && <button type="button" onClick={() => setWaSel(new Set())} style={styles.secondaryBtn}>✖ தேர்வு நீக்கு</button>}
+          <button type="button" onClick={openWaPanel} disabled={waSel.size === 0} style={{ ...styles.primaryBtn, background: waSel.size ? '#16a34a' : undefined }}>📲 தேர்ந்தவை ({waSel.size}) — விலையுடன் அனுப்பு</button>
+        </>}
         <button type="button" onClick={shareAll} disabled={shown.length === 0} style={{ ...styles.secondaryBtn, marginLeft: 'auto', background: '#dcfce7', color: '#166534' }}>📲 இந்த List-ஐ WhatsApp-ல் பகிர்</button>
         <button type="button" onClick={printSheet} disabled={shown.length === 0} style={styles.secondaryBtn}>🖨️ Print / PDF</button>
       </div>
@@ -532,10 +565,11 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           {view === 'list' && (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', background: 'white' }}>
-                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', mrpOnly ? 'MRP' : hideMrp ? 'Rate' : 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[...(cartKind ? [] : ['☑']), 'Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', mrpOnly ? 'MRP' : hideMrp ? 'Rate' : 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
                 <tbody>
                   {shown.map(({ card, lines }) => (
                     <tr key={card.model + card.design} style={{ borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }}>
+                      {!cartKind && <td style={styles.td}><input type="checkbox" aria-label={`தேர்வு ${card.model} ${card.design}`} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /></td>}
                       <td style={styles.td}>{card.image ? <img src={card.image} alt={card.design} loading="lazy" onClick={() => openZoom(card, 0)} style={{ width: 56, height: 56, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, cursor: 'zoom-in' }} /> : <span style={{ color: '#94a3b8', fontSize: 11 }}>No Photo</span>}</td>
                       <td style={styles.td}><b>{card.model}</b><div style={{ fontSize: 12, color: '#475569' }}>Design: {card.design}</div></td>
                       {!hideStockQty && <td style={{ ...styles.td, fontWeight: 'bold', color: '#6d28d9' }}>{Array.from(card.names).join(', ') || '-'}</td>}
@@ -549,6 +583,26 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
             </div>
           )}
         </>
+      )}
+      {waOpen && (
+        <Modal onClose={() => setWaOpen(false)} maxWidth={560}>
+          <div style={{ textAlign: 'left' }}>
+            <h4 style={{ margin: '0 0 6px 0' }}>📲 {waSel.size} Design — ஒரே WhatsApp செய்தி</h4>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, marginBottom: 8 }}>
+              {!mrpOnly && <label><input type="checkbox" checked={waRate} onChange={e => { setWaRate(e.target.checked); rebuildWa(e.target.checked, waMrp, waMeta); }} /> விலை (Rate)</label>}
+              {!hideMrp && <label><input type="checkbox" checked={waMrp} onChange={e => { setWaMrp(e.target.checked); rebuildWa(waRate, e.target.checked, waMeta); }} /> MRP</label>}
+              <label><input type="checkbox" checked={waMeta} onChange={e => { setWaMeta(e.target.checked); rebuildWa(waRate, waMrp, e.target.checked); }} /> Material / Fit</label>
+            </div>
+            <textarea aria-label="WhatsApp செய்தி" value={waText} onChange={e => setWaText(e.target.value)} rows={14} style={{ ...styles.input, width: '100%', fontFamily: 'inherit', fontSize: 13, boxSizing: 'border-box' }} />
+            {waText.length > 3500 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>⚠️ செய்தி மிக நீளமானது ({waText.length} எழுத்து). WhatsApp இணைப்பு வெட்டக்கூடும் — "Copy" செய்து WhatsApp-ல் Paste செய்யவும், அல்லது குறைவான Design தேர்வு செய்து பல முறை அனுப்பவும்.</div>}
+            <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>செய்தியை இங்கேயே திருத்தலாம். Photo-க்கு: அந்த Design-ன் தனி 📲 பொத்தான் (Link) பயன்படுத்தவும்.</div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button type="button" style={styles.secondaryBtn} onClick={() => setWaOpen(false)}>மூடு</button>
+              <button type="button" style={styles.secondaryBtn} onClick={async () => { try { await navigator.clipboard.writeText(waText); notify('📋 Copy ஆனது.'); } catch { notify('Copy முடியவில்லை — செய்தியைத் தேர்ந்து Copy செய்யவும்.', 'err'); } }}>📋 Copy</button>
+              <button type="button" style={{ ...styles.primaryBtn, background: '#16a34a' }} onClick={() => { void openWhatsApp(waText); }}>📲 WhatsApp</button>
+            </div>
+          </div>
+        </Modal>
       )}
       {zoom && <ZoomViewer items={zoom.items} start={zoom.start} onClose={() => setZoom(null)} />}
       {editing && <GalleryEditor model={editing.model} design={editing.design} onClose={() => setEditing(null)} onSaved={() => setReloadKey(k => k + 1)} />}

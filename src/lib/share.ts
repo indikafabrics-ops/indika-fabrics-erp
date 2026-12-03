@@ -1,4 +1,5 @@
 import { downloadCsv, todayStr, fmtDate, fmtDatesIn } from './helpers';
+import { askWhatsAppNumber } from './waPhone';
 
 export type Cell = string | number;
 export interface ShareDoc {
@@ -73,9 +74,13 @@ export const cleanPhone = (p?: string): string => {
   return d.length >= 11 ? d : '';
 };
 
-export function openWhatsApp(text: string, phone?: string) {
-  const ph = cleanPhone(phone);
+/** asks "which number?" first (saved number = suggestion only); `ask:false` sends straight away */
+export async function openWhatsApp(text: string, phone?: string, ask = true): Promise<boolean> {
+  let use = phone;
+  if (ask) { const r = await askWhatsAppNumber(phone, ''); if (r === null) return false; use = r; }
+  const ph = cleanPhone(use);
   window.open(`https://wa.me/${ph}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+  return true;
 }
 
 export function exportDocCsv(rawDoc: ShareDoc) {

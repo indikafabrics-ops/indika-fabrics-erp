@@ -187,7 +187,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '12px' }}>
             <input type="date" value={date} onChange={e => setDate(e.target.value)} style={{ ...styles.input, maxWidth: '180px' }} />
             <ShareBar doc={{ title: `Daily Summary — ${date}`, headers: ['வகை', 'விவரம்', 'அளவு'], rows: daily.rows, summary: daily.summary, footer: [daily.summary] }} />
-            <button type="button" onClick={() => openWhatsApp(docToText({ title: `Daily Summary ${date}`, headers: [], rows: daily.rows, summary: daily.summary }))} style={{ ...styles.secondaryBtn }}>📲 என் WhatsApp-க்கு</button>
+            <button type="button" onClick={() => void openWhatsApp(docToText({ title: `Daily Summary ${date}`, headers: [], rows: daily.rows, summary: daily.summary }))} style={{ ...styles.secondaryBtn }}>📲 என் WhatsApp-க்கு</button>
           </div>
           <div style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '8px', padding: '10px', marginBottom: '10px', fontWeight: 'bold', color: '#1e3a8a' }}>{daily.summary}</div>
           <TableWrap minWidth={520}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{['வகை', 'விவரம்', 'அளவு'].map(th)}</tr></thead>
