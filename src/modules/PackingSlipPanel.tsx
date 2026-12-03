@@ -305,7 +305,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       resetBill(); setNote('');
       try { await onDone(); } finally { /* list refresh */ }
     } catch (err: any) {
-      for (const u of undo.reverse()) { try { await u(); } catch { /* best effort */ } }
+      for (const u of undo.reverse()) { try { await u(); } catch { logAction('⚠️ Rollback முழுமையடையவில்லை — Stock / Slip-ஐச் சரிபார்க்கவும்'); } }
       notify('Stock மாற்றம் தோல்வி (எதுவும் மாறவில்லை): ' + errMsg(err), 'err');
     } finally { setBusy(false); }
   });
@@ -370,7 +370,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       await onDone();
     } catch (err: any) {
       // undo stock already reduced; the half-written slip (if any) is removed too
-      for (const d of done) { try { await adjustReady(d.id, d.prev); await saveSizeUpdates({ [d.batch]: d.prevSizes }); } catch { /* best effort */ } }
+      for (const d of done) { try { await adjustReady(d.id, d.prev); await saveSizeUpdates({ [d.batch]: d.prevSizes }); } catch { logAction('⚠️ Rollback முழுமையடையவில்லை — Stock / Slip-ஐச் சரிபார்க்கவும்'); } }
       if (challan) { try { await supabase.from('pommys_showroom_transfers').delete().eq('challan_no', challan); } catch { /* */ } try { const { readJson, writeJson } = await import('../lib/masterStore'); const j: any = await readJson<any>('store/slips.json'); await writeJson('store/slips.json', { slips: (j.slips || []).filter((s: any) => s.no !== challan) }); } catch { /* */ } }
       notify('Packing Slip தோல்வி (Stock மாறவில்லை): ' + errMsg(err), 'err');
     } finally { setBusy(false); }

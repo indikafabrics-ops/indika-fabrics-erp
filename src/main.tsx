@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { installDateDisplay } from './lib/dateDisplay'
+import { startA11y } from './lib/a11y'
 import ErrorBoundary from './components/ErrorBoundary'
 import { notify } from './components/ui'
 
@@ -13,6 +14,7 @@ createRoot(document.getElementById('root')!).render(
 )
 
 installDateDisplay()
+startA11y()
 
 // a forgotten promise error must never be silent or show a raw browser error
 window.addEventListener('unhandledrejection', ev => {

@@ -97,6 +97,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
     if (!editName.trim() || !editMobile.trim()) return notify('Name, Mobile தேவை.', 'err');
     if (mobileTaken(editMobile, u.id)) return notify('இந்த Mobile Number வேறொரு கணக்கில் உள்ளது.', 'err');
     const roleChanged = normalizeRole(u.role) !== editRole;
+    if (roleChanged && u.id === currentUser?.id) return notify('உங்கள் சொந்த Role-ஐ மாற்ற முடியாது (Admin பூட்டிக்கொள்ளும் அபாயம்).', 'err');
     if (roleChanged && !checkQuota(editRole, u.id)) return;
     setUpdatingId(u.id);
     try {
@@ -282,7 +283,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
                   <td style={styles.td}>
                     {isEditing ? <input type="text" placeholder="புதிய Password (காலி = மாற்றம் இல்லை)" value={editPassword} onChange={e => setEditPassword(e.target.value)} style={styles.tblInput} /> : (
                       <span style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
-                        {isHashed(u.password) ? <span title="பழைய பாதுகாப்பு முறையில் உள்ளது — Edit அழுத்தி புதிய Password அமைத்தால் இங்கே தெரியும்">🔒 ••••••</span> : (
+                        {isHashed(u.password) ? <span title="பாதுகாப்பாக்கப்பட்டது — Password-ஐப் பார்க்க முடியாது. மறந்தால் Edit-ல் புதிய Password அமைக்கவும்">🔒 ••••••</span> : (
                           <>
                             <code>{revealed[u.id] ? u.password : '••••••'}</code>
                             <button type="button" onClick={() => setRevealed(prev => ({ ...prev, [u.id]: !prev[u.id] }))} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '14px' }} title="Show / Hide">{revealed[u.id] ? '🙈' : '👁️'}</button>

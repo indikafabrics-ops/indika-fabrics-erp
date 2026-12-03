@@ -90,11 +90,15 @@ export async function submitChange(user: any, input: { action: 'update' | 'delet
 }
 
 export async function decideRequest(r: ChangeRequest, approve: boolean, admin: any, note = ''): Promise<ChangeRequest> {
+  // another tab / admin may have decided it already: never run the same change twice
+  const fresh = (await readJson<ChangeRequest>(PATH))[r.id];
+  if (fresh && fresh.status !== 'pending') throw new Error(`இந்தக் கோரிக்கை ஏற்கனவே முடிவு செய்யப்பட்டது (${fresh.status}). பட்டியலை Refresh செய்யவும்.`);
   const next: ChangeRequest = { ...r, decidedBy: String(admin?.full_name || admin?.username || 'Admin'), decidedAt: new Date().toISOString(), note };
   if (!approve) {
     next.status = 'rejected';
   } else {
     try {
+      if (r.before) assertNotLocked(rowDateOf(r.before)); // the period may have been closed after the request was filed
       await executeChange(r);
       next.status = 'approved';
     } catch (err: any) {
@@ -102,7 +106,13 @@ export async function decideRequest(r: ChangeRequest, approve: boolean, admin: a
       next.note = String(err?.message || err);
     }
   }
-  await saveRequest(next);
+  try { await saveRequest(next); } catch (err: any) {
+    if (next.status === 'approved') {
+      logAction(`Approve செய்யப்பட்டது ஆனால் நிலை சேமிக்கவில்லை: ${r.label}`);
+      throw new Error('மாற்றம் நடந்துவிட்டது, ஆனால் கோரிக்கையின் நிலையைச் சேமிக்க முடியவில்லை. மீண்டும் Approve செய்ய வேண்டாம்; பட்டியலை Refresh செய்யவும்.');
+    }
+    throw err;
+  }
   logAction(`${approve ? 'Approve' : 'Reject'} (${next.status}): ${r.label}`);
   return next;
 }

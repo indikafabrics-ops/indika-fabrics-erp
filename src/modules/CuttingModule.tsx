@@ -226,7 +226,7 @@ export default function CuttingModule() {
       masters.reload();
     } catch (err: any) {
       // roll back anything that was already written
-      for (const d of deducted) { try { await adjustFabric(d.id, d.issue); } catch { /* best effort */ } }
+      for (const d of deducted) { try { await adjustFabric(d.id, d.issue); } catch { logAction('⚠️ Rollback முழுமையடையவில்லை — Stock / Slip-ஐச் சரிபார்க்கவும்'); } }
       if (createdWip) await supabase.from('pommys_production_wip').delete().eq('batch_code', code);
       if (createdBatch) await supabase.from('pommys_cutting_batches').delete().eq('batch_code', code);
       notify('Batch Save தோல்வி (எதுவும் மாற்றப்படவில்லை): ' + errMsg(err), 'err');

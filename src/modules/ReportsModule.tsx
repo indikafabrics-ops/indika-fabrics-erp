@@ -66,6 +66,8 @@ export default function ReportsModule() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
+  // a side list that failed to load must not silently give wrong totals
+  const soft = () => { setError('சில துணைத் தகவல்கள் ஏற்றப்படவில்லை — எண்கள் முழுமையாக இல்லாமல் இருக்கலாம். Refresh செய்யவும்.'); };
   const load = useCallback(async (which: Tab) => {
     setLoading(true);
     setError('');
@@ -83,13 +85,13 @@ export default function ReportsModule() {
         const w = await fetchAll('pommys_production_wip', '*', q => q.neq('current_status', 'Ready Stock'));
         setWip(w);
         setWipMeta(await loadBatchMeta(w));
-        loadBatchNames().then(setBnames).catch(() => undefined);
-        loadSizeLedger().then(setLedger).catch(() => undefined);
-        loadCutSizes().then(setCutSizes).catch(() => undefined);
-        loadCostSheets().then(setSheets).catch(() => undefined);
-        loadDesignMaster().then(setDesigns).catch(() => undefined);
-        loadClothPerPc().then(setClothPc).catch(() => undefined);
-        fetchAll('pommys_fabric_stock', '*', q => q.gt('available_meters', 0.01)).then(setFabricRows).catch(() => undefined);
+        loadBatchNames().then(setBnames).catch(soft);
+        loadSizeLedger().then(setLedger).catch(soft);
+        loadCutSizes().then(setCutSizes).catch(soft);
+        loadCostSheets().then(setSheets).catch(soft);
+        loadDesignMaster().then(setDesigns).catch(soft);
+        loadClothPerPc().then(setClothPc).catch(soft);
+        fetchAll('pommys_fabric_stock', '*', q => q.gt('available_meters', 0.01)).then(setFabricRows).catch(soft);
       } else if (which === 'godown') {
         const rows = await fetchAll('pommys_fabric_stock', '*', q => q.gt('available_meters', 0.01));
         setFabric(rows.reverse());

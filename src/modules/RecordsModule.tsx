@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAll, errMsg } from '../lib/supabase';
 import { loadRequests, type ChangeRequest } from '../lib/approvals';
 import RowActions, { editableKeys } from '../components/RowActions';
-import { fmtDate } from '../lib/helpers';
+import { fmtDate, downloadCsv, todayStr } from '../lib/helpers';
 import RecycleBin from '../components/RecycleBin';
 import { EmptyRow, ErrorBanner, Loading, TableWrap, styles, useCap, MoreRow } from '../components/ui';
 
@@ -56,7 +56,7 @@ export default function RecordsModule({ user }: { user: any }) {
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = t ? rows.filter(r => Object.values(r).some(v => typeof v !== 'object' && String(v ?? '').toLowerCase().includes(t))) : rows;
-    return f.slice(0, 150);
+    return f;
   }, [rows, q]);
   const cols = cfg.show.length ? cfg.show : rows[0] ? editableKeys(rows[0]).slice(0, 5) : [];
 
@@ -68,10 +68,12 @@ export default function RecordsModule({ user }: { user: any }) {
           {admin ? 'Admin: மாற்றம் உடனே நடக்கும்.' : 'நீங்கள் Edit / Delete கோரினால் அது Admin Login-இல் காத்திருக்கும்; Admin Approve செய்த பின்தான் நடக்கும்.'}
         </div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <select value={table} onChange={e => { setTable(e.target.value); setQ(''); }} style={{ ...styles.input, maxWidth: '300px' }}>
+          <select aria-label="Table தேர்வு" value={table} onChange={e => { setTable(e.target.value); setQ(''); }} style={{ ...styles.input, maxWidth: '300px' }}>
             {TABLES.map(t => <option key={t.table} value={t.table}>{t.label}</option>)}
           </select>
-          <input placeholder="🔍 தேடு (Bill No, Design, Batch...)" value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, maxWidth: '300px' }} />
+          <input aria-label="Records தேடல்" placeholder="🔍 தேடு (Bill No, Design, Batch...)" value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, maxWidth: '300px' }} />
+          <button type="button" disabled={shown.length === 0} style={styles.secondaryBtn}
+            onClick={() => downloadCsv(`${table}-${todayStr()}.csv`, [cols, ...shown.map(r => cols.map(c => (typeof r[c] === 'object' && r[c] !== null ? '' : String(r[c] ?? ''))))])}>⬇️ CSV</button>
         </div>
       </div>
 

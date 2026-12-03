@@ -1,3 +1,4 @@
+import { logAction } from './audit';
 import { supabase, adjustReady } from './supabase';
 import { assertNotLocked } from './periodLock';
 import { num } from './helpers';
@@ -39,7 +40,7 @@ async function moveStock(lines: { batch: string; size: string; delta: number; mo
   if (byBatch.size === 0) return async () => { /* nothing to undo */ };
   const [ledger, cut] = await Promise.all([loadSizeLedger(), loadCutSizes()]);
   const undo: (() => Promise<void>)[] = [];
-  const rollback = async () => { for (const u of undo.reverse()) { try { await u(); } catch { /* best effort */ } } };
+  const rollback = async () => { for (const u of undo.reverse()) { try { await u(); } catch { logAction('⚠️ Rollback முழுமையடையவில்லை — Stock / Slip-ஐச் சரிபார்க்கவும்'); } } };
   try {
     for (const [batch, ls] of byBatch) {
       const row = await readyRow(batch);
