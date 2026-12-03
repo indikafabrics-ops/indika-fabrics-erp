@@ -6,15 +6,15 @@ import {
 } from '../lib/helpers';
 import { useDrill } from '../components/DrillHost';
 import { loadSupplierMaster } from '../lib/masterStore';
-import { printDoc } from '../lib/share';
-import ShareBar, { whatsAppPdf } from '../components/ShareBar';
+import { printDoc, docToText, openWhatsApp } from '../lib/share';
+import ShareBar from '../components/ShareBar';
 import InsightsReport from './InsightsReport';
 import BatchReport from './BatchReport';
 import StageReport from '../components/StageReport';
 import { loadBatchMeta, type BatchMeta } from '../lib/batchMeta';
 import { loadBatchNames } from '../lib/batchNames';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, type SizeMap } from '../lib/sizeLedger';
-import { baseBatchCode, r2, fmtDate } from '../lib/helpers';
+import { baseBatchCode } from '../lib/helpers';
 import { loadCtx, loadAllShowrooms, sumLines, type ShopBuilt } from '../lib/showroomStock';
 import { WIP_STAGES } from '../lib/constants';
 import { loadCostSheets, type CostSheet, type ValueStage } from '../lib/costSheets';
@@ -66,8 +66,6 @@ export default function ReportsModule() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
-  // a side list that failed to load must not silently give wrong totals
-  const soft = () => { setError('சில துணைத் தகவல்கள் ஏற்றப்படவில்லை — எண்கள் முழுமையாக இல்லாமல் இருக்கலாம். Refresh செய்யவும்.'); };
   const load = useCallback(async (which: Tab) => {
     setLoading(true);
     setError('');
@@ -85,13 +83,13 @@ export default function ReportsModule() {
         const w = await fetchAll('pommys_production_wip', '*', q => q.neq('current_status', 'Ready Stock'));
         setWip(w);
         setWipMeta(await loadBatchMeta(w));
-        loadBatchNames().then(setBnames).catch(soft);
-        loadSizeLedger().then(setLedger).catch(soft);
-        loadCutSizes().then(setCutSizes).catch(soft);
-        loadCostSheets().then(setSheets).catch(soft);
-        loadDesignMaster().then(setDesigns).catch(soft);
-        loadClothPerPc().then(setClothPc).catch(soft);
-        fetchAll('pommys_fabric_stock', '*', q => q.gt('available_meters', 0.01)).then(setFabricRows).catch(soft);
+        loadBatchNames().then(setBnames).catch(() => undefined);
+        loadSizeLedger().then(setLedger).catch(() => undefined);
+        loadCutSizes().then(setCutSizes).catch(() => undefined);
+        loadCostSheets().then(setSheets).catch(() => undefined);
+        loadDesignMaster().then(setDesigns).catch(() => undefined);
+        loadClothPerPc().then(setClothPc).catch(() => undefined);
+        fetchAll('pommys_fabric_stock', '*', q => q.gt('available_meters', 0.01)).then(setFabricRows).catch(() => undefined);
       } else if (which === 'godown') {
         const rows = await fetchAll('pommys_fabric_stock', '*', q => q.gt('available_meters', 0.01));
         setFabric(rows.reverse());
@@ -182,7 +180,7 @@ export default function ReportsModule() {
   const lookup = designLookup(designs);
   const valuer = makeValuer(sheets, clothPc, designs);
   const missingModels = new Set<string>();
-  const clothVal = r2(fabricRows.reduce((a, f) => a + r2(num(f.available_meters) * num(f.rate_per_meter)), 0));
+  const clothVal = fabricRows.reduce((a, f) => a + num(f.available_meters) * num(f.rate_per_meter), 0);
   const clothNoRate = fabricRows.filter(f => !(num(f.rate_per_meter) > 0)).reduce((a, f) => a + num(f.available_meters), 0);
   const valueRows: { label: string; qty: string; cost: number; mrp: number | null; noCost: number; basis: string }[] = [
     { label: '🧵 Cloth (Fabric Godown)', qty: r3(fabricRows.reduce((a, f) => a + num(f.available_meters), 0)) + ' M', cost: clothVal, mrp: null, noCost: clothNoRate, basis: 'Purchase Rate' }
@@ -238,8 +236,8 @@ export default function ReportsModule() {
     return true;
   });
   const itemValue = (s: any) => {
-    const base = r2(num(s.total_meters) * num(s.rate_per_meter));
-    return r2(base + (base * num(s.gst_percentage)) / 100);
+    const base = num(s.total_meters) * num(s.rate_per_meter);
+    return base + (base * num(s.gst_percentage)) / 100;
   };
   const billValue = (b: any) => b.items.reduce((sum: number, s: any) => sum + itemValue(s), 0);
   const historyTotal = filteredHistory.reduce((s, b) => s + billValue(b), 0);
@@ -274,8 +272,8 @@ export default function ReportsModule() {
   };
   const fabricDoc: ShareDocT = {
     title: 'Fabric Godown', headers: ['Item', 'Design', 'Color', 'Meters', 'Rate', 'Value'],
-    rows: fabric.map(s => [s.item_name, s.design_no, s.color || '-', r3(num(s.available_meters)), num(s.rate_per_meter), money(r2(num(s.available_meters) * num(s.rate_per_meter)))]),
-    footer: [`மொத்தம் ${r3(fabric.reduce((a, f) => a + num(f.available_meters), 0))} M | ₹ ${money(r2(fabric.reduce((a, f) => a + r2(num(f.available_meters) * num(f.rate_per_meter)), 0)))}`]
+    rows: fabric.map(s => [s.item_name, s.design_no, s.color || '-', r3(num(s.available_meters)), num(s.rate_per_meter), money(num(s.available_meters) * num(s.rate_per_meter))]),
+    footer: [`மொத்தம் ${r3(fabric.reduce((a, f) => a + num(f.available_meters), 0))} M | ₹ ${money(fabric.reduce((a, f) => a + num(f.available_meters) * num(f.rate_per_meter), 0))}`]
   };
   const exDoc: ShareDocT = {
     title: 'End Bits & Damage', headers: ['Type', 'Ref / Batch', 'Item / Model', 'Color', 'Qty', 'Remarks'],
@@ -289,7 +287,7 @@ export default function ReportsModule() {
   const supplierPhone = supMaster[String(supplier).trim().toLowerCase()]?.mobile as string | undefined;
 
   const fabricTotal = fabric.reduce((s, f) => s + num(f.available_meters), 0);
-  const fabricValue = r2(fabric.reduce((s, f) => s + r2(num(f.available_meters) * num(f.rate_per_meter)), 0));
+  const fabricValue = fabric.reduce((s, f) => s + num(f.available_meters) * num(f.rate_per_meter), 0);
   const exEndBit = exceptions.filter(e => e.stock_type === 'END_BIT').reduce((s, e) => s + num(e.qty), 0);
   const exDmgPcs = exceptions.filter(e => e.stock_type === 'DAMAGE' && String(e.unit || 'Pcs') !== 'Mtr').reduce((s, e) => s + num(e.qty), 0);
   const exDmgMtr = exceptions.filter(e => e.stock_type === 'DAMAGE' && String(e.unit || '') === 'Mtr').reduce((s, e) => s + num(e.qty), 0);
@@ -297,7 +295,7 @@ export default function ReportsModule() {
   // ---------- derived: Fabric Godown by item, Exceptions by type, Supplier summary ----------
   const fabByItem = (() => {
     const m = new Map<string, { item: string; lines: number; meters: number; value: number }>();
-    fabric.forEach(f => { const k = String(f.item_name || '-'); const c = m.get(k) || { item: k, lines: 0, meters: 0, value: 0 }; c.lines += 1; c.meters += num(f.available_meters); c.value = r2(c.value + r2(num(f.available_meters) * num(f.rate_per_meter))); m.set(k, c); });
+    fabric.forEach(f => { const k = String(f.item_name || '-'); const c = m.get(k) || { item: k, lines: 0, meters: 0, value: 0 }; c.lines += 1; c.meters += num(f.available_meters); c.value += num(f.available_meters) * num(f.rate_per_meter); m.set(k, c); });
     return Array.from(m.values()).sort((a, b) => b.value - a.value || a.item.localeCompare(b.item));
   })();
   const fabShown = fabItem === '*' ? fabric : fabric.filter(f => String(f.item_name || '-') === fabItem);
@@ -538,7 +536,7 @@ export default function ReportsModule() {
                   <td style={styles.td}>{s.image_url ? <button type="button" onClick={() => setPreview(s.image_url)} style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', padding: '5px 10px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>View Photo</button> : '-'}</td>
                   <td style={{ ...styles.td, color: '#059669', fontWeight: 'bold' }}>{r3(num(s.available_meters))}</td>
                   <td style={styles.td}>₹{s.rate_per_meter || 0}</td>
-                  <td style={styles.td}>₹ {money(r2(num(s.available_meters) * num(s.rate_per_meter)))}</td>
+                  <td style={styles.td}>₹ {money(num(s.available_meters) * num(s.rate_per_meter))}</td>
                 </tr>
               ))}
             </tbody>
@@ -638,13 +636,13 @@ export default function ReportsModule() {
               <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
                 <div><strong>Supplier:</strong> {bill.supplier_name}{bill.supplier_place ? ` (${bill.supplier_place})` : ''} | <strong>Bill No:</strong> {bill.bill_no}</div>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span><strong>Date:</strong> {fmtDate(bill.bill_date) || 'N/A'} | <strong>Value:</strong> ₹ {money(billValue(bill))}</span>
+                  <span><strong>Date:</strong> {bill.bill_date || 'N/A'} | <strong>Value:</strong> ₹ {money(billValue(bill))}</span>
                   {(() => {
                     const doc = { title: `GRN Slip — Bill ${bill.bill_no}`, subtitle: `${bill.supplier_name}${bill.supplier_place ? ' (' + bill.supplier_place + ')' : ''} • ${bill.bill_date || ''} • Bale: ${bill.bale_no || '-'}`, headers: ['Item', 'Design', 'Color', 'Qty', 'Net Qty', 'Rate', 'GST %', 'Value'], rows: bill.items.map((st: any) => [st.item_name, st.design_no, st.color || '-', num(st.total_meters), num(st.net_meters), num(st.rate_per_meter), num(st.gst_percentage), money(itemValue(st))]), footer: [`Bill Value (GST உட்பட): ₹ ${money(billValue(bill))}`] };
                     const ph = supMaster[String(bill.supplier_name).trim().toLowerCase()]?.mobile;
                     return (<>
                       <button type="button" onClick={() => printDoc(doc)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>🖨️ Slip</button>
-                      <button type="button" onClick={() => whatsAppPdf(doc, ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>📲 WhatsApp</button>
+                      <button type="button" onClick={() => openWhatsApp(docToText(doc), ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>📲 WhatsApp</button>
                     </>);
                   })()}
                 </div>

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { openWhatsApp } from '../lib/share';
 import { fetchAll, errMsg } from '../lib/supabase';
 import { r3, num, uniqueSorted, computeShowroomLines, sizeOfRow } from '../lib/helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
@@ -12,10 +11,7 @@ import { loadDesignMaster, designLookup, type Swatch } from '../lib/masterStore'
 import { SwatchChips } from '../components/GallerySlots';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { STOCK_CATS, catOf, loadStockCats, type StockCat } from '../lib/stockCat';
-import { catalogLink, catalogListLink } from './PublicCatalog';
-import { ErrorBanner, Loading, Modal, notify, styles } from '../components/ui';
-import { addToCart, inCartQty, useCart } from '../lib/orderCart';
-import { loadReserved } from '../lib/orderStock';
+import { ErrorBanner, Loading, notify, styles } from '../components/ui';
 
 function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; hideStockQty: boolean }) {
   const [designs, setDesigns] = useState<any[]>([]);
@@ -101,11 +97,7 @@ interface ColorLine { color: string; godown: number; showroom: number }
 interface GarmentCard { model: string; design: string; image: string; colorCount: number; colors: Map<string, ColorLine>; batches: Set<string>; names: Set<string>; material: string; fit: string; sizes: string; price: number; mrp: number; photos: string[]; swatches: Swatch[]; rates: { size: string; price: number; mrp: number }[]; sizeStock: Map<string, { godown: number; showroom: number }>; nameSizes: Map<string, SizeMap>; hideMain: boolean }
 
 /** Salesman "menu card": one card per Model + Design with photo, colors and live stock. */
-function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly = false, hideMrp = false }: { hideStockQty: boolean; canEdit: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean; hideMrp?: boolean }) {
-  const cart = useCart();
-  const [reserved, setReserved] = useState<Map<string, number>>(new Map()); // Ready pieces promised to booked (On Process) orders
-  useEffect(() => { if (cartKind) loadReserved().then(setReserved); }, [cartKind]);
-  const [qtyIn, setQtyIn] = useState<Record<string, Record<string, string>>>({}); // `${model}|${design}` → size → typed Pcs
+function GarmentCatalog({ hideStockQty, canEdit }: { hideStockQty: boolean; canEdit: boolean }) {
   const [raw, setRaw] = useState<any>(null);
   // Godown division shown: Main Stock first; 'ALL' = every division + Showroom (customers always see ALL)
   const [catF, setCatF] = useState<string>(hideStockQty ? 'ALL' : 'Main Stock');
@@ -127,11 +119,6 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   const [editing, setEditing] = useState<{ model: string; design: string } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [labelCopies, setLabelCopies] = useState('1');
-  // ✔ choose many designs and send them to a customer in ONE WhatsApp message with rates
-  const [waSel, setWaSel] = useState<Set<string>>(new Set());
-  const [waOpen, setWaOpen] = useState(false);
-  const [waRate, setWaRate] = useState(true); const [waMrp, setWaMrp] = useState(true); const [waMeta, setWaMeta] = useState(true);
-  const [waText, setWaText] = useState('');
   const [touchX, setTouchX] = useState<number | null>(null);
 
   useEffect(() => {
@@ -238,35 +225,24 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Size Labels</title><style>body{font-family:Arial,sans-serif;margin:10px}.g{display:flex;flex-wrap:wrap;gap:8px}.l{border:1px dashed #64748b;padding:6px;width:220px;text-align:center;page-break-inside:avoid}.l svg{max-width:100%;height:auto}.c{font-size:11px}.s{font-size:12px}.m{font-weight:bold;font-size:15px}</style></head><body><div class="g">${cards}</div><script>window.onload=function(){setTimeout(function(){window.print()},500)}<\/script></body></html>`);
     w.document.close();
   };
-  // WhatsApp-ல் Link மட்டும் போகும்; Link-ஐத் திறந்தால் எல்லா Photo, Size, Rate, Stock-ம் தெரியும் (Login தேவையில்லை)
-  const shareCard = (card: GarmentCard, _lines: ColorLine[]) => { void openWhatsApp(catalogLink(card.model, card.design)); };
-
-  const shareAll = () => { void openWhatsApp(catalogListLink(catF)); };
-
-  // ----- many designs → one WhatsApp message with rates -----
-  const keyOf = (c: { model: string; design: string }) => `${c.model}|${c.design}`;
-  const toggleSel = (c: GarmentCard) => setWaSel(prev => { const n = new Set(prev); const k = keyOf(c); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const buildMsg = (rate: boolean, mrp: boolean, meta: boolean): string => {
-    const picked = cards.filter(c => waSel.has(keyOf(c)));
-    const out: string[] = ['🧵 *Pommys Collection*', ''];
-    picked.forEach((c, i) => {
-      const ln = Array.from(c.names)[0];
-      out.push(`${i + 1}) *${c.model} — ${c.design}*${ln && !hideStockQty ? ` (${ln})` : ''}`);
-      if (meta) { const m = [c.material && `Material: ${c.material}`, c.fit && `Fit: ${c.fit}`].filter(Boolean).join(' | '); if (m) out.push(m); }
-      const groups = new Map<string, string[]>();
-      visSizes(c).forEach(sz => { const r = rateOf(c, sz); const k = `${r.price || 0}|${r.mrp || 0}`; groups.set(k, [...(groups.get(k) || []), sz]); });
-      groups.forEach((szs, k) => {
-        const [pr, mr] = k.split('|').map(Number);
-        const bits = [rate && !mrpOnly && pr > 0 ? `₹${pr}` : '', mrp && !hideMrp && mr > 0 ? `MRP ₹${mr}` : ''].filter(Boolean).join('  ');
-        if (bits) out.push(`${szs.join(', ')} : ${bits}`);
-      });
-      out.push('');
-    });
-    out.push(`மொத்தம் ${picked.length} Design(s)`);
-    return out.join('\n');
+  const shareCard = (card: GarmentCard, lines: ColorLine[]) => {
+    const cn: string[] = [];
+    const addC = (c?: string) => { const v = (c || '').trim(); if (v && v !== '-' && !cn.some(x => x.toLowerCase() === v.toLowerCase())) cn.push(v); };
+    lines.forEach(l => addC(l.color)); (card.swatches || []).forEach(sw => addC(sw.name));
+    const colors = cn.length ? `\n${cn.map((c, i) => `   ${i + 1}. ${c}`).join('\n')}` : '';
+    const text = [`*Pommys – ${card.model}*`, `Design: ${card.design}`, card.material ? `Material: ${card.material}` : '', card.fit ? `Fit: ${card.fit}` : '', card.sizes ? `Size: ${card.sizes}` : '', card.price > 0 ? `Price: ₹${card.price}${card.mrp > 0 ? ` (MRP ₹${card.mrp})` : ''}` : '', card.rates.length ? `Size Rate: ${card.rates.map(r => `${r.size} ₹${r.price || '-'}${r.mrp ? '/' + r.mrp : ''}`).join(', ')}` : '', cn.length ? `Colours (${cn.length}):${colors}` : '', card.image ? card.image : ''].filter(Boolean).join('\n');
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
   };
-  const openWaPanel = () => { setWaText(buildMsg(waRate, waMrp, waMeta)); setWaOpen(true); };
-  const rebuildWa = (r: boolean, m: boolean, me: boolean) => setWaText(buildMsg(r, m, me));
+
+  const shareAll = () => {
+    const head = `*Pommys Collection* (${shown.length} Designs)`;
+    const rows = shown.map(({ card }, i) => {
+      const rs = visSizes(card).map(sz => rateOf(card, sz).price).filter(v => v > 0);
+      const rate = rs.length ? (Math.min(...rs) === Math.max(...rs) ? `₹${rs[0]}` : `₹${Math.min(...rs)} - ₹${Math.max(...rs)}`) : (card.price > 0 ? `₹${card.price}` : '');
+      return `${i + 1}. ${card.model} – ${card.design}${card.material ? ` (${card.material}${card.fit ? ', ' + card.fit : ''})` : ''}${visSizes(card).length ? ` | Size: ${visSizes(card).join(', ')}` : ''}${rate ? ` | ${rate}` : ''}`;
+    });
+    window.open('https://wa.me/?text=' + encodeURIComponent([head, ...rows.slice(0, 40)].join('\n')), '_blank', 'noopener');
+  };
 
   const printSheet = () => {
     const esc = (t: string) => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
@@ -303,21 +279,11 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     return items;
   };
   const openZoom = (card: GarmentCard, start: number) => setZoom({ items: zoomItemsOf(card), start });
-  const addCard = (card: GarmentCard) => {
-    const k = `${card.model}|${card.design}`; const q = qtyIn[k] || {};
-    const items = visSizes(card).map(sz => ({ sz, n: Math.floor(Number(q[sz]) || 0) })).filter(x => x.n > 0);
-    if (items.length === 0) return notify('ஏதேனும் ஒரு Size-க்கு Order Pcs உள்ளிடவும்.', 'err');
-    for (const x of items) { const have = Math.max(0, (card.sizeStock.get(x.sz)?.godown || 0) - (reserved.get(`${card.model}|${card.design}|${x.sz}`) || 0)); const used = inCartQty(cart, card.model, card.design, x.sz, catF === 'ALL' ? '' : catF); if (x.n + used > have) return notify(`Size ${x.sz}: Stock ${have} Pcs மட்டுமே (Cart-ல் ${used}).`, 'err'); }
-    addToCart(items.map(x => ({ model: card.model, design: card.design, size: x.sz, qty: x.n, cat: catF === 'ALL' ? '' : catF })));
-    setQtyIn(p => ({ ...p, [k]: {} }));
-    notify(`🛒 ${items.reduce((t, x) => t + x.n, 0)} Pcs Cart-ல் சேர்க்கப்பட்டது.`);
-  };
   const renderCard = (card: GarmentCard, lines: ColorLine[], big = false) => {
     const sizes = visSizes(card);
     const zi = zoomItemsOf(card);
     return (
       <div key={card.model + card.design} style={{ border: '1px solid #e5e7eb', borderRadius: '14px', padding: '12px', background: 'white', boxShadow: '0 2px 10px rgba(15,23,42,0.08)' }}>
-        {!cartKind && <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: waSel.has(keyOf(card)) ? '#166534' : '#475569', marginBottom: 6, cursor: 'pointer' }}><input type="checkbox" aria-label={`தேர்வு ${card.model} ${card.design}`} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /> 📲 அனுப்ப தேர்வு</label>}
         <div style={big ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px', alignItems: 'start' } : undefined}>
         <div>
         {(() => {
@@ -350,7 +316,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           {card.material && <div>Material: <b>{card.material}</b></div>}
           {card.fit && <div>Fit: <b>{card.fit}</b></div>}
           {sizes.length === 0 && card.sizes && <div>Size: <b>{card.sizes}</b></div>}
-          {sizes.length === 0 && (mrpOnly ? card.mrp > 0 : card.price > 0) && <div>{!mrpOnly && <>Price: <b style={{ color: '#b91c1c' }}>₹{card.price}</b>{card.mrp > 0 && !hideMrp && ' • '}</>}{card.mrp > 0 && !hideMrp && <>MRP: <b>₹{card.mrp}</b></>}</div>}
+          {sizes.length === 0 && card.price > 0 && <div>Price: <b style={{ color: '#b91c1c' }}>₹{card.price}</b>{card.mrp > 0 && <> • MRP: <b>₹{card.mrp}</b></>}</div>}
         </div>
         {sizes.length > 0 && (
           <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden', marginBottom: 10, background: 'white' }}>
@@ -359,10 +325,8 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                 <tr style={{ background: 'linear-gradient(90deg,#0f172a,#334155)', color: 'white' }}>
                   <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 600 }}>Size</th>
                   {!hideStockQty && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Qty</th>}
-                  {hideStockQty && cartKind && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Stock</th>}
-                  {!mrpOnly && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Rate</th>}
-                  {(mrpOnly || (!cartKind && !hideMrp)) && <th style={{ padding: '7px 8px', fontWeight: 600 }}>MRP</th>}
-                  {cartKind && <th style={{ padding: '7px 8px', fontWeight: 600, background: '#0f766e' }}>Order</th>}
+                  <th style={{ padding: '7px 8px', fontWeight: 600 }}>Rate</th>
+                  <th style={{ padding: '7px 8px', fontWeight: 600 }}>MRP</th>
                 </tr>
               </thead>
               <tbody>
@@ -371,16 +335,9 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                   return (
                     <tr key={sz} style={{ background: i % 2 ? '#f8fafc' : 'white', textAlign: 'center', borderTop: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '6px 10px', textAlign: 'left' }}><span style={{ display: 'inline-block', minWidth: 34, textAlign: 'center', background: '#eef2ff', color: '#3730a3', fontWeight: 700, borderRadius: 6, padding: '2px 8px' }}>{sz}</span></td>
-                      {hideStockQty && cartKind && <td style={{ padding: '6px 8px' }}><span style={{ fontSize: 11, fontWeight: 700, color: st.godown > 0 ? '#166534' : '#b91c1c' }}>{st.godown > 0 ? '✅ Available' : '— None'}</span></td>}
                       {!hideStockQty && <td style={{ padding: '6px 8px' }}><span style={{ display: 'inline-block', minWidth: 36, borderRadius: 999, padding: '2px 10px', fontWeight: 700, background: st.godown > 0 ? '#dcfce7' : '#fee2e2', color: st.godown > 0 ? '#166534' : '#b91c1c' }}>{st.godown}</span></td>}
-                      {!mrpOnly && <td style={{ padding: '6px 8px', color: '#b91c1c', fontWeight: 800, fontSize: 15 }}>{r.price ? `₹${r.price}` : '-'}</td>}
-                      {(mrpOnly || (!cartKind && !hideMrp)) && <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>}
-                      {cartKind && <td style={{ padding: '4px 6px' }}>
-                        {(() => { const free = Math.max(0, st.godown - (reserved.get(`${card.model}|${card.design}|${sz}`) || 0) - inCartQty(cart, card.model, card.design, sz, catF === 'ALL' ? '' : catF)); return (
-                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={free < st.godown ? `Cart-ல் ஏற்கனவே ${st.godown - free} Pcs உள்ளது` : ''} placeholder={free <= 0 ? 'Cart' : '0'} value={(qtyIn[`${card.model}|${card.design}`] || {})[sz] || ''}
-                          onChange={e => { const v = e.target.value; const k = `${card.model}|${card.design}`; setQtyIn(p => ({ ...p, [k]: { ...(p[k] || {}), [sz]: v === '' ? '' : String(Math.min(free, Math.max(0, Math.floor(Number(v) || 0)))) } })); }}
-                          style={{ ...styles.tblInput, width: 70, textAlign: 'center', border: '2px solid #5eead4' }} />); })()}
-                      </td>}
+                      <td style={{ padding: '6px 8px', color: '#b91c1c', fontWeight: 800, fontSize: 15 }}>{r.price ? `₹${r.price}` : '-'}</td>
+                      <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>
                     </tr>
                   );
                 })}
@@ -395,16 +352,11 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
             ))}
           </div>
         )}
-        {cartKind && (() => {
-          const k = `${card.model}|${card.design}`; const q = qtyIn[k] || {};
-          const n = visSizes(card).reduce((t, sz) => t + Math.floor(Number(q[sz]) || 0), 0);
-          return <button type="button" aria-label={`Add to Cart ${card.model} ${card.design}`} disabled={n <= 0} onClick={() => addCard(card)} style={{ ...styles.primaryBtn, width: '100%', padding: '8px', fontSize: '13px', marginTop: '8px', background: n > 0 ? '#0f766e' : '#94a3b8' }}>🛒 Add to Cart{n > 0 ? ` (${n} Pcs)` : ''}</button>;
-        })()}
-        {!cartKind && <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
+        <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
           <button type="button" onClick={() => shareCard(card, lines)} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>📲 WhatsApp-ல் பகிர்</button>
           {canEdit && sizes.length > 0 && <button type="button" title="Size வாரி Barcode Label" onClick={() => printSizeLabels(card)} style={{ ...styles.secondaryBtn, padding: '6px 8px', fontSize: '12px' }}>🏷️</button>}
           {canEdit && <button type="button" onClick={() => setEditing({ model: card.model, design: card.design })} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px' }}>🖼️ Photo Edit / Delete</button>}
-        </div>}
+        </div>
         </div>
         </div>
       </div>
@@ -449,12 +401,6 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   return (
     <div>
       {error && <div style={{ marginBottom: '12px' }}><ErrorBanner message={error} /></div>}
-      {cartKind && cart.length > 0 && (
-        <div style={{ position: 'sticky', top: 0, zIndex: 30, marginBottom: 10, background: '#0f766e', color: 'white', borderRadius: 10, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', boxShadow: '0 4px 14px rgba(0,0,0,.2)' }}>
-          <b>🛒 Cart: {new Set(cart.map(l => `${l.model}|${l.design}`)).size} Items • {cart.reduce((t, l) => t + l.qty, 0)} Pcs</b>
-          <button type="button" aria-label="Open Cart" onClick={() => onOpenCart && onOpenCart()} style={{ background: 'white', color: '#0f766e', border: 'none', borderRadius: 8, padding: '7px 16px', fontWeight: 'bold', cursor: 'pointer' }}>{cartKind === 'indent' ? 'Cart திற → Indent Form' : 'Cart திற → Order Form'}</button>
-        </div>
-      )}
       {!hideStockQty && raw && (() => {
         const pcsIn = (c: string) => raw.readyRows.filter((r: any) => catOf(raw.cats, String(r.batch_code || '')) === c).reduce((a: number, r: any) => a + Math.floor(num(r.ready_pieces)), 0);
         const allPcs = raw.readyRows.reduce((a: number, r: any) => a + Math.floor(num(r.ready_pieces)), 0);
@@ -487,11 +433,6 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           ))}
         </div>
         {canEdit && <label style={{ fontSize: '12px', color: '#475569' }}>🏷️ Label/Size <input type="number" min="1" max="50" value={labelCopies} onChange={e => setLabelCopies(e.target.value)} style={{ ...styles.input, width: '56px', display: 'inline-block' }} /></label>}
-        {!cartKind && <>
-          <button type="button" onClick={() => setWaSel(prev => { const n = new Set(prev); shown.forEach(x => n.add(keyOf(x.card))); return n; })} disabled={shown.length === 0} style={styles.secondaryBtn}>☑ தெரிவதை எல்லாம் தேர்வு</button>
-          {waSel.size > 0 && <button type="button" onClick={() => setWaSel(new Set())} style={styles.secondaryBtn}>✖ தேர்வு நீக்கு</button>}
-          <button type="button" onClick={openWaPanel} disabled={waSel.size === 0} style={{ ...styles.primaryBtn, background: waSel.size ? '#16a34a' : undefined }}>📲 தேர்ந்தவை ({waSel.size}) — விலையுடன் அனுப்பு</button>
-        </>}
         <button type="button" onClick={shareAll} disabled={shown.length === 0} style={{ ...styles.secondaryBtn, marginLeft: 'auto', background: '#dcfce7', color: '#166534' }}>📲 இந்த List-ஐ WhatsApp-ல் பகிர்</button>
         <button type="button" onClick={printSheet} disabled={shown.length === 0} style={styles.secondaryBtn}>🖨️ Print / PDF</button>
       </div>
@@ -508,12 +449,12 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         {sel(fMaterial, setFMaterial, 'Material (All)', allMaterials)}
         {sel(fFit, setFFit, 'Fit (All)', allFits)}
         {sel(fSize, setFSize, 'Size (All)', allSizes)}
-        {!mrpOnly && <select aria-label="Rate Sort" value={sortRate} onChange={e => { setSortRate(e.target.value as '' | 'low' | 'high' | 'stock'); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '190px', background: sortRate ? '#eef2ff' : undefined }}>
+        <select aria-label="Rate Sort" value={sortRate} onChange={e => { setSortRate(e.target.value as '' | 'low' | 'high' | 'stock'); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '190px', background: sortRate ? '#eef2ff' : undefined }}>
           <option value="">Rate Sort (இல்லை)</option>
           <option value="low">Rate: குறைவு → அதிகம்</option>
           <option value="high">Rate: அதிகம் → குறைவு</option>
           {!hideStockQty && <option value="stock">Stock: அதிகம் → குறைவு</option>}
-        </select>}
+        </select>
         {anyFilter && <button type="button" onClick={clearAll} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12 }}>✕ அனைத்தையும் நீக்கு</button>}
         {view === 'slide' && <button type="button" onClick={() => setFilterOpen(false)} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12, marginLeft: 'auto' }}>▲ மறை</button>}
       </div>
@@ -565,17 +506,16 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           {view === 'list' && (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', background: 'white' }}>
-                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[...(cartKind ? [] : ['☑']), 'Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', mrpOnly ? 'MRP' : hideMrp ? 'Rate' : 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
                 <tbody>
                   {shown.map(({ card, lines }) => (
                     <tr key={card.model + card.design} style={{ borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }}>
-                      {!cartKind && <td style={styles.td}><input type="checkbox" aria-label={`தேர்வு ${card.model} ${card.design}`} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /></td>}
                       <td style={styles.td}>{card.image ? <img src={card.image} alt={card.design} loading="lazy" onClick={() => openZoom(card, 0)} style={{ width: 56, height: 56, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, cursor: 'zoom-in' }} /> : <span style={{ color: '#94a3b8', fontSize: 11 }}>No Photo</span>}</td>
                       <td style={styles.td}><b>{card.model}</b><div style={{ fontSize: 12, color: '#475569' }}>Design: {card.design}</div></td>
                       {!hideStockQty && <td style={{ ...styles.td, fontWeight: 'bold', color: '#6d28d9' }}>{Array.from(card.names).join(', ') || '-'}</td>}
                       <td style={styles.td}>{lines.map(l => `${l.color === '-' ? 'Stock' : l.color}${hideStockQty ? '' : ` (${l.godown + l.showroom})`}`).join(', ')}</td>
                       <td style={styles.td}>{visSizes(card).map(sz => <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b>{hideStockQty ? '' : `: ${(card.sizeStock.get(sz)?.godown || 0) + (card.sizeStock.get(sz)?.showroom || 0)}`}</div>)}</td>
-                      <td style={styles.td}>{visSizes(card).map(sz => { const r = rateOf(card, sz); return <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b> {mrpOnly ? `MRP ₹${r.mrp || '-'}` : <>₹{r.price || '-'}{r.mrp && !hideMrp ? ` / ${r.mrp}` : ''}</>}</div>; })}</td>
+                      <td style={styles.td}>{visSizes(card).map(sz => { const r = rateOf(card, sz); return <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b> ₹{r.price || '-'}{r.mrp ? ` / ${r.mrp}` : ''}</div>; })}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -584,36 +524,14 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           )}
         </>
       )}
-      {waOpen && (
-        <Modal onClose={() => setWaOpen(false)} maxWidth={560}>
-          <div style={{ textAlign: 'left' }}>
-            <h4 style={{ margin: '0 0 6px 0' }}>📲 {waSel.size} Design — ஒரே WhatsApp செய்தி</h4>
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, marginBottom: 8 }}>
-              {!mrpOnly && <label><input type="checkbox" checked={waRate} onChange={e => { setWaRate(e.target.checked); rebuildWa(e.target.checked, waMrp, waMeta); }} /> விலை (Rate)</label>}
-              {!hideMrp && <label><input type="checkbox" checked={waMrp} onChange={e => { setWaMrp(e.target.checked); rebuildWa(waRate, e.target.checked, waMeta); }} /> MRP</label>}
-              <label><input type="checkbox" checked={waMeta} onChange={e => { setWaMeta(e.target.checked); rebuildWa(waRate, waMrp, e.target.checked); }} /> Material / Fit</label>
-            </div>
-            <textarea aria-label="WhatsApp செய்தி" value={waText} onChange={e => setWaText(e.target.value)} rows={14} style={{ ...styles.input, width: '100%', fontFamily: 'inherit', fontSize: 13, boxSizing: 'border-box' }} />
-            {waText.length > 3500 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>⚠️ செய்தி மிக நீளமானது ({waText.length} எழுத்து). WhatsApp இணைப்பு வெட்டக்கூடும் — "Copy" செய்து WhatsApp-ல் Paste செய்யவும், அல்லது குறைவான Design தேர்வு செய்து பல முறை அனுப்பவும்.</div>}
-            <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>செய்தியை இங்கேயே திருத்தலாம். Photo-க்கு: அந்த Design-ன் தனி 📲 பொத்தான் (Link) பயன்படுத்தவும்.</div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button type="button" style={styles.secondaryBtn} onClick={() => setWaOpen(false)}>மூடு</button>
-              <button type="button" style={styles.secondaryBtn} onClick={async () => { try { await navigator.clipboard.writeText(waText); notify('📋 Copy ஆனது.'); } catch { notify('Copy முடியவில்லை — செய்தியைத் தேர்ந்து Copy செய்யவும்.', 'err'); } }}>📋 Copy</button>
-              <button type="button" style={{ ...styles.primaryBtn, background: '#16a34a' }} onClick={() => { void openWhatsApp(waText); }}>📲 WhatsApp</button>
-            </div>
-          </div>
-        </Modal>
-      )}
       {zoom && <ZoomViewer items={zoom.items} start={zoom.start} onClose={() => setZoom(null)} />}
       {editing && <GalleryEditor model={editing.model} design={editing.design} onClose={() => setEditing(null)} onSaved={() => setReloadKey(k => k + 1)} />}
     </div>
   );
 }
 
-export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = false, cartKind, onOpenCart, mrpOnly = false, hideMrp = false }: { hideCostRate: boolean; hideStockQty: boolean; canEdit?: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean; hideMrp?: boolean }) {
+export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = false }: { hideCostRate: boolean; hideStockQty: boolean; canEdit?: boolean }) {
   const [tab, setTab] = useState<'garments' | 'fabrics'>('garments');
-  // Order Form page: only the garment cards (Size → Order Pcs → Add to Cart)
-  if (cartKind) return <GarmentCatalog hideStockQty={hideStockQty} canEdit={false} cartKind={cartKind} onOpenCart={onOpenCart} mrpOnly={mrpOnly} hideMrp={hideMrp} />;
   const tabBtn = (active: boolean) => ({ ...(active ? styles.primaryBtn : styles.secondaryBtn), padding: '8px 16px', fontSize: '13px' });
   return (
     <div style={styles.card}>
@@ -622,7 +540,7 @@ export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = fa
         <button type="button" onClick={() => setTab('garments')} style={tabBtn(tab === 'garments')}>👕 Garments (Model / Design)</button>
         <button type="button" onClick={() => setTab('fabrics')} style={tabBtn(tab === 'fabrics')}>🧵 Fabrics</button>
       </div>
-      {tab === 'garments' ? <GarmentCatalog hideStockQty={hideStockQty} canEdit={canEdit} cartKind={cartKind} onOpenCart={onOpenCart} mrpOnly={mrpOnly} hideMrp={hideMrp} /> : <FabricCatalog hideCostRate={hideCostRate} hideStockQty={hideStockQty} />}
+      {tab === 'garments' ? <GarmentCatalog hideStockQty={hideStockQty} canEdit={canEdit} /> : <FabricCatalog hideCostRate={hideCostRate} hideStockQty={hideStockQty} />}
     </div>
   );
 }

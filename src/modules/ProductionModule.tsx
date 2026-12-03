@@ -83,7 +83,6 @@ export default function ProductionModule({ user }: { user?: any }) {
     setBusyId(batch.id);
     const key = String(batch.id);
     let insertedChild: { table: string; code: string } | null = null;
-    let claimed: { id: any; status: string; total: any } | null = null; // the parent row, already changed by THIS move (undone if a later step fails)
     try {
       // fresh copy – the screen may be old
       const { data: cur, error: curErr } = await supabase.from('pommys_production_wip').select('*').eq('id', batch.id).limit(1);
@@ -131,11 +130,6 @@ export default function ProductionModule({ user }: { user?: any }) {
 
       if (remaining > 0) {
         // 2) partial move: create the child batch FIRST, then reduce the parent
-        // the parent is claimed FIRST, only if nobody changed it meanwhile – so two people can never move the same pieces twice
-        const { data: got, error: claimErr } = await supabase.from('pommys_production_wip').update({ total_pieces: remaining }).eq('id', b.id).eq('current_status', b.current_status).eq('total_pieces', b.total_pieces).select('id');
-        if (claimErr) throw claimErr;
-        if (!got || got.length === 0) { await load(); throw new Error('இந்த Batch-ஐ வேறொருவர் இப்போதுதான் மாற்றிவிட்டார். List புதுப்பிக்கப்பட்டது; மீண்டும் முயற்சிக்கவும்.'); }
-        claimed = { id: b.id, status: b.current_status, total: b.total_pieces };
         const childCode = await nextChildCode(base);
         if (toReady) {
           const { error } = await supabase.from('pommys_ready_stock').insert([readyRow(childCode)]);
@@ -148,21 +142,21 @@ export default function ProductionModule({ user }: { user?: any }) {
           if (error) throw error;
           insertedChild = { table: 'pommys_production_wip', code: childCode };
         }
+        const { error: updErr } = await supabase.from('pommys_production_wip').update({ total_pieces: remaining }).eq('id', b.id);
+        if (updErr) throw updErr;
         ledgerUpdates[childCode] = movBy;
         ledgerUpdates[b.batch_code] = remainBy;
         logAction(`WIP நகர்வு ${batch.batch_code}: ${pcsToMove} pcs (${fmtSizes(movBy)}) → ${newStatus}`);
         notify(`✅ ${pcsToMove} pcs → ${newStatus}${dmg > 0 ? ` (${dmg} damage பதிவு)` : ''}; ${remaining} pcs ${b.current_status}-ல் மீதம்.`);
       } else {
-        // 3) whole batch moves – claimed first (only if unchanged), then the Ready Stock row is added
-        const { data: got, error: updErr } = await supabase.from('pommys_production_wip').update({ current_status: newStatus, total_pieces: pcsToMove }).eq('id', b.id).eq('current_status', b.current_status).eq('total_pieces', b.total_pieces).select('id');
-        if (updErr) throw updErr;
-        if (!got || got.length === 0) { await load(); throw new Error('இந்த Batch-ஐ வேறொருவர் இப்போதுதான் மாற்றிவிட்டார். List புதுப்பிக்கப்பட்டது; மீண்டும் முயற்சிக்கவும்.'); }
-        claimed = { id: b.id, status: b.current_status, total: b.total_pieces };
+        // 3) whole batch moves
         if (toReady) {
           const { error } = await supabase.from('pommys_ready_stock').insert([readyRow(b.batch_code)]);
           if (error) throw error;
           insertedChild = { table: 'pommys_ready_stock', code: b.batch_code };
         }
+        const { error: updErr } = await supabase.from('pommys_production_wip').update({ current_status: newStatus, total_pieces: pcsToMove }).eq('id', b.id);
+        if (updErr) throw updErr;
         ledgerUpdates[b.batch_code] = movBy;
         logAction(`WIP நகர்வு ${batch.batch_code}: முழு Batch (${fmtSizes(movBy)}) → ${newStatus}`);
         notify(toReady ? `🎉 Batch ${b.batch_code} (${pcsToMove} pcs) Ready Stock-க்கு வந்தது!` : `✅ Batch ${b.batch_code} → ${newStatus}`);
@@ -184,7 +178,6 @@ export default function ProductionModule({ user }: { user?: any }) {
       if (insertedChild) {
         await supabase.from(insertedChild.table).delete().eq('batch_code', insertedChild.code);
       }
-      if (claimed) { try { await supabase.from('pommys_production_wip').update({ current_status: claimed.status, total_pieces: claimed.total }).eq('id', claimed.id); } catch { /* the message below tells the user to refresh */ } }
       notify(errMsg(err), 'err');
     } finally {
       setBusyId(null);

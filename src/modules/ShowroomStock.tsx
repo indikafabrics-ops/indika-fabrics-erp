@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { errMsg, supabase } from '../lib/supabase';
-import { num, downloadCsv, todayStr, money, pcs, fmtDate } from '../lib/helpers';
+import { num, downloadCsv, todayStr, money, pcs } from '../lib/helpers';
 import { loadCtx, loadAllShowrooms, saveShopMap, sumLines, erpNameFor, type Ctx, type ShopBuilt, type SLine } from '../lib/showroomStock';
 import { ADJ_TABLE, type AdjOp, type AdjAdded } from '../lib/showroomAdj';
 import { submitChange, isAdmin } from '../lib/approvals';
@@ -259,7 +259,7 @@ export default function ShowroomStock({ user, onTotals }: { user?: any; onTotals
                       <td style={{ ...styles.td, fontWeight: 'bold', color: l.qty < 0 ? '#dc2626' : undefined }}>{pcs(l.qty)}</td>
                       <td style={styles.td}>{l.missing ? '⚠️' : `₹${money(l.unit)}`}</td>
                       <td style={styles.td}>{l.missing ? '⚠️' : `₹${money(l.qty * l.unit)}`}</td><td style={styles.td}>₹{money(l.qty * l.mrp)}</td>
-                      <td style={{ ...styles.td, fontSize: 11, color: '#64748b' }}>{l.basis}{l.date ? ` • ${fmtDate(l.date)}` : ''}</td>
+                      <td style={{ ...styles.td, fontSize: 11, color: '#64748b' }}>{l.basis}{l.date ? ` • ${l.date}` : ''}</td>
                       <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>
                         {l.source === 'ERP' ? <span style={{ fontSize: 11, color: '#6d28d9' }} title="ERP Transfer வரிகளை Ready Stock பக்கத்தின் கீழுள்ள 'Showroom Transfer, Sale & Opening Log'-ல் Edit / Delete செய்யவும்">Log-ல்</span> : (
                           <>
@@ -339,7 +339,7 @@ export default function ShowroomStock({ user, onTotals }: { user?: any; onTotals
                   {cur.notCounted.map((r: AdjAdded) => (
                     <label key={r.id} style={{ display: 'flex', gap: 8, fontSize: 12, padding: '2px 0', alignItems: 'center' }}>
                       <input type="checkbox" aria-label={`கூட்டவும் ${r.item}`} checked={!!r.force} onChange={e => run(cur, { t: 'force', id: r.id, on: e.target.checked }, `கை Entry கூட்டு: ${r.item}`)} />
-                      {fmtDate(r.date)} • {r.item} {r.design} {r.size} {r.colour} • <b>{pcs(r.qty)} Pcs</b>
+                      {r.date} • {r.item} {r.design} {r.size} {r.colour} • <b>{pcs(r.qty)} Pcs</b>
                       <button type="button" style={smallBtn} onClick={() => run(cur, { t: 'delAdd', id: r.id }, `🗑️ கை Entry நீக்கம்: ${r.item}`)}>🗑️</button>
                     </label>
                   ))}
@@ -356,7 +356,7 @@ export default function ShowroomStock({ user, onTotals }: { user?: any; onTotals
               {[...forced, ...early.filter(t => !ctx.sm.force[String(t.id)])].map(t => (
                 <label key={t.id} style={{ display: 'flex', gap: 8, fontSize: 12, padding: '2px 0', cursor: 'pointer' }}>
                   <input type="checkbox" aria-label={`Busy-ல் இல்லை ${t.challan_no}`} checked={!!ctx.sm.force[String(t.id)]} onChange={e => toggleForce(String(t.id), e.target.checked)} />
-                  {fmtDate(String(t.transfer_date || '').slice(0, 10))} • {t.challan_no} • {t.model_name} {t.design_no} {t.color} {sizeLbl(t)} • <b>{t.transferred_pieces} Pcs</b> — Busy-ல் இல்லை → கூட்டவும்
+                  {String(t.transfer_date || '').slice(0, 10)} • {t.challan_no} • {t.model_name} {t.design_no} {t.color} {sizeLbl(t)} • <b>{t.transferred_pieces} Pcs</b> — Busy-ல் இல்லை → கூட்டவும்
                 </label>
               ))}
             </div>

@@ -1,4 +1,4 @@
-import { readJson, writeJson, withKvRetry } from './masterStore';
+import { readJson, writeJson } from './masterStore';
 import { parseDateLoose, parseQty } from './csv';
 
 /**
@@ -64,7 +64,7 @@ export async function loadSales(shop: string, months: string[]): Promise<SaleRow
 export const monthsOf = (ix: ShopIndex | undefined) => Array.from(new Set(Object.keys(ix?.salesDays || {}).map(monthOf))).sort();
 
 /** replaces all rows whose date lies in [from, to] by `rows`, month by month */
-export const saveSalesRange = (shop: string, from: string, to: string, rows: SaleRow[]) => withKvRetry(async () => {
+export async function saveSalesRange(shop: string, from: string, to: string, rows: SaleRow[]) {
   const months = new Set<string>([monthOf(from), monthOf(to), ...rows.map(r => monthOf(r.date))]);
   for (const m of Array.from(months).sort()) {
     const path = `${BASE}sales__${slugShop(shop)}__${m}.json`;
@@ -74,7 +74,7 @@ export const saveSalesRange = (shop: string, from: string, to: string, rows: Sal
     const add = rows.filter(r => monthOf(r.date) === m);
     await writeJson(path, { rows: [...keep, ...add] });
   }
-});
+}
 export async function removeSalesRange(shop: string, from: string, to: string) { await saveSalesRange(shop, from, to, []); }
 
 // ---------------------------------------------------------------- parsing

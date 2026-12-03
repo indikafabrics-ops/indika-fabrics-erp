@@ -191,7 +191,6 @@ function DiffTable({ rows, title }: { rows: (string | number)[][]; title: string
           <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['நிலை', 'Item', 'Design', 'Size', 'Colour', 'ERP Qty', 'புதிய Qty'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
           <tbody>{shown.slice(0, 200).map((r, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>{r.map((c, j) => <td key={j} style={styles.td}>{c}</td>)}</tr>)}</tbody>
         </TableWrap>
-      {shown.length > 200 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>⚠️ Stock வரிசைகள் — முதல் 200 மட்டும் காட்டப்படுகின்றன. மற்றவற்றைக் காண தேடல் / Filter பயன்படுத்தவும்.</div>}
       </div>
     </div>
   );

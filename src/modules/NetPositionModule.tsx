@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { errMsg } from '../lib/supabase';
-import { todayStr, money, r2, fmtDate } from '../lib/helpers';
+import { todayStr, money } from '../lib/helpers';
 import { loadStockValue, type StockValRow } from '../lib/stockValue';
 import { loadNet, saveDraft, saveSnap, deleteSnap, compute, emptySheet, sumE, type Sheet, type Entry, type Snap } from '../lib/netWorth';
 import { logAction } from '../lib/audit';
@@ -34,7 +34,7 @@ export default function NetPositionModule() {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const stockTotal = r2((stock || []).reduce((a, r) => a + r.cost, 0));
+  const stockTotal = (stock || []).reduce((a, r) => a + r.cost, 0);
   const stockMissing = (stock || []).reduce((a, r) => a + r.noCost, 0);
   const t = useMemo(() => compute(sheet, stockTotal), [sheet, stockTotal]);
   const prev = snaps[0];
@@ -136,7 +136,7 @@ export default function NetPositionModule() {
               const older = snaps[i + 1]; const d = older ? s.totals.net - older.totals.net : null;
               return (
                 <tr key={s.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                  <td style={styles.td}><b>{fmtDate(s.date)}</b></td><td style={styles.td}>{s.note || '-'}</td><td style={styles.td}>₹{money(s.totals.stock)}</td><td style={styles.td}>₹{money(s.totals.sd)}</td>
+                  <td style={styles.td}><b>{s.date}</b></td><td style={styles.td}>{s.note || '-'}</td><td style={styles.td}>₹{money(s.totals.stock)}</td><td style={styles.td}>₹{money(s.totals.sd)}</td>
                   <td style={styles.td}>₹{money(s.totals.bank + s.totals.cash)}</td><td style={styles.td}>₹{money(s.totals.sc + s.totals.loans)}</td>
                   <td style={{ ...styles.td, fontWeight: 'bold' }}>₹{money(s.totals.net)}</td>
                   <td style={{ ...styles.td, color: d === null ? '#64748b' : d >= 0 ? '#059669' : '#dc2626' }}>{d === null ? '-' : `${d >= 0 ? '▲' : '▼'} ₹${money(Math.abs(d))}`}</td>

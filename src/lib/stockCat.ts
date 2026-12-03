@@ -1,4 +1,4 @@
-import { readJson, writeJson, withKvRetry } from './masterStore';
+import { readJson, writeJson } from './masterStore';
 
 /** Ready-stock divisions (kept per batch in assets/store/stockcat.json — no database change) */
 export const STOCK_CATS = ['Main Stock', 'Online Stock', 'Existing Stock', 'Others'] as const;
@@ -15,12 +15,12 @@ export async function loadStockCats(): Promise<Record<string, StockCat>> {
   return out;
 }
 
-export const saveStockCats = (entries: Record<string, StockCat>): Promise<void> => withKvRetry(async () => {
+export async function saveStockCats(entries: Record<string, StockCat>): Promise<void> {
   const clean = Object.entries(entries).filter(([k, v]) => k && v);
   if (!clean.length) return;
   const all = await loadStockCats();
   clean.forEach(([k, v]) => { all[k] = v; });
   await writeJson(PATH, all as any);
-});
+}
 
 export const catOf = (cats: Record<string, StockCat>, code: string): StockCat => cats[code] || cats[String(code || '').replace(/(-P\d*)+$/, '')] || defaultCat(code);

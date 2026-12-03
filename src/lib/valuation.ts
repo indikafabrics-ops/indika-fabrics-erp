@@ -1,11 +1,11 @@
 import { fetchAll } from './supabase';
-import { num, r2 } from './helpers';
-import { getSettings } from './settings';
+import { num } from './helpers';
 import { designLookup, rateFor, type DesignInfo } from './masterStore';
 import { costAt, sheetFor, type CostSheet, type ValueStage } from './costSheets';
 import { baseOf, sumSizes, type SizeMap } from './sizeLedger';
 
 /** When no Cost Sheet exists: Selling price minus this % is taken as the cost */
+export const FALLBACK_DISCOUNT = 20;
 
 export const isOpening = (code?: string) => /^OPN/i.test(String(code || ''));
 
@@ -52,19 +52,19 @@ export function makeValuer(sheets: Record<string, CostSheet>, clothPc: Record<st
     const pcs = sumSizes(bySize);
     if (!(pcs > 0)) return { value: 0, missing: 0, basis: '-' };
     const c = costAt(sheetFor(sheets, model), stage);
-    if (c !== undefined) return { value: r2(c * pcs), missing: 0, basis: 'Costing' };
+    if (c !== undefined) return { value: c * pcs, missing: 0, basis: 'Costing' };
     if (stage !== 'Cloth' && batchCode) {
       const cp = clothPc[batchCode] ?? clothPc[baseOf(batchCode)];
-      if (cp > 0) return { value: r2(cp * pcs), missing: 0, basis: 'Cutting Cloth' };
+      if (cp > 0) return { value: cp * pcs, missing: 0, basis: 'Cutting Cloth' };
     }
     // Selling price - 20 % is ONLY for opening stock; new items need a Cost Sheet (or have Cutting cloth)
     if (!isOpening(batchCode)) return { value: 0, missing: pcs, basis: '-' };
     let value = 0, missing = 0;
     Object.entries(bySize).forEach(([sz, q]) => {
       const p = priceOf(model, design, sz);
-      if (p > 0) value += p * (1 - getSettings().fallbackDiscount / 100) * q; else missing += q;
+      if (p > 0) value += p * (1 - FALLBACK_DISCOUNT / 100) * q; else missing += q;
     });
-    return { value: r2(value), missing, basis: missing < pcs ? `Selling −${getSettings().fallbackDiscount}%` : '-' };
+    return { value, missing, basis: missing < pcs ? `Selling −${FALLBACK_DISCOUNT}%` : '-' };
   };
 }
 export type Valuer = ReturnType<typeof makeValuer>;

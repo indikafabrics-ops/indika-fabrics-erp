@@ -1,4 +1,4 @@
-import { readJson, writeJson, withKvRetry } from './masterStore';
+import { readJson, writeJson } from './masterStore';
 import { slugShop } from './tradeStock';
 
 /**
@@ -61,9 +61,9 @@ export function applyOp(a: AdjFile, op: AdjOp): AdjFile {
 }
 
 /** read the latest file, apply, write (so two people do not overwrite each other's earlier changes) */
-export const applyAdjOp = (key: string, op: AdjOp): Promise<void> => withKvRetry(async () => {
+export async function applyAdjOp(key: string, op: AdjOp): Promise<void> {
   const cur = await loadAdj(key);
   await writeJson(path(key), applyOp(cur, op));
-});
+}
 
 export const adjCount = (a: AdjFile) => Object.keys(a.edits).length + Object.keys(a.deleted).length;

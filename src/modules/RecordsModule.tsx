@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAll, errMsg } from '../lib/supabase';
 import { loadRequests, type ChangeRequest } from '../lib/approvals';
 import RowActions, { editableKeys } from '../components/RowActions';
-import { fmtDate, downloadCsv, todayStr } from '../lib/helpers';
-import RecycleBin from '../components/RecycleBin';
-import { EmptyRow, ErrorBanner, Loading, TableWrap, styles, useCap, MoreRow } from '../components/ui';
+import FabricIssueView from '../components/FabricIssueView';
+import { EmptyRow, ErrorBanner, Loading, TableWrap, styles } from '../components/ui';
 
 const TABLES: { table: string; label: string; show: string[] }[] = [
   { table: 'pommys_grn_bills', label: '📥 Purchase Bills (GRN)', show: ['bill_no', 'bill_date', 'supplier_name', 'bale_no'] },
@@ -33,6 +32,7 @@ export default function RecordsModule({ user }: { user: any }) {
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [mine, setMine] = useState<ChangeRequest[]>([]);
+  const [viewCut, setViewCut] = useState<any | null>(null);
   const admin = String(user?.role || '').toUpperCase() === 'ADMIN';
 
   const load = useCallback(async () => {
@@ -52,11 +52,10 @@ export default function RecordsModule({ user }: { user: any }) {
   useEffect(() => { load(); }, [load]);
 
   const cfg = TABLES.find(t => t.table === table)!;
-  const [cap, moreRows] = useCap();
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = t ? rows.filter(r => Object.values(r).some(v => typeof v !== 'object' && String(v ?? '').toLowerCase().includes(t))) : rows;
-    return f;
+    return f.slice(0, 150);
   }, [rows, q]);
   const cols = cfg.show.length ? cfg.show : rows[0] ? editableKeys(rows[0]).slice(0, 5) : [];
 
@@ -68,12 +67,10 @@ export default function RecordsModule({ user }: { user: any }) {
           {admin ? 'Admin: மாற்றம் உடனே நடக்கும்.' : 'நீங்கள் Edit / Delete கோரினால் அது Admin Login-இல் காத்திருக்கும்; Admin Approve செய்த பின்தான் நடக்கும்.'}
         </div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <select aria-label="Table தேர்வு" value={table} onChange={e => { setTable(e.target.value); setQ(''); }} style={{ ...styles.input, maxWidth: '300px' }}>
+          <select value={table} onChange={e => { setTable(e.target.value); setQ(''); }} style={{ ...styles.input, maxWidth: '300px' }}>
             {TABLES.map(t => <option key={t.table} value={t.table}>{t.label}</option>)}
           </select>
-          <input aria-label="Records தேடல்" placeholder="🔍 தேடு (Bill No, Design, Batch...)" value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, maxWidth: '300px' }} />
-          <button type="button" disabled={shown.length === 0} style={styles.secondaryBtn}
-            onClick={() => downloadCsv(`${table}-${todayStr()}.csv`, [cols, ...shown.map(r => cols.map(c => (typeof r[c] === 'object' && r[c] !== null ? '' : String(r[c] ?? ''))))])}>⬇️ CSV</button>
+          <input placeholder="🔍 தேடு (Bill No, Design, Batch...)" value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, maxWidth: '300px' }} />
         </div>
       </div>
 
@@ -88,21 +85,22 @@ export default function RecordsModule({ user }: { user: any }) {
               </tr>
             </thead>
             <tbody>
-              {shown.length === 0 ? <EmptyRow cols={cols.length + 1} text="Records இல்லை." /> : shown.slice(0, cap).map((r, i) => (
+              {shown.length === 0 ? <EmptyRow cols={cols.length + 1} text="Records இல்லை." /> : shown.map((r, i) => (
                 <tr key={r.id ?? i}>
-                  {cols.map(c => <td key={c} style={styles.td}>{typeof r[c] === 'object' ? '…' : fmtDate(r[c] ?? '-')}</td>)}
+                  {cols.map(c => <td key={c} style={styles.td}>{typeof r[c] === 'object' ? '…' : String(r[c] ?? '-')}</td>)}
                   <td style={{ ...styles.td, textAlign: 'center' }}>
+                    {table === 'pommys_cutting_batches' && <button type="button" aria-label={`Fabric Issue View ${r.batch_code}`} onClick={() => setViewCut(r)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#e0f2fe', color: '#0369a1', marginBottom: 4 }}>👁️ View</button>}
                     <RowActions user={user} table={table} row={r} label={`${cfg.label.replace(/^\S+\s/, '')} #${r.id}${r[cols[0]] ? ` (${r[cols[0]]})` : ''}`} onDone={load} />
                   </td>
                 </tr>
               ))}
-              <MoreRow cols={cols.length + 1} total={shown.length} cap={cap} onMore={moreRows} />
             </tbody>
           </TableWrap>
-          {rows.length > 150 && shown.length >= 150 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 6 }}>⚠️ முதல் 150 பதிவுகள் மட்டும் காட்டப்படுகின்றன (மொத்தம் {rows.length}). தேடல் பெட்டியில் Bill No / Batch / Design உள்ளிட்டுத் தேடவும்.</div>}
           {rows.length > shown.length && <div style={{ fontSize: '11px', color: '#64748b', marginTop: '6px' }}>முதல் 150 மட்டும் காட்டப்படுகிறது — தேடலைப் பயன்படுத்தவும்.</div>}
         </div>
       )}
+
+      {viewCut && <FabricIssueView cut={viewCut} onClose={() => setViewCut(null)} />}
 
       {!admin && mine.length > 0 && (
         <div style={styles.card}>
@@ -118,7 +116,6 @@ export default function RecordsModule({ user }: { user: any }) {
           })}
         </div>
       )}
-      {admin && <RecycleBin />}
     </div>
   );
 }

@@ -12,48 +12,7 @@ import { isNetErr, markStale } from './net';
 /** paths whose last read FAILED (not "file missing") – writing them would overwrite real data with an empty copy */
 const unsafe = new Set<string>();
 
-/**
- * JSON files live in the table  pommys_kv  (one row per file + a version number) when sql/02_kv_store.sql has been run,
- * otherwise in Storage as before. A save only goes through if the row is still at the version that was read –
- * so two people saving at the same moment can never silently erase each other.
- */
-let kvOff = false;
-const kvVer = new Map<string, number>();
-const missingTable = (e: any) => /42P01|PGRST205|PGRST202|does not exist|schema cache|Could not find/i.test(String(e?.code || '') + ' ' + String(e?.message || ''));
-async function kvRead(path: string): Promise<{ data: any; version: number } | null> {
-  if (kvOff) return null;
-  const { data, error } = await supabase.from('pommys_kv').select('data,version').eq('path', path).maybeSingle();
-  if (error) { if (missingTable(error)) { kvOff = true; return null; } throw error; }
-  return data ? { data: data.data, version: Number(data.version) } : null;
-}
-export const KV_CONFLICT_MSG = 'வேறொருவர் இப்போதுதான் இதே தகவலை மாற்றிவிட்டார். உங்கள் மாற்றம் சேமிக்கப்படவில்லை (அவர் மாற்றம் அழியவில்லை). பக்கத்தை Refresh செய்து மீண்டும் முயற்சிக்கவும்.';
-
-/** read-change-save that is repeated (on the newest data) when somebody saved the same file a moment earlier */
-export async function withKvRetry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
-  for (let i = 1; ; i++) {
-    try { return await fn(); }
-    catch (e: any) { if (i >= tries || String(e?.message) !== KV_CONFLICT_MSG) throw e; await new Promise(r => setTimeout(r, 150 * i + Math.random() * 200)); }
-  }
-}
-
 export async function readJson<T>(path: string): Promise<Record<string, T>> {
-  try {
-    const kv = await kvRead(path);
-    if (kv) {
-      kvVer.set(path, kv.version); unsafe.delete(path);
-      const o = kv.data && typeof kv.data === 'object' ? kv.data : {};
-      void cacheSet('j:' + path, JSON.stringify(o));
-      return o;
-    }
-    if (!kvOff) kvVer.set(path, 0); // not moved to the table yet → the first save creates the row
-  } catch (e: any) {
-    unsafe.add(path);
-    if (isNetErr(e)) {
-      const c = await cacheGet<string>('j:' + path);
-      if (c) { try { const p = JSON.parse(c.v); markStale(); return p && typeof p === 'object' ? p : {}; } catch { /* fall through */ } }
-    }
-    return {};
-  }
   try {
     const { data, error } = await supabase.storage.from('assets').download(path);
     if (error || !data) {
@@ -78,47 +37,10 @@ export async function readJson<T>(path: string): Promise<Record<string, T>> {
 
 export async function writeJson(path: string, obj: unknown): Promise<void> {
   if (unsafe.has(path)) throw new Error('இந்தக் கோப்பைப் படிக்க முடியவில்லை — பழைய Data அழியாமல் இருக்க Save நிறுத்தப்பட்டது. Internet சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');
-  if (!kvOff) {
-    let expected = kvVer.get(path);
-    if (expected === undefined) { const cur = await kvRead(path); expected = cur ? cur.version : 0; } // never read in this session: write on top of the latest
-    if (!kvOff) {
-      const { data, error } = await supabase.rpc('pommys_kv_write', { p_path: path, p_data: obj as any, p_expected: expected });
-      if (error) {
-        if (/KV_CONFLICT/.test(String(error.message))) { kvVer.delete(path); throw new Error(KV_CONFLICT_MSG); }
-        if (!missingTable(error)) throw error;
-        kvOff = true;
-      } else { kvVer.set(path, Number(data)); void cacheSet('j:' + path, JSON.stringify(obj)); return; }
-    }
-  }
   const blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
   const { error } = await supabase.storage.from('assets').upload(path, blob, { upsert: true, contentType: 'application/json', cacheControl: '0' });
   if (error) throw error;
   void cacheSet('j:' + path, JSON.stringify(obj));
-}
-
-// ---------------------------------------------------------------- ♻️ Recycle Bin storage (used by every delete)
-export const RECYCLE_PATH = 'catalog/recycle.json';
-export interface RecycleEntry {
-  id: string; ts: string; by: string; label: string; impact: string[];
-  kind: 'db' | 'json';
-  /** db: table + the full row */
-  table?: string; row?: any; restorable?: boolean;
-  /** json: the file, the key (or list name + id) and the removed value */
-  path?: string; key?: string; arrayKey?: string; value?: any;
-  restored?: { at: string; by: string };
-}
-let actorName: () => string = () => 'unknown';
-export const setActorNameFn = (f: () => string) => { actorName = f; };
-export const newRecycleId = () => `rb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-export const putRecycleEntry = (e: RecycleEntry): Promise<void> => withKvRetry(async () => {
-  const all = await readJson<RecycleEntry>(RECYCLE_PATH); // latest file first, so two people never overwrite each other
-  all[e.id] = e;
-  await writeJson(RECYCLE_PATH, all);
-});
-/** keeps a copy of a removed JSON master item. If the copy cannot be saved this throws and the caller must NOT delete. */
-export async function archiveJsonItem(p: { path: string; key?: string; arrayKey?: string; value: any; label: string; impact?: string[] }): Promise<void> {
-  if (p.value === undefined) return; // nothing to keep
-  await putRecycleEntry({ id: newRecycleId(), ts: new Date().toISOString(), by: actorName(), label: p.label, impact: p.impact || [], kind: 'json', path: p.path, key: p.key, arrayKey: p.arrayKey, value: p.value, restorable: true });
 }
 
 // ---------------------------------------------------------------- designs
@@ -157,7 +79,7 @@ export function designLookup(master: Record<string, DesignInfo>) {
 }
 
 /** merge details for one or more Model+Design pairs (empty values never erase existing ones) */
-export const saveDesignInfo = (entries: DesignInfo[], opts?: { replaceSizes?: boolean; replaceMedia?: boolean }): Promise<void> => withKvRetry(async () => {
+export async function saveDesignInfo(entries: DesignInfo[], opts?: { replaceSizes?: boolean; replaceMedia?: boolean }): Promise<void> {
   const master = await loadDesignMaster();
   entries.forEach(e => {
     if (!e.model) return;
@@ -182,7 +104,7 @@ export const saveDesignInfo = (entries: DesignInfo[], opts?: { replaceSizes?: bo
     };
   });
   await writeJson(DESIGN_PATH, master);
-});
+}
 
 // -------------------------------------------------------------- suppliers
 export interface SupplierDetail {
@@ -202,7 +124,7 @@ export async function loadSupplierMaster(): Promise<Record<string, SupplierDetai
   return readJson<SupplierDetail>(SUPPLIER_PATH);
 }
 
-export const saveSupplierDetail = (d: SupplierDetail): Promise<void> => withKvRetry(async () => {
+export async function saveSupplierDetail(d: SupplierDetail): Promise<void> {
   const name = d.name.trim();
   if (!name) return;
   const master = await loadSupplierMaster();
@@ -215,45 +137,10 @@ export const saveSupplierDetail = (d: SupplierDetail): Promise<void> => withKvRe
   });
   master[k] = merged;
   await writeJson(SUPPLIER_PATH, master);
-});
+}
 
 /** selling rate & MRP for one size of a design (size-wise value first, then the design's general value) */
 export function rateFor(info: DesignInfo | undefined, size: string): { price: number; mrp: number } {
   const r = info?.rates?.[size];
   return { price: Number(r?.price || info?.price || 0), mrp: Number(r?.mrp || info?.mrp || 0) };
 }
-
-// ------------------------------------------------ master edit / delete (Masters page)
-/** replaces a supplier completely (the normal save never erases a value); oldName = the name before a rename */
-export const replaceSupplier = (oldName: string | null, d: SupplierDetail): Promise<void> => withKvRetry(async () => {
-  const name = d.name.trim();
-  if (!name) throw new Error('பெயர் தேவை.');
-  const master = await loadSupplierMaster();
-  if (oldName) delete master[oldName.trim().toLowerCase()];
-  const clean: SupplierDetail = { name };
-  (['place', 'address', 'state', 'gst', 'mobile', 'email', 'contact'] as const).forEach(f => { const v = (d[f] || '').trim(); if (v) clean[f] = v; });
-  master[name.toLowerCase()] = clean;
-  await writeJson(SUPPLIER_PATH, master);
-});
-export const deleteSupplier = (name: string, impact?: string[]): Promise<void> => withKvRetry(async () => {
-  const master = await loadSupplierMaster();
-  const k = name.trim().toLowerCase();
-  await archiveJsonItem({ path: SUPPLIER_PATH, key: k, value: master[k], label: `Supplier: ${name}`, impact });
-  delete master[k];
-  await writeJson(SUPPLIER_PATH, master);
-});
-/** edits the basic details of a Model + Design (photos / swatches are kept) */
-export const replaceDesignBasics = (model: string, design: string, p: { material: string; fit: string; sizes: string; price: number; mrp: number }): Promise<void> => withKvRetry(async () => {
-  const master = await loadDesignMaster();
-  const k = designKey(model, design || '-');
-  const old = master[k] || { model, design: design || '-' };
-  master[k] = { ...old, material: p.material.trim() || undefined, fit: p.fit.trim() || undefined, sizes: p.sizes.trim() || undefined, price: p.price > 0 ? p.price : undefined, mrp: p.mrp > 0 ? p.mrp : undefined };
-  await writeJson(DESIGN_PATH, master);
-});
-export const deleteDesign = (model: string, design: string, impact?: string[]): Promise<void> => withKvRetry(async () => {
-  const master = await loadDesignMaster();
-  const k = designKey(model, design || '-');
-  await archiveJsonItem({ path: DESIGN_PATH, key: k, value: master[k], label: `Product / Design: ${model} ${design}`, impact });
-  delete master[k];
-  await writeJson(DESIGN_PATH, master);
-});

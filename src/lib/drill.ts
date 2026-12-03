@@ -1,5 +1,5 @@
 import { fetchAll } from './supabase';
-import { mergeExceptionRows, money, num, r2, r3 } from './helpers';
+import { mergeExceptionRows, money, num, r3 } from './helpers';
 import { loadCtx, loadAllShowrooms } from './showroomStock';
 import { loadBatchMeta } from './batchMeta';
 import { loadBatchNames , nameFor } from './batchNames';
@@ -27,10 +27,10 @@ export async function loadDrill(kind: DrillKind): Promise<DrillDoc> {
     const rows: Cell[][] = stock.map((s: any) => {
       const b: any = bm.get(String(s.bill_id));
       const m = num(s.available_meters);
-      return [s.item_name || '-', s.design_no || '-', s.color || '-', b?.supplier_name || '-', b?.bill_no || '-', r3(m), `₹${s.rate_per_meter || 0}`, money(r2(m * num(s.rate_per_meter))), age(s.created_at)];
+      return [s.item_name || '-', s.design_no || '-', s.color || '-', b?.supplier_name || '-', b?.bill_no || '-', r3(m), `₹${s.rate_per_meter || 0}`, money(m * num(s.rate_per_meter)), age(s.created_at)];
     });
     const tot = stock.reduce((a: number, s: any) => a + num(s.available_meters), 0);
-    const val = r2(stock.reduce((a: number, s: any) => a + r2(num(s.available_meters) * num(s.rate_per_meter)), 0));
+    const val = stock.reduce((a: number, s: any) => a + num(s.available_meters) * num(s.rate_per_meter), 0);
     return { title: 'Fabric Godown (Meters)', headers: ['Item', 'Design', 'Color', 'Supplier', 'Bill No', 'Meters', 'Rate', 'Value ₹', 'Age'], rows, footer: [`மொத்தம்: ${r3(tot)} M | மதிப்பு: ₹ ${money(val)}`], summary: `மொத்த Fabric: ${r3(tot)} M (₹ ${money(val)})` };
   }
   if (kind === 'wip') {

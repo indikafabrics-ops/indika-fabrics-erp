@@ -174,10 +174,10 @@ export function Loading({ text = 'Loading...' }: { text?: string }) {
   return <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>⏳ {text}</div>;
 }
 
-export function Modal({ children, onClose, maxWidth = 500 }: { children: ReactNode; onClose: () => void; maxWidth?: number }) {
+export function Modal({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000, padding: '16px' }}>
-      <div onClick={e => e.stopPropagation()} style={{ background: 'white', padding: '20px', borderRadius: '10px', textAlign: 'center', maxWidth: `${maxWidth}px`, width: '100%' }}>
+      <div onClick={e => e.stopPropagation()} style={{ background: 'white', padding: '20px', borderRadius: '10px', textAlign: 'center', maxWidth: '500px', width: '100%' }}>
         {children}
       </div>
     </div>
@@ -212,6 +212,10 @@ export function EmptyRow({ cols, text }: { cols: number; text: string }) {
   );
 }
 
+export function SectionTitle({ children }: { children: ReactNode }) {
+  return <h4 style={{ margin: '0 0 14px 0', color: '#0f172a' }}>{children}</h4>;
+}
+
 /** Collapsible section – keeps rarely-used set-up / import blocks out of the way */
 export function Collapsible({ title, children, defaultOpen = false, hint }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; hint?: string }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -223,19 +227,5 @@ export function Collapsible({ title, children, defaultOpen = false, hint }: { ti
       </button>
       {open && <div style={{ padding: '0 0 4px' }}>{children}</div>}
     </div>
-  );
-}
-
-/** Large lists render only the first `cap` rows (phone / old PC stay fast); "மேலும் காட்டு" adds more. Filtering and CSV still use every row. */
-export function useCap(step = 100): [number, () => void, () => void] {
-  const [cap, setCap] = useState(step);
-  return [cap, () => setCap(c => c + step), () => setCap(step)];
-}
-export function MoreRow({ cols, total, cap, onMore }: { cols: number; total: number; cap: number; onMore: () => void }) {
-  if (total <= cap) return null;
-  return (
-    <tr><td colSpan={cols} style={{ textAlign: 'center', padding: 10, fontSize: 12, color: '#64748b' }}>
-      {cap} / {total} காட்டப்படுகிறது — <button type="button" onClick={onMore} style={{ ...styles.secondaryBtn, padding: '4px 12px' }}>மேலும் காட்டு</button> (தேடினால் மற்றவை கிடைக்கும்)
-    </td></tr>
   );
 }

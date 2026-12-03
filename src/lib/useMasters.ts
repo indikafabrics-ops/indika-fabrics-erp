@@ -3,7 +3,6 @@ import { fetchAll } from './supabase';
 import { DEFAULT_MODELS, PRESET_COLORS, PRESET_FITS, PRESET_SIZES, type ShowroomRecord } from './constants';
 import { uniqueSorted, parseModelLabel } from './helpers';
 import { loadBatchNames, uniqueNames } from './batchNames';
-import { loadLists, type Lists } from './lists';
 import { loadDesignMaster, loadSupplierMaster, splitSizes, type DesignInfo, type SupplierDetail } from './masterStore';
 
 export interface SupplierInfo {
@@ -40,8 +39,6 @@ export interface Masters {
   itemSpecs: Record<string, any>;
   /** latest rate used for each tailor */
   tailorRates: Record<string, number>;
-  /** Transport names (Masters → Transport) */
-  transports: string[];
   reload: () => Promise<void>;
 }
 
@@ -70,7 +67,6 @@ const EMPTY: Masters = {
   showroomNames: [],
   itemSpecs: {},
   tailorRates: {},
-  transports: [],
   reload: async () => {}
 };
 
@@ -85,7 +81,6 @@ export function useMasters(): Masters {
 
   const load = useCallback(async () => {
     const [supplierDetails, designMaster, batchNames] = await Promise.all([loadSupplierMaster(), loadDesignMaster(), loadBatchNames().catch(() => ({} as Record<string, string>))]);
-    const extra: Lists = await loadLists().catch(() => ({} as Lists));
     const [bills, fabric, ready, cutting, showrooms, tailor, trims, wip, trf] = await Promise.all([
       safe(fetchAll('pommys_grn_bills', 'id,supplier_name,supplier_place,gst_number')),
       safe(fetchAll('pommys_fabric_stock', 'id,item_name,quality,fabric_width,meter_fold,design_no,color,rate_per_meter,gst_percentage')),
@@ -159,25 +154,24 @@ export function useMasters(): Masters {
       designMaster,
       batchNames,
       localNames: uniqueNames(batchNames),
-      fits: uniqueSorted([...PRESET_FITS, ...Object.values(designMaster).map(d => d.fit || ''), ...(extra.fit || [])]),
-      materials: uniqueSorted([...fabric.map(f => f.item_name), ...Object.values(designMaster).map(d => d.material || ''), ...(extra.material || [])]),
+      fits: uniqueSorted([...PRESET_FITS, ...Object.values(designMaster).map(d => d.fit || '')]),
+      materials: uniqueSorted([...fabric.map(f => f.item_name), ...Object.values(designMaster).map(d => d.material || '')]),
       supplierNames: suppliers.map(s => s.name),
-      itemNames: uniqueSorted([...fabric.map(f => f.item_name), ...(extra.item || [])]),
+      itemNames: uniqueSorted(fabric.map(f => f.item_name)),
       qualities: uniqueSorted(fabric.map(f => f.quality)),
       widths: uniqueSorted(fabric.map(f => f.fabric_width)),
       folds: uniqueSorted(fabric.map(f => f.meter_fold)),
       designs: uniqueSorted([...fabric.map(f => f.design_no), ...ready.map(r => r.design_no), ...trf.map(t => t.design_no), ...pairs.map(p => p.design)].filter(d => d && d !== '-')),
       designsFor,
-      colors: uniqueSorted([...PRESET_COLORS, ...(extra.colour || []), ...fabric.map(f => f.color), ...ready.map(r => r.color), ...trf.map(t => t.color), ...wipParts.map(w => w.color)].filter(c => c && c !== '-')),
-      models: uniqueSorted([...DEFAULT_MODELS, ...(extra.model || []), ...cutting.map(c => c.product_model), ...readyModels, ...extraModels]),
-      sizes: uniqueSorted([...PRESET_SIZES, ...(extra.size || []), ...Object.values(designMaster).flatMap(d => splitSizes(d.sizes))]),
-      tailors: uniqueSorted([...Object.keys(tailorRates), ...(extra.tailor || [])]),
-      trimNames: uniqueSorted([...trims.map(t => t.item_name), ...(extra.trim || [])]),
+      colors: uniqueSorted([...PRESET_COLORS, ...fabric.map(f => f.color), ...ready.map(r => r.color), ...trf.map(t => t.color), ...wipParts.map(w => w.color)].filter(c => c && c !== '-')),
+      models: uniqueSorted([...DEFAULT_MODELS, ...cutting.map(c => c.product_model), ...readyModels, ...extraModels]),
+      sizes: uniqueSorted([...PRESET_SIZES, ...Object.values(designMaster).flatMap(d => splitSizes(d.sizes))]),
+      tailors: uniqueSorted(Object.keys(tailorRates)),
+      trimNames: uniqueSorted(trims.map(t => t.item_name)),
       showrooms: showrooms as ShowroomRecord[],
       showroomNames,
       itemSpecs,
       tailorRates,
-      transports: uniqueSorted(extra.transport || []),
       reload: async () => {}
     });
   }, []);

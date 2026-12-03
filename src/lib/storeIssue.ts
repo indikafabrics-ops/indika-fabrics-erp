@@ -1,4 +1,4 @@
-import { readJson, writeJson, withKvRetry } from './masterStore';
+import { readJson, writeJson } from './masterStore';
 
 /**
  * Store Room → Tailor / outside Jobwork issues (no database change – Storage JSON  store/issues.json).
@@ -20,12 +20,12 @@ export async function loadIssues(): Promise<IssueStore> {
 }
 
 /** re-reads the latest file, applies `fn`, writes (two people never overwrite each other's entries) */
-export const updateIssues = (fn: (s: IssueStore) => IssueStore): Promise<IssueStore> => withKvRetry(async () => {
+export async function updateIssues(fn: (s: IssueStore) => IssueStore): Promise<IssueStore> {
   const cur = await loadIssues();
   const next = fn(cur);
   await writeJson(PATH, next);
   return next;
-});
+}
 
 export const newIssueId = () => `ti-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 

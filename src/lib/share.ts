@@ -1,5 +1,4 @@
 import { downloadCsv, todayStr, fmtDate, fmtDatesIn } from './helpers';
-import { askWhatsAppNumber } from './waPhone';
 
 export type Cell = string | number;
 export interface ShareDoc {
@@ -19,7 +18,7 @@ export interface ShareDoc {
 }
 
 /** every date inside a document is shown as DD-MM-YYYY (print, WhatsApp text and Excel/CSV) */
-export const withDmy = (doc: ShareDoc): ShareDoc => ({
+const withDmy = (doc: ShareDoc): ShareDoc => ({
   ...doc,
   title: fmtDatesIn(doc.title),
   subtitle: doc.subtitle === undefined ? undefined : fmtDatesIn(doc.subtitle),
@@ -74,13 +73,9 @@ export const cleanPhone = (p?: string): string => {
   return d.length >= 11 ? d : '';
 };
 
-/** asks "which number?" first (saved number = suggestion only); `ask:false` sends straight away */
-export async function openWhatsApp(text: string, phone?: string, ask = true): Promise<boolean> {
-  let use = phone;
-  if (ask) { const r = await askWhatsAppNumber(phone, ''); if (r === null) return false; use = r; }
-  const ph = cleanPhone(use);
+export function openWhatsApp(text: string, phone?: string) {
+  const ph = cleanPhone(phone);
   window.open(`https://wa.me/${ph}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
-  return true;
 }
 
 export function exportDocCsv(rawDoc: ShareDoc) {
