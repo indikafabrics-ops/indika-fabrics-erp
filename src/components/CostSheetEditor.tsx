@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
 import { fetchAll } from '../lib/supabase';
-import { money, num, parseModelLabel } from '../lib/helpers';
+import { fmtDate, money, num, parseModelLabel } from '../lib/helpers';
 import { COST_STAGES, SAMPLE_LINES, clothCost, cutToPack, totalCost, loadCostSheets, saveCostSheet, deleteCostSheet, modelKey, stageSum, type CostLine, type CostSheet } from '../lib/costSheets';
 import { askDelete } from '../lib/deleteGuard';
 import { costSheetImpact } from '../lib/impact';
 import { Field, Modal, notify, styles } from './ui';
+import ShareBar from './ShareBar';
+import type { ShareDoc } from '../lib/share';
+
+/** saved time is UTC; show the local (IST) calendar day */
+const dOf = (iso?: string) => { const d = new Date(String(iso || '')); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-CA'); };
 
 export default function CostSheetEditor() {
   const [sheets, setSheets] = useState<Record<string, CostSheet>>({});
@@ -68,6 +73,26 @@ export default function CostSheetEditor() {
   };
   const missing = models.filter(m => !sheets[modelKey(m)]);
 
+  const sortedSheets = (Object.values(sheets) as CostSheet[]).sort((a, b) => a.model.localeCompare(b.model));
+  const listDoc: ShareDoc = {
+    title: 'Cost Sheets', subtitle: `${sortedSheets.length} Models`,
+    headers: ['S.No', 'Model', 'Cloth ₹', 'Cut to Pack ₹', 'Costing ₹', 'தேதி'],
+    rows: sortedSheets.map((x, i) => [i + 1, x.model, money(clothCost(x)), money(cutToPack(x)), money(totalCost(x)), x.updated ? fmtDate(dOf(x.updated)) : '-'])
+  };
+  const viewDoc = (v: CostSheet): ShareDoc => {
+    const rows: (string | number)[][] = []; let n = 0;
+    COST_STAGES.forEach(st => {
+      const ls = v.lines.filter(l => l.stage === st);
+      ls.forEach(l => rows.push([++n, st, l.name, money(num(l.rate))]));
+      if (ls.length) rows.push(['', st, `${st} மொத்தம்`, money(stageSum(v, st))]);
+    });
+    return {
+      title: `${v.model} — Cost Sheet`,
+      subtitle: `Consumption ${v.consumption} m/Pc × ₹ ${money(v.clothRate)} = Cloth ₹ ${money(clothCost(v))}${v.updated ? ` • ${fmtDate(dOf(v.updated))}` : ''}`,
+      headers: ['S.No', 'Stage', 'Item', 'Rate ₹'], rows,
+      footer: [`Cut to Pack: ₹ ${money(cutToPack(v))}`, `மொத்த Costing: ₹ ${money(totalCost(v))}`]
+    };
+  };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {missing.length > 0 && (
@@ -117,14 +142,17 @@ export default function CostSheetEditor() {
       </div>
       <button type="button" disabled={busy} onClick={save} style={styles.primaryBtn}>{busy ? 'சேமிக்கிறது…' : '💾 Cost Sheet சேமி'}</button>
 
-      <h4 style={{ margin: '8px 0 0 0' }}>சேமித்த Cost Sheet-கள்</h4>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+        <h4 style={{ margin: 0 }}>சேமித்த Cost Sheet-கள்</h4>
+        <ShareBar doc={listDoc} />
+      </div>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-        <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Model', 'Cloth', 'Cut to Pack', 'Costing', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+        <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['S.No', 'Model', 'Cloth', 'Cut to Pack', 'Costing', 'தேதி', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
         <tbody>
-          {Object.values(sheets).length === 0 && <tr><td style={styles.td} colSpan={5}>இன்னும் எதுவும் இல்லை.</td></tr>}
-          {Object.values(sheets).sort((a, b) => a.model.localeCompare(b.model)).map(s => (
+          {Object.values(sheets).length === 0 && <tr><td style={styles.td} colSpan={7}>இன்னும் எதுவும் இல்லை.</td></tr>}
+          {sortedSheets.map((s, idx) => (
             <tr key={s.model} style={{ borderBottom: '1px solid #e2e8f0' }}>
-              <td style={styles.td}><b>{s.model}</b></td><td style={styles.td}>₹ {money(clothCost(s))}</td><td style={styles.td}>₹ {money(cutToPack(s))}</td><td style={styles.td}><b>₹ {money(totalCost(s))}</b></td>
+              <td style={styles.td}>{idx + 1}</td><td style={styles.td}><b>{s.model}</b></td><td style={styles.td}>₹ {money(clothCost(s))}</td><td style={styles.td}>₹ {money(cutToPack(s))}</td><td style={styles.td}><b>₹ {money(totalCost(s))}</b></td><td style={styles.td}>{s.updated ? fmtDate(dOf(s.updated)) : '-'}</td>
               <td style={styles.td}><button type="button" title="பார்க்க" style={styles.secondaryBtn} onClick={() => setView(s)}>👁️</button> <button type="button" title="திருத்த" style={styles.secondaryBtn} onClick={() => { edit(s.model); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>✏️</button> <button type="button" style={styles.dangerBtn} onClick={() => del(s.model)}>🗑️</button></td>
             </tr>
           ))}
@@ -148,10 +176,10 @@ export default function CostSheetEditor() {
             <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 10, borderRadius: 8, fontSize: 14 }}>
               Cut to Pack: <b>₹ {money(cutToPack(view))}</b><br />
               <span style={{ color: '#059669' }}>மொத்த Costing: <b>₹ {money(totalCost(view))}</b></span>
-              {view.updated && <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>கடைசி மாற்றம்: {String(view.updated).slice(0, 10)}</div>}
+              {view.updated && <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>கடைசி மாற்றம்: {fmtDate(dOf(view.updated))}</div>}
             </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              <button type="button" style={styles.primaryBtn} onClick={() => { edit(view.model); setView(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>✏️ திருத்து</button>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <ShareBar doc={viewDoc(view)} />
               <button type="button" style={styles.secondaryBtn} onClick={() => setView(null)}>மூடு</button>
             </div>
           </div>
