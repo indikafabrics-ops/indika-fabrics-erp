@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { once } from '../lib/once';
 import { submitChange, isAdmin } from '../lib/approvals';
 import { saveSizeUpdates, NO_SIZE, sortSizes, type SizeMap } from '../lib/sizeLedger';
 import { saveDesignInfo, type DesignInfo } from '../lib/masterStore';
@@ -9,6 +10,9 @@ import { num } from '../lib/helpers';
 import { PRESET_FITS, PRESET_SIZES } from '../lib/constants';
 import { GalleryEditor } from './GallerySlots';
 import { Modal, notify, styles } from './ui';
+
+/** defined OUTSIDE the editor: a component created inside it is a new component on every key press, so the input lost focus after each letter */
+const L = ({ t, children }: { t: string; children: any }) => <div><label style={{ ...styles.label, fontSize: '11px' }}>{t}</label>{children}</div>;
 
 interface SzRow { size: string; qty: string; price: string; mrp: string }
 
@@ -43,7 +47,7 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
   const total = rows.reduce((s, r) => s + Math.max(0, Math.floor(num(r.qty))), 0);
   const setRow = (i: number, k: keyof SzRow, v: string) => setRows(p => p.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
 
-  const save = async () => {
+  const save = once('ReadyEdit.tsx:save:46', async () => {
     const used = rows.filter(r => num(r.qty) > 0 || r.size.trim());
     const labels = used.map(r => r.size.trim());
     if (used.length > 1 && labels.some(l => !l)) return notify('பல Size இருந்தால் ஒவ்வொரு வரிக்கும் Size பெயர் போடவும்.', 'err');
@@ -92,21 +96,20 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
     } catch (err: any) {
       notify('Edit தோல்வி: ' + errMsg(err), 'err');
     } finally { setBusy(false); }
-  };
+  });
 
-  const delAll = async () => {
+  const delAll = once('ReadyEdit.tsx:delAll:97', async () => {
     if (!window.confirm(admin ? `"${row.batch_code}" முழு Batch-ஐயும் (எல்லா Size) Delete செய்யவா?` : 'முழு Batch Delete செய்ய Admin-இடம் கோரிக்கை அனுப்பவா?')) return;
     setBusy(true);
     try {
       const r = await submitChange(user, { action: 'delete', table: 'pommys_ready_stock', rowId: row.id, label: `Ready Stock ${row.batch_code} (${row.model_name})`, before: row });
-      if (r === 'done') { try { await saveSizeUpdates({ [String(row.batch_code)]: null }); } catch { /* optional */ } }
+      // the Size split is kept on purpose: if this delete is restored from the Recycle Bin the sizes come back with it
       logAction(`Ready Stock Delete ${r === 'done' ? 'செய்யப்பட்டது' : 'கோரிக்கை'}: ${row.batch_code}`);
       notify(r === 'done' ? '✅ Delete முடிந்தது.' : '📨 Delete கோரிக்கை Admin ஒப்புதலுக்கு அனுப்பப்பட்டது.', r === 'done' ? 'ok' : 'info');
       onDone(); onClose();
     } catch (err: any) { notify('Delete தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
+  });
 
-  const L = ({ t, children }: { t: string; children: any }) => <div><label style={{ ...styles.label, fontSize: '11px' }}>{t}</label>{children}</div>;
   return (
     <>
       <Modal onClose={onClose}>

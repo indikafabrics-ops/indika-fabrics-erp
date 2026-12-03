@@ -6,6 +6,7 @@ export function normalizeRole(rawRole: any): UserRole {
   if (upper === 'ADMIN') return 'ADMIN';
   if (upper === 'OFFICE') return 'OFFICE';
   if (upper === 'SALESMAN') return 'SALESMAN';
+  if (upper === 'SHOWROOM') return 'SHOWROOM';
   return 'CUSTOMER';
 }
 
@@ -27,13 +28,11 @@ export const num = (v: any): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** round money to paise (2 decimals) – use for every rupee amount that is stored, added or printed */
+export const r2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+
 /** round to 3 decimals – avoids 0.1+0.2 style float noise in meters */
 export const r3 = (n: number): number => Math.round(n * 1000) / 1000;
-
-export const fmt = (n: any, digits = 2): string => {
-  const v = num(n);
-  return String(Math.round(v * Math.pow(10, digits)) / Math.pow(10, digits));
-};
 
 export const money = (n: any): string =>
   num(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -85,9 +84,15 @@ export function parseModelLabel(label: string): { model: string; design: string;
   return { model: (m[1] || text).trim(), design, color: (m[3] || '-').trim(), ...(size ? { size } : {}) };
 }
 
+// CSV-injection guard: a text cell starting with = + @ tab CR (or - followed by a non-number) could run as an Excel formula.
+function csvSafe(v: string | number): string {
+  if (typeof v === 'number') return String(v);
+  const t = fmtDatesIn(String(v ?? ''));
+  return /^[=+@\t\r]/.test(t) || /^-[^\d\s.]/.test(t) ? "'" + t : t;
+}
 export function downloadCsv(filename: string, rows: (string | number)[][]) {
   const csv = rows
-    .map(r => r.map(v => `"${fmtDatesIn(String(v ?? '')).replace(/"/g, '""')}"`).join(','))
+    .map(r => r.map(v => `"${csvSafe(v).replace(/"/g, '""')}"`).join(','))
     .join('\r\n');
   // BOM so Excel opens Tamil / special characters correctly
   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });

@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, archiveJsonItem, withKvRetry } from './masterStore';
 import { num } from './helpers';
 
 /**
@@ -26,16 +26,17 @@ export const SAMPLE_LINES: CostLine[] = [
 export async function loadCostSheets(): Promise<Record<string, CostSheet>> {
   return readJson<CostSheet>(PATH);
 }
-export async function saveCostSheet(s: CostSheet): Promise<void> {
+export const saveCostSheet = (s: CostSheet): Promise<void> => withKvRetry(async () => {
   const all = await readJson<CostSheet>(PATH); // re-read so two people do not overwrite each other
   all[modelKey(s.model)] = { ...s, model: s.model.trim(), updated: new Date().toISOString() };
   await writeJson(PATH, all);
-}
-export async function deleteCostSheet(model: string): Promise<void> {
+});
+export const deleteCostSheet = (model: string, impact?: string[]): Promise<void> => withKvRetry(async () => {
   const all = await readJson<CostSheet>(PATH);
+  await archiveJsonItem({ path: PATH, key: modelKey(model), value: all[modelKey(model)], label: `Cost Sheet: ${model}`, impact });
   delete all[modelKey(model)];
   await writeJson(PATH, all);
-}
+});
 
 export const clothCost = (s: CostSheet) => num(s.consumption) * num(s.clothRate);
 export const stageSum = (s: CostSheet, st: CostStage) => s.lines.filter(l => l.stage === st).reduce((a, l) => a + num(l.rate), 0);

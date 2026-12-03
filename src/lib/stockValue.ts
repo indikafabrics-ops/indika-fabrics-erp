@@ -1,5 +1,5 @@
 import { fetchAll } from './supabase';
-import { num, parseModelLabel } from './helpers';
+import { num, r2, parseModelLabel } from './helpers';
 import { loadDesignMaster } from './masterStore';
 import { loadCostSheets, type ValueStage } from './costSheets';
 import { loadClothPerPc, makeValuer } from './valuation';
@@ -22,7 +22,7 @@ export async function loadStockValue(): Promise<StockValRow[]> {
   const meta = await loadBatchMeta(wip.map((w: any) => ({ batch_code: w.batch_code, model_name: w.model_name })));
   const valuer = makeValuer(sheets, clothPc, designs);
   const rows: StockValRow[] = [];
-  rows.push({ label: '🧵 Cloth (Fabric Godown)', qty: Math.round(fabric.reduce((a: number, f: any) => a + num(f.available_meters), 0) * 100) / 100 + ' M', cost: fabric.reduce((a: number, f: any) => a + num(f.available_meters) * num(f.rate_per_meter), 0), noCost: fabric.filter((f: any) => !(num(f.rate_per_meter) > 0)).reduce((a: number, f: any) => a + num(f.available_meters), 0) });
+  rows.push({ label: '🧵 Cloth (Fabric Godown)', qty: Math.round(fabric.reduce((a: number, f: any) => a + num(f.available_meters), 0) * 100) / 100 + ' M', cost: r2(fabric.reduce((a: number, f: any) => a + r2(num(f.available_meters) * num(f.rate_per_meter)), 0)), noCost: fabric.filter((f: any) => !(num(f.rate_per_meter) > 0)).reduce((a: number, f: any) => a + num(f.available_meters), 0) });
   WIP_STAGES.forEach(st => {
     let cost = 0, pcs = 0, noCost = 0;
     wip.filter((w: any) => w.current_status === st).forEach((w: any) => {

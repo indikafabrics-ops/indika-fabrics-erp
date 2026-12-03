@@ -1,8 +1,9 @@
 import { useMemo, useState, type ChangeEvent } from 'react';
+import { once } from '../lib/once';
 import { supabase, fetchAll, errMsg } from '../lib/supabase';
 import { readTableFile } from '../lib/xlsx';
 import { parseCsv, parseDateLoose, parseQty } from '../lib/csv';
-import { computeShowroomLines, computeShowroomSizeLines, type ShowroomSizeLine, num, todayStr } from '../lib/helpers';
+import { computeShowroomLines, computeShowroomSizeLines, type ShowroomSizeLine, num, todayStr, fmtDate } from '../lib/helpers';
 import { notify, styles } from '../components/ui';
 
 const MAP_KEY = 'pommys_busy_item_map';
@@ -221,7 +222,7 @@ export default function BusyImport({ showrooms, onDone }: { showrooms: string[];
   }, [rows, lines, sizeLines]);
   const okCount = checked.filter(c => c.ok).length;
 
-  const doImport = async () => {
+  const doImport = once('BusyImport.tsx:doImport:224', async () => {
     const todo = checked.filter(c => c.ok).map(c => c.r);
     if (todo.length === 0) return notify('இறக்குமதி செய்ய ஒரு வரியும் தயாராக இல்லை.', 'err');
     if (!window.confirm(`${todo.length} விற்பனை வரிகளை Showroom Stock-ல் இருந்து குறைக்கவா?`)) return;
@@ -259,7 +260,7 @@ export default function BusyImport({ showrooms, onDone }: { showrooms: string[];
     } finally {
       setBusy(false);
     }
-  };
+  });
 
   const colSel = (k: string, label: string) => (
     <div>
@@ -327,7 +328,7 @@ export default function BusyImport({ showrooms, onDone }: { showrooms: string[];
                   <tbody>
                     {checked.map(({ r, ok, why }) => (
                       <tr key={r.id} style={{ borderBottom: '1px solid #e2e8f0', background: ok ? undefined : '#fef2f2' }}>
-                        <td style={styles.td}>{r.date}{r.dateGuess ? ' ⚠️' : ''}</td>
+                        <td style={styles.td}>{fmtDate(r.date)}{r.dateGuess ? ' ⚠️' : ''}</td>
                         <td style={styles.td}>{r.item}</td>
                         <td style={styles.td}>{r.size || '-'}</td>
                         <td style={styles.td}><b>{r.qty}</b></td>

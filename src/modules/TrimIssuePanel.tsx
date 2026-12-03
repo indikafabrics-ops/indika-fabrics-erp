@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { once } from '../lib/once';
 import { supabase, fetchAll, errMsg } from '../lib/supabase';
 import { useMasters } from '../lib/useMasters';
 import { num, todayStr, fmtDate, uniqueSorted, pcs } from '../lib/helpers';
@@ -62,7 +63,7 @@ export default function TrimIssuePanel({ trims, user, onStockChanged }: { trims:
   const trim = trims.find(t => String(t.item_name).trim().toLowerCase() === item.trim().toLowerCase());
   const batchLabel = (b: any) => `${b.batch_code}${nameFor(names, b.batch_code) ? ` (${nameFor(names, b.batch_code)})` : ''}${b.model_name ? ` | ${b.model_name}` : ''}`;
 
-  const submit = async (e: FormEvent) => {
+  const submit = once('TrimIssuePanel.tsx:submit:65', async (e: FormEvent) => {
     e.preventDefault();
     const p = party.trim(), w = work.trim(), q = num(qty);
     if (!p) return notify(kind === 'Tailor' ? 'Tailor தேர்வு செய்யவும்.' : 'Jobwork நபர் / நிறுவனம் தேர்வு செய்யவும்.', 'err');
@@ -94,7 +95,7 @@ export default function TrimIssuePanel({ trims, user, onStockChanged }: { trims:
       }
       notify('Issue சேமிக்க முடியவில்லை: ' + errMsg(e2), 'err');
     } finally { setSaving(false); }
-  };
+  });
 
   const reverse = async (i: TrimIssue) => {
     if (!window.confirm(`${i.item} ${i.qty} ${i.unit} (${i.party}, ${i.work}) Issue-ஐ ரத்து செய்து Stock-ல் திரும்பச் சேர்க்கவா?`)) return;

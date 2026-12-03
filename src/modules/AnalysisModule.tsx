@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAll, errMsg } from '../lib/supabase';
-import { baseBatchCode, money, num, r3, todayStr } from '../lib/helpers';
+import { baseBatchCode, money, num, r2, r3, todayStr } from '../lib/helpers';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { loadDesignMaster, designLookup, loadSupplierMaster } from '../lib/masterStore';
 import { loadAlerts, type AlertCard } from '../lib/alerts';
@@ -61,7 +61,7 @@ function timeline(d: Data, code: string, endPct = 50, basis: Basis = 'actual') {
     const rate = num(s?.rate_per_meter); fabricCost += num(f.issueMeters) * rate;
     return [f.item_name || s?.item_name || '-', f.design_no || '-', f.color || '-', b?.supplier_name || '-', b?.bill_no || '-', dateOf(b?.bill_date), `${r3(num(f.issueMeters))} M`, `₹${rate}`];
   });
-  const wages = tail.reduce((a, t) => a + num(t.pieces) * num(t.rate_per_pc), 0);
+  const wages = r2(tail.reduce((a, t) => a + r2(num(t.pieces) * num(t.rate_per_pc)), 0));
   const first = fabrics[0] || {};
   const price = d.price(c?.product_model, first.design_no || '-');
   // ---- End Bit credit, Actual and Fixed consumption
@@ -225,7 +225,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
     data.bills.forEach(b => { const k = String(b.supplier_name); const c = map.get(k) || { name: k, bills: [] }; c.bills.push(b); map.set(k, c); });
     return Array.from(map.values()).map(s => {
       const items = data.stock.filter(x => s.bills.some(b => String(b.id) === String(x.bill_id)));
-      const value = items.reduce((a, x) => { const base = num(x.total_meters) * num(x.rate_per_meter); return a + base + (base * num(x.gst_percentage)) / 100; }, 0);
+      const value = items.reduce((a, x) => { const base = r2(num(x.total_meters) * num(x.rate_per_meter)); return a + base + r2((base * num(x.gst_percentage)) / 100); }, 0);
       return { ...s, meters: items.reduce((a, x) => a + num(x.total_meters), 0), value, items, last: s.bills.map(b => dateOf(b.bill_date)).sort().pop() || '' };
     }).sort((a, b) => b.value - a.value);
   }, [data]);
@@ -273,7 +273,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '12px' }}>
             <input type="date" value={date} onChange={e => setDate(e.target.value)} style={{ ...styles.input, maxWidth: '180px' }} />
             <ShareBar doc={{ title: `Daily Summary — ${date}`, headers: ['வகை', 'விவரம்', 'அளவு'], rows: daily.rows, summary: daily.summary, footer: [daily.summary] }} />
-            <button type="button" onClick={() => openWhatsApp(docToText({ title: `Daily Summary ${date}`, headers: [], rows: daily.rows, summary: daily.summary }))} style={{ ...styles.secondaryBtn }}>📲 என் WhatsApp-க்கு</button>
+            <button type="button" onClick={() => void openWhatsApp(docToText({ title: `Daily Summary ${date}`, headers: [], rows: daily.rows, summary: daily.summary }))} style={{ ...styles.secondaryBtn }}>📲 என் WhatsApp-க்கு</button>
           </div>
           <div style={{ background: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '8px', padding: '10px', marginBottom: '10px', fontWeight: 'bold', color: '#1e3a8a' }}>{daily.summary}</div>
           <TableWrap minWidth={520}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{['வகை', 'விவரம்', 'அளவு'].map(th)}</tr></thead>

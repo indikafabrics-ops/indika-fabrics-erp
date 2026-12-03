@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { once } from '../lib/once';
 import { saveBatchNames } from '../lib/batchNames';
 import { notify, styles } from './ui';
 
@@ -7,14 +8,14 @@ export default function LocalNameEdit({ code, name, options, onSaved }: { code: 
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(name);
   const [busy, setBusy] = useState(false);
-  const save = async () => {
+  const save = once('LocalNameEdit.tsx:save:10', async () => {
     const t = v.trim();
     if (!t) return notify('Local Name காலியாக இருக்கக் கூடாது.', 'err');
     setBusy(true);
     try { await saveBatchNames({ [code]: t }); onSaved(t); setEdit(false); notify('Local Name சேமிக்கப்பட்டது.', 'ok'); }
     catch (e: any) { notify('சேமிக்க முடியவில்லை: ' + (e?.message || e), 'err'); }
     finally { setBusy(false); }
-  };
+  });
   if (!edit) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>

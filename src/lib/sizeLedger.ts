@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, withKvRetry } from './masterStore';
 import { fetchAll } from './supabase';
 import { num } from './helpers';
 
@@ -20,7 +20,7 @@ export async function loadSizeLedger(): Promise<Record<string, SizeMap>> {
 }
 
 /** null removes the entry */
-export async function saveSizeUpdates(updates: Record<string, SizeMap | null>): Promise<void> {
+export const saveSizeUpdates = (updates: Record<string, SizeMap | null>): Promise<void> => withKvRetry(async () => {
   const keys = Object.keys(updates);
   if (keys.length === 0) return;
   const all = await readJson<any>(PATH);
@@ -30,7 +30,7 @@ export async function saveSizeUpdates(updates: Record<string, SizeMap | null>): 
     else all[k] = Object.fromEntries(Object.entries(v).filter(([, n]) => n > 0));
   });
   await writeJson(PATH, all);
-}
+});
 
 export async function loadCutSizes(): Promise<Record<string, SizeMap>> {
   const cut = await fetchAll('pommys_cutting_batches', 'batch_code,size_pieces_json', undefined, 'batch_code');
@@ -71,12 +71,14 @@ export function sizesFor(code: string, total: number, ledger: Record<string, Siz
 
 export const sumSizes = (m: SizeMap) => Object.values(m).reduce((a, b) => a + num(b), 0);
 
-const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', 'Free', 'Free Size'];
+const SIZE_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', '6XL', '7XL', 'FREE', 'FREE SIZE'];
+/** XS, S, M, L, XL, XXL, 3XL, 4XL, 5XL … then number sizes 1, 2, 3 … 28, 30, 32 in ascending order */
 export const sortSizes = (a: string, b: string) => {
-  const ia = SIZE_ORDER.indexOf(a), ib = SIZE_ORDER.indexOf(b);
+  const ka = String(a).trim().toUpperCase(), kb = String(b).trim().toUpperCase();
+  const ia = SIZE_ORDER.indexOf(ka), ib = SIZE_ORDER.indexOf(kb);
   if (ia >= 0 && ib >= 0) return ia - ib;
   if (ia >= 0) return -1;
   if (ib >= 0) return 1;
-  return a.localeCompare(b, undefined, { numeric: true });
+  return String(a).localeCompare(String(b), undefined, { numeric: true });
 };
 export const fmtSizes = (m: SizeMap) => Object.keys(m).sort(sortSizes).map(k => `${k}:${m[k]}`).join('  ');

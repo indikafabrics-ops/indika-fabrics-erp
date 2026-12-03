@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase, fetchAll, errMsg } from '../lib/supabase';
+import { once } from '../lib/once';
+import { supabase, fetchAll, errMsg, adjustFabric } from '../lib/supabase';
 import { useMasters } from '../lib/useMasters';
 import { num, r3 } from '../lib/helpers';
 import { SelectNew, notify, styles } from '../components/ui';
@@ -28,7 +29,7 @@ async function makeNextBatchCode(): Promise<string> {
   }
 }
 
-const emptyFabricRow = () => ({ stockId: '', issueMeters: '', photoFile: null as File | null });
+const emptyFabricRow = () => ({ stockId: '', issueMeters: '', rate: '', photoFile: null as File | null });
 const emptySizeRow = () => ({ size: '', pieces: '', consumption: '', price: '', mrp: '' });
 
 export default function CuttingModule() {
@@ -100,7 +101,7 @@ export default function CuttingModule() {
 
   const expectedPcs = yieldInfo && totalIssued > 0 ? Math.round((yieldInfo.pcsPer100 * totalIssued) / 100) : 0;
 
-  const handleSave = async () => {
+  const handleSave = once('CuttingModule.tsx:handleSave:103', async () => {
     const validFabrics = fabricRows.filter(f => f.stockId && num(f.issueMeters) > 0);
     if (new Set(validFabrics.map(f => String(f.stockId))).size !== validFabrics.length) return notify('ஒரே Fabric Stock இரண்டு வரிகளில் உள்ளது — ஒரே வரியில் மொத்த Meters உள்ளிடவும்.', 'err');
     if (validFabrics.length === 0) return notify('குறைந்தது ஒரு Fabric தேர்வு செய்து Issue Meters உள்ளிடவும்!', 'err');
@@ -118,7 +119,7 @@ export default function CuttingModule() {
     setSaving(true);
     let createdBatch = false;
     let createdWip = false;
-    const deducted: { id: any; prev: number }[] = [];
+    const deducted: { id: any; prev: number; issue: number }[] = [];
     let code = batchCode;
     try {
       // 1) Re-read fabric stock now (another user may have used it since this page opened)
@@ -156,7 +157,7 @@ export default function CuttingModule() {
         fabricsJson.push({
           stockId: s.id, issueMeters: issue, item_name: s.item_name, design_no: s.design_no || '-', color: s.color || '-',
           model_image: modelImageUrl, color_image: colorImageUrl, colors_count: colorsCount,
-          fit: fit.trim(), material: (material.trim() || s.item_name || ''), price: num(price), mrp: num(mrpAll)
+          fit: fit.trim(), material: (material.trim() || s.item_name || ''), price: num(price), mrp: num(mrpAll), rate: num(f.rate) > 0 ? num(f.rate) : num(s.rate_per_meter)
         });
       }
 
@@ -181,9 +182,8 @@ export default function CuttingModule() {
       for (const f of fabricsJson) {
         const s = fresh.find((x: any) => String(x.id) === String(f.stockId));
         const prev = num(s.available_meters);
-        const { error: updErr } = await supabase.from('pommys_fabric_stock').update({ available_meters: r3(Math.max(0, prev - f.issueMeters)) }).eq('id', f.stockId);
-        if (updErr) throw updErr;
-        deducted.push({ id: f.stockId, prev });
+        await adjustFabric(f.stockId, -f.issueMeters);
+        deducted.push({ id: f.stockId, prev, issue: f.issueMeters });
       }
 
       let warn = photoWarn;
@@ -226,7 +226,7 @@ export default function CuttingModule() {
       masters.reload();
     } catch (err: any) {
       // roll back anything that was already written
-      for (const d of deducted) await supabase.from('pommys_fabric_stock').update({ available_meters: d.prev }).eq('id', d.id);
+      for (const d of deducted) { try { await adjustFabric(d.id, d.issue); } catch { logAction('⚠️ Rollback முழுமையடையவில்லை — Stock / Slip-ஐச் சரிபார்க்கவும்'); } }
       if (createdWip) await supabase.from('pommys_production_wip').delete().eq('batch_code', code);
       if (createdBatch) await supabase.from('pommys_cutting_batches').delete().eq('batch_code', code);
       notify('Batch Save தோல்வி (எதுவும் மாற்றப்படவில்லை): ' + errMsg(err), 'err');
@@ -234,7 +234,7 @@ export default function CuttingModule() {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   const chosenColors = Array.from(new Set(fabricRows.map(f => stockById(f.stockId)).filter(Boolean).map((st: any) => String(st.color || '').trim()).filter(c => c && c !== '-')));
   const chosenIds = fabricRows.map(f => String(f.stockId)).filter(Boolean);
@@ -266,7 +266,7 @@ export default function CuttingModule() {
           const over = s && num(fab.issueMeters) > num(s.available_meters) + 0.0001;
           return (
             <div key={idx} style={{ display: 'flex', gap: '10px', marginBottom: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <select value={fab.stockId} onChange={e => updateFabric(idx, { stockId: e.target.value, issueMeters: '' })} style={{ ...styles.input, flex: '2 1 240px' }}>
+              <select value={fab.stockId} onChange={e => { const st = stockById(e.target.value); updateFabric(idx, { stockId: e.target.value, issueMeters: '', rate: st && num(st.rate_per_meter) > 0 ? String(num(st.rate_per_meter)) : '' }); }} style={{ ...styles.input, flex: '2 1 240px' }}>
                 <option value="">-- Select Fabric / Design --</option>
                 {stockList.filter(st => String(st.id) === String(fab.stockId) || !chosenIds.includes(String(st.id))).map(stock => (
                   <option key={stock.id} value={stock.id}>
@@ -280,6 +280,9 @@ export default function CuttingModule() {
                 style={{ ...styles.input, flex: '1 1 130px', borderColor: over ? '#ef4444' : '#cbd5e1', background: over ? '#fef2f2' : 'white' }}
                 disabled={!fab.stockId}
               />
+              {s && (
+                <input type="number" min="0" step="any" aria-label="Fabric Rate per meter" title="Fabric Rate ₹ / Meter (Job Work-க்கு நீங்களே போடலாம்) — லாபம் / நஷ்டம் கணக்குக்கு" placeholder="Rate ₹/M" value={fab.rate} onChange={e => updateFabric(idx, { rate: e.target.value })} style={{ ...styles.input, flex: '1 1 100px' }} />
+              )}
               {s && (
                 <button type="button" onClick={() => updateFabric(idx, { issueMeters: String(r3(num(s.available_meters))) })} style={{ ...styles.secondaryBtn, padding: '8px 10px', fontSize: '12px' }}>All</button>
               )}
@@ -344,7 +347,7 @@ export default function CuttingModule() {
               <input type="number" min="0" step="any" placeholder="Size Rate ₹ (Opt)" value={s.price} onChange={e => updateSize(idx, { price: e.target.value })} style={styles.input} />
               <input type="number" min="0" step="any" placeholder="Size MRP ₹ (Opt)" value={s.mrp} onChange={e => updateSize(idx, { mrp: e.target.value })} style={styles.input} />
               <div style={{ display: 'flex', gap: '6px' }}>
-                <input type="number" min="0" step="any" placeholder="Avg Mtr/Pc (Opt)" value={s.consumption} onChange={e => updateSize(idx, { consumption: e.target.value })} style={styles.input} />
+                <input type="number" min="0" step="any" placeholder="Standard Mtr/Pc (Opt)" title="ஒரு Garment-க்கு Standard துணி (M) — Cutting லாபம் / நஷ்டம் கணக்குக்கு" value={s.consumption} onChange={e => updateSize(idx, { consumption: e.target.value })} style={styles.input} />
                 {sizes.length > 1 && (
                   <button type="button" onClick={() => setSizes(sizes.filter((_, i) => i !== idx))} style={{ background: '#fee2e2', color: '#ef4444', border: 'none', borderRadius: '6px', padding: '0 10px', cursor: 'pointer', fontWeight: 'bold' }}>✕</button>
                 )}

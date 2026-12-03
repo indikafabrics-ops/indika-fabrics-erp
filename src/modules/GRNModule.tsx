@@ -1,4 +1,6 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { isLockedDate, lockMessage } from '../lib/periodLock';
+import { once } from '../lib/once';
 import { supabase, errMsg, fetchAll } from '../lib/supabase';
 import { useMasters, type Masters } from '../lib/useMasters';
 import { saveSizeUpdates, type SizeMap } from '../lib/sizeLedger';
@@ -10,8 +12,9 @@ import { logAction } from '../lib/audit';
 import { saveBatchNames, uniqueNames } from '../lib/batchNames';
 import { saveSupplierDetail, saveDesignInfo } from '../lib/masterStore';
 import { STOCK_CATS, saveStockCats, type StockCat } from '../lib/stockCat';
-import { GST_OPTIONS, GST_REGEX, type OpeningBulkRow } from '../lib/constants';
-import { downloadCsv, num, r3, money, todayStr } from '../lib/helpers';
+import { gstChoices } from '../lib/settings';
+import { GST_REGEX, type OpeningBulkRow } from '../lib/constants';
+import { downloadCsv, num, r2, r3, money, todayStr } from '../lib/helpers';
 import { extractTextFromBillFile, parseBillTextToFields } from '../lib/bill';
 import { ImagePreview, SelectNew, notify, styles } from '../components/ui';
 import { saveStockBale } from '../lib/stockBale';
@@ -96,10 +99,10 @@ function GRNForm({ masters }: { masters: Masters }) {
     const rate = isJobWork ? 0 : num(it.itemRate);
     const gst = isJobWork ? 0 : num(it.gstPercentage);
     const disc = Math.min(100, Math.max(0, num(it.discount)));
-    const base = qty * rate;
-    const discAmt = (base * disc) / 100;
-    const taxable = base - discAmt;
-    const total = taxable + (taxable * gst) / 100;
+    const base = r2(qty * rate);
+    const discAmt = r2((base * disc) / 100);
+    const taxable = r2(base - discAmt);
+    const total = r2(taxable + r2((taxable * gst) / 100));
     const netRate = rate * (1 - disc / 100);
     const net = Math.max(0, qty - num(it.damage) - num(it.shortage) - num(it.returnEntry));
     return { qty, rate, gst, total, net, disc, discAmt, netRate };
@@ -247,7 +250,8 @@ function GRNForm({ masters }: { masters: Masters }) {
   const supDetailsOpen = !!supName && (supOpen || !masters.supplierNames.includes(supName) || !!doubtFields.supplierName);
 
   // ----- Save -----
-  const handleSave = async () => {
+  const handleSave = once('GRNModule.tsx:handleSave:250', async () => {
+    if (saving) return; // a double tap must not save the bill twice
     const supplierName = String(bill.supplierName).trim();
     const billNo = String(bill.billNo).trim();
     if (!supplierName || !billNo) return notify('Supplier Name மற்றும் Bill No. இரண்டும் தேவை.', 'err');
@@ -255,6 +259,10 @@ function GRNForm({ masters }: { masters: Masters }) {
     const gstNo = String(bill.supplierGst).trim().toUpperCase();
     if (gstNo && !GST_REGEX.test(gstNo)) return notify('GST Number தவறாக உள்ளது (15 எழுத்து வடிவம்). சரிபார்க்கவும் அல்லது காலியாக விடவும்.', 'err');
 
+    if (isLockedDate(bill.billDate)) return notify(lockMessage(bill.billDate), 'err');
+    const todayIso = todayStr();
+    if (bill.billDate && String(bill.billDate) > todayIso) return notify('Bill Date எதிர்காலத் தேதியாக உள்ளது. சரிபார்க்கவும்.', 'err');
+    if (bill.lrDate && String(bill.lrDate) > todayIso) return notify('LR Date எதிர்காலத் தேதியாக உள்ளது. சரிபார்க்கவும்.', 'err');
     const used = items.filter(it => calc(it).qty > 0);
     if (used.length === 0) return notify(`குறைந்தது ஒரு வரியில் ${isRMG ? 'Total Pcs' : 'Total Mtr'} உள்ளிடவும்.`, 'err');
 
@@ -265,6 +273,10 @@ function GRNForm({ masters }: { masters: Masters }) {
       if (num(it.damage) + num(it.shortage) + num(it.returnEntry) > c.qty) return notify(`"${label}": Damage + Short + Return அளவு Total-ஐ விட அதிகமாக உள்ளது.`, 'err');
     }
 
+    if (!isJobWork) {
+      const noRate = used.filter(it => !(num(it.itemRate) > 0));
+      if (noRate.length > 0 && !window.confirm(`${noRate.length} வரியில் Rate இல்லை / 0 ஆக உள்ளது (${noRate.map(it => it.itemDetails || it.designNo || 'Item').slice(0, 3).join(', ')}).\n\nRate இல்லாமல் Stock மதிப்பு ₹0 ஆகக் காட்டும். அப்படியே சேமிக்கவா?`)) return;
+    }
     // near-duplicate Design names (e.g. "D 101" vs "D-101") make the stock report split – ask first
     const norm = (x: string) => x.toLowerCase().replace(/[\s\-_./]/g, '');
     for (const it of used) {
@@ -419,7 +431,7 @@ function GRNForm({ masters }: { masters: Masters }) {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   const radio = (value: InwardType, label: string) => (
     <label style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer', fontWeight: bill.inwardType === value ? 'bold' : 'normal' }}>
@@ -494,20 +506,20 @@ function GRNForm({ masters }: { masters: Masters }) {
         {supDetailsOpen && (<>
         <div>
           <label style={styles.label}>Supplier Place</label>
-          <input type="text" name="supplierPlace" value={bill.supplierPlace} onChange={handleBillChange} placeholder="Surat / Tiruppur..." style={styles.input} />
+          <input type="text" name="supplierPlace" value={bill.supplierPlace} onChange={handleBillChange} placeholder="Surat / Tiruppur..." style={styles.input}  aria-label="Surat / Tiruppur..."/>
         </div>
         <div>
           <label style={styles.label}>Supplier GST No.</label>
           <input type="text" name="supplierGst" value={bill.supplierGst} onChange={e => setBill((p: any) => ({ ...p, supplierGst: e.target.value.toUpperCase() }))} placeholder="Optional" maxLength={15} style={styles.input} />
         </div>
-        <div><label style={styles.label}>Mobile</label><input type="text" name="supplierMobile" value={bill.supplierMobile} onChange={handleBillChange} placeholder="Optional" style={styles.input} /></div>
-        <div><label style={styles.label}>State</label><input type="text" name="supplierState" value={bill.supplierState} onChange={handleBillChange} placeholder="Gujarat / Tamil Nadu..." style={styles.input} /></div>
-        <div><label style={styles.label}>Email</label><input type="text" name="supplierEmail" value={bill.supplierEmail} onChange={handleBillChange} placeholder="Optional" style={styles.input} /></div>
-        <div><label style={styles.label}>Contact Person</label><input type="text" name="supplierContact" value={bill.supplierContact} onChange={handleBillChange} placeholder="Optional" style={styles.input} /></div>
+        <div><label style={styles.label}>Mobile</label><input type="text" name="supplierMobile" value={bill.supplierMobile} onChange={handleBillChange} placeholder="Optional" style={styles.input}  aria-label="Optional"/></div>
+        <div><label style={styles.label}>State</label><input type="text" name="supplierState" value={bill.supplierState} onChange={handleBillChange} placeholder="Gujarat / Tamil Nadu..." style={styles.input}  aria-label="Gujarat / Tamil Nadu..."/></div>
+        <div><label style={styles.label}>Email</label><input type="text" name="supplierEmail" value={bill.supplierEmail} onChange={handleBillChange} placeholder="Optional" style={styles.input}  aria-label="Optional"/></div>
+        <div><label style={styles.label}>Contact Person</label><input type="text" name="supplierContact" value={bill.supplierContact} onChange={handleBillChange} placeholder="Optional" style={styles.input}  aria-label="Optional"/></div>
         <div style={{ gridColumn: '1 / -1' }}>
           <label style={styles.label}>Address</label>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <input type="text" name="supplierAddress" value={bill.supplierAddress} onChange={handleBillChange} placeholder="Full address (optional)" style={{ ...styles.input, flex: '1 1 320px' }} />
+            <input type="text" name="supplierAddress" value={bill.supplierAddress} onChange={handleBillChange} placeholder="Full address (optional)" style={{ ...styles.input, flex: '1 1 320px' }}  aria-label="Full address (optional)"/>
             <button type="button" onClick={saveSupplierNow} style={{ ...styles.secondaryBtn, whiteSpace: 'nowrap' }}>💾 Supplier விவரம் சேமி</button>
           </div>
           <div style={{ fontSize: '11px', color: '#64748b', marginTop: '3px' }}>ஒரு முறை நிரப்பிச் சேமித்தால், அடுத்த முறை Supplier-ஐத் தேர்ந்ததும் எல்லா விவரமும் தானாக நிரம்பும் (Bill Save செய்யும்போதும் சேமிக்கப்படும்).</div>
@@ -529,7 +541,7 @@ function GRNForm({ masters }: { masters: Masters }) {
         </div>
         <div><label style={styles.label}>No. of Bales</label><input type="number" min="0" name="noOfBales" value={bill.noOfBales} onChange={e => setBaleCount(e.target.value)} style={styles.input} /></div>
         <div><label style={styles.label}>LR No.</label><input type="text" name="lrNo" value={bill.lrNo} onChange={handleBillChange} style={styles.input} /></div>
-        {(bill.baleList as string[]).length === 0 && <div><label style={styles.label}>Bale No(s).</label><input type="text" name="baleNo" value={bill.baleNo} placeholder="Ex: B-101" onChange={handleBillChange} style={styles.input} /></div>}
+        {(bill.baleList as string[]).length === 0 && <div><label style={styles.label}>Bale No(s).</label><input type="text" name="baleNo" value={bill.baleNo} placeholder="Ex: B-101" onChange={handleBillChange} style={styles.input}  aria-label="Ex: B-101"/></div>}
       </div>
       <datalist id="grn-bale-list">{[...(bill.baleList as string[]), ...String(bill.baleNo || '').split(/[,\s]+/)].map(x => x.trim()).filter(Boolean).map(x => <option key={x} value={x} />)}</datalist>
       {(bill.baleList as string[]).length > 0 && (
@@ -596,7 +608,7 @@ function GRNForm({ masters }: { masters: Masters }) {
                 {!isJobWork && fld('Discount %', <input type="number" min="0" max="100" step="any" placeholder="0" value={item.discount} onChange={e => handleItemChange(idx, 'discount', e.target.value)} style={styles.input} />)}
                 {!isJobWork && fld('GST %', (
                   <select value={item.gstPercentage} onChange={e => handleItemChange(idx, 'gstPercentage', e.target.value)} style={styles.input}>
-                    {GST_OPTIONS.map(g => <option key={g} value={g}>{g}%</option>)}
+                    {gstChoices().map(g => <option key={g} value={g}>{g}%</option>)}
                   </select>
                 ))}
                 {fld(isRMG ? 'Total Pcs *' : 'Total Mtr *', (
@@ -687,15 +699,22 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
 
   const downloadTemplate = () => {
     downloadCsv('pommys-opening-stock-template.csv', [
-      ['Stage', 'Model', 'Design', 'Color', 'Color 2', 'Material', 'Fit', 'Size', 'Showroom', 'Qty', 'Rate/Price', 'MRP', 'Batch', 'Local Name'],
-      ['Ready Godown', 'Nighty', 'D-101', 'Red', 'White', 'Cotton', 'Regular', 'M', '', 120, 450, 599, '', ''],
-      ['Ready Godown', 'Nighty', 'D-102', 'Assorted', '', 'Cotton', 'Loose', 'L', '', 80, 450, 599, '', ''],
-      ['Fabric', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 250.5, 95, '', '', ''],
-      ['WIP', 'Kurti', 'K-9', 'Black', '', '', '', '', '', 60, '', '', '', ''],
-      ['End Bit', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 3.5, '', '', '', ''],
-      ['Damage', 'Nighty', 'D-101', 'Red', '', '', '', '', '', 4, '', '', '', '']
+      ['Stage', 'Stock பிரிவு', 'Model', 'Design', 'Color', 'Color 2', 'Material', 'Fit', 'Size', 'Showroom', 'Qty', 'Rate/Price', 'MRP', 'Batch', 'Local Name'],
+      ['Ready Godown', 'Existing Stock', 'Nighty', 'D-101', 'Red', 'White', 'Cotton', 'Regular', 'M', '', 120, 450, 599, '', ''],
+      ['Ready Godown', 'Main Stock', 'Nighty', 'D-102', 'Assorted', '', 'Cotton', 'Loose', 'L', '', 80, 450, 599, '', ''],
+      ['Fabric', '', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 250.5, 95, '', '', ''],
+      ['WIP', '', 'Kurti', 'K-9', 'Black', '', '', '', '', '', 60, '', '', '', ''],
+      ['End Bit', '', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 3.5, '', '', '', ''],
+      ['Damage', '', 'Nighty', 'D-101', 'Red', '', '', '', '', '', 4, '', '', '', '']
     ]);
-    notify('Template download ஆனது. Stage: Fabric / Cutparts / WIP / QC / Packing / Ready Godown / End Bit / Damage.', 'ok');
+    notify('Template download ஆனது. Stage: Fabric / Cutparts / WIP / QC / Packing / Ready Godown / End Bit / Damage. Stock பிரிவு (Ready Godown-க்கு மட்டும்): Main / Online / Existing / Others.', 'ok');
+  };
+
+  /** 'Main' / 'online stock' / 'existing' / 'others' (any spelling) → one of the four Stock பிரிவு names */
+  const catFromText = (t: string): StockCat | undefined => {
+    const x = t.toLowerCase();
+    if (!x) return undefined;
+    return x.includes('main') ? 'Main Stock' : x.includes('online') ? 'Online Stock' : x.includes('exist') ? 'Existing Stock' : x.includes('other') ? 'Others' : undefined;
   };
 
   const importFile = async (f: File | null) => {
@@ -707,7 +726,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
       const header = t[hi >= 0 ? hi : 0].map(c => c.toLowerCase());
       const find = (re: RegExp) => header.findIndex(c => re.test(c));
       const ci = {
-        stage: find(/stage|type|stock/), model: find(/model|item|variety|name/), design: find(/design/), color: find(/^colou?r$|^colou?r\s*1/), color2: find(/colou?r\s*2|second/), material: find(/material|fabric type|quality/), fit: find(/^fit/), size: find(/^size/),
+        stage: (() => { const a = find(/^stage|^type/); return a >= 0 ? a : header.findIndex(c => /stock/.test(c) && !/பிரிவு|categ|division/.test(c)); })(), cat: find(/பிரிவு|categ|division/), model: find(/model|item|variety|name/), design: find(/design/), color: find(/^colou?r$|^colou?r\s*1/), color2: find(/colou?r\s*2|second/), material: find(/material|fabric type|quality/), fit: find(/^fit/), size: find(/^size/),
         showroom: find(/showroom|shop|branch/), qty: find(/qty|quantity|pcs|piece|meter|mtr/), localName: find(/local|nick|short name/), rate: find(/rate|selling|^price/), mrp: find(/mrp/), batch: find(/batch|code|ref/)
       };
       if (ci.model < 0 || ci.qty < 0) return notify('Model மற்றும் Qty column கோப்பில் தேவை. Template-ஐப் பாருங்கள்.', 'err');
@@ -728,7 +747,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
           const hit = known.find(k => k.toLowerCase().replace(/[^a-z0-9]+/g, '') === n);
           if (hit) showroom = hit; else { showroom = ''; noShowroom++; }
         }
-        imported.push({ stage, model, designNo: get(r, ci.design), color: get(r, ci.color), color2: get(r, ci.color2), material: get(r, ci.material), fit: get(r, ci.fit), size: get(r, ci.size), qty: String(qty), rate: get(r, ci.rate), mrp: get(r, ci.mrp), showroom, batchCode: get(r, ci.batch), localName: get(r, ci.localName) });
+        imported.push({ stage, model, designNo: get(r, ci.design), color: get(r, ci.color), color2: get(r, ci.color2), material: get(r, ci.material), fit: get(r, ci.fit), size: get(r, ci.size), qty: String(qty), rate: get(r, ci.rate), mrp: get(r, ci.mrp), showroom, batchCode: get(r, ci.batch), localName: get(r, ci.localName), cat: catFromText(get(r, ci.cat)) });
       });
       if (imported.length === 0) return notify('இறக்குமதி செய்யக்கூடிய வரிகள் இல்லை (Stage பெயர்கள் சரியா?).', 'err');
       setRows(prev => [...prev.filter(r => num(r.qty) > 0 || r.model.trim()), ...imported]);
@@ -844,7 +863,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
     return Array.from(new Set(out));
   };
 
-  const handleSave = async (e: FormEvent) => {
+  const handleSave = once('GRNModule.tsx:handleSave:839', async (e: FormEvent) => {
     e.preventDefault();
     const valid = rows.filter(r => num(r.qty) > 0);
     if (valid.length === 0) return notify('குறைந்தது ஒரு வரியில் Qty (> 0) உள்ளிடவும்.', 'err');
@@ -895,7 +914,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
       setFormKey(k => k + 1);
     }
     if (saved > 0) masters.reload();
-  };
+  });
 
   return (
     <div style={styles.card} key={formKey}>

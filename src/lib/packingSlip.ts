@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, withKvRetry } from './masterStore';
 import { fmtDate } from './helpers';
 
 /**
@@ -6,8 +6,8 @@ import { fmtDate } from './helpers';
  * The stock itself is reduced in pommys_ready_stock; Showroom slips also write pommys_showroom_transfers (challan = slip no).
  */
 export type SlipKind = 'Showroom' | 'Bill' | 'Return';
-export interface SlipLine { batch: string; model: string; design: string; color: string; size: string; qty: number; mrp: number; rate: number }
-export interface PackingSlip { no: string; date: string; kind: SlipKind; party: string; partyPhone?: string; partyGst?: string; note: string; ref?: string; lines: SlipLine[]; by: string; at: string;
+export interface SlipLine { batch: string; model: string; design: string; color: string; size: string; qty: number; mrp: number; rate: number; /** Order only: colour wish (Assorted / Light / Dark / Medium) and free remark */ pref?: string; remark?: string; /** Order only: 'WIP' = booked against pieces still in production (batch = the WIP batch) */ src?: 'WIP'; stage?: string }
+export interface PackingSlip { no: string; date: string; kind: SlipKind; party: string; partyPhone?: string; partyGst?: string; note: string; ref?: string; /** Sales Order (OR-0001) this slip was made from */ orderNo?: string; lines: SlipLine[]; by: string; at: string;
   /** bill extras (all optional) */
   discount?: number; discountPct?: number; freight?: number; other?: number; otherLabel?: string; gstPct?: number; transport?: string; lr?: string; bundles?: string;
   /** deleted slips stay in the file (number never re-used, audit trail) but are hidden everywhere */
@@ -32,12 +32,12 @@ export const nextSlipNo = (slips: PackingSlip[]): string => {
 };
 
 /** re-reads the latest file, lets `fn` add the slip (so two people never overwrite each other), writes */
-export async function addSlip(make: (no: string) => PackingSlip): Promise<PackingSlip> {
+export const addSlip = (make: (no: string) => PackingSlip): Promise<PackingSlip> => withKvRetry(async () => {
   const cur = await loadSlipsAll(); // deleted numbers are never given again
   const slip = make(nextSlipNo(cur));
   await writeJson(PATH, { slips: [...cur, slip] });
   return slip;
-}
+});
 
 export const slipPcs = (s: PackingSlip) => s.lines.reduce((a, l) => a + l.qty, 0);
 
@@ -50,12 +50,26 @@ export function slipRows(s: PackingSlip): (string | number)[][] {
 /** goods value, charges, GST and grand total (rounded to the rupee) of a slip */
 export function slipTotals(s: Pick<PackingSlip, 'lines' | 'discount' | 'freight' | 'other' | 'gstPct'>) {
   const r2 = (x: number) => Math.round(x * 100) / 100;
-  const goods = r2(s.lines.reduce((a, l) => a + l.qty * (l.rate || 0), 0));
+  const goods = r2(s.lines.reduce((a, l) => a + r2(l.qty * (l.rate || 0)), 0));
   const discount = r2(s.discount || 0), freight = r2(s.freight || 0), other = r2(s.other || 0);
   const taxable = r2(Math.max(0, goods - discount + freight + other));
   const gst = r2(taxable * (s.gstPct || 0) / 100);
   const raw = taxable + gst; const grand = Math.round(raw); const roundOff = r2(grand - raw);
   return { goods, discount, freight, other, taxable, gst, roundOff, grand };
+}
+
+/**
+ * GST split for a bill: seller and buyer in the same State (first 2 digits of GSTIN) → CGST + SGST (half each, paise-exact: the two
+ * always add up to the GST); different State → IGST; State unknown (GSTIN missing) → plain GST.
+ */
+export interface GstPart { label: string; amount: number }
+export function gstSplit(gst: number, pct: number, sellerGst?: string, buyerGst?: string): { kind: 'NONE' | 'INTRA' | 'INTER' | 'UNKNOWN'; parts: GstPart[] } {
+  if (!(gst > 0)) return { kind: 'NONE', parts: [] };
+  const r = (x: number) => Math.round(x * 100) / 100;
+  const a = (sellerGst || '').trim().slice(0, 2), b = (buyerGst || '').trim().slice(0, 2);
+  const known = /^\d{2}$/.test(a) && /^\d{2}$/.test(b);
+  if (known && a === b) { const cg = r(gst / 2); return { kind: 'INTRA', parts: [{ label: `CGST ${pct / 2}%`, amount: cg }, { label: `SGST ${pct / 2}%`, amount: r(gst - cg) }] }; }
+  return { kind: known ? 'INTER' : 'UNKNOWN', parts: [{ label: `${known ? 'IGST' : 'GST'} ${pct}%`, amount: gst }] };
 }
 
 /** pieces of each Bill-slip line already returned: key = billSlipNo|batch|size */

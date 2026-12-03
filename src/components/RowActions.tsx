@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { once } from '../lib/once';
 import { logAction } from '../lib/audit';
 import { submitChange } from '../lib/approvals';
+import { confirmDeleteRow } from '../lib/deleteGuard';
 import { errMsg } from '../lib/supabase';
 import { Modal, notify, styles } from './ui';
 import PhotoPick from './PhotoPick';
@@ -46,7 +48,7 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
     setOpen(true);
   };
 
-  const save = async () => {
+  const save = once('RowActions.tsx:save:40', async () => {
     const changes: Record<string, any> = {};
     const before: Record<string, any> = {};
     keys.forEach(k => {
@@ -75,17 +77,18 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
     } catch (err: any) {
       notify('Edit தோல்வி: ' + errMsg(err), 'err');
     } finally { setBusy(false); }
-  };
+  });
 
-  const del = async () => {
-    if (!window.confirm(admin ? `"${label}" நிரந்தரமாக Delete செய்யவா?` : `"${label}" Delete செய்ய Admin-இடம் கோரிக்கை அனுப்பவா?`)) return;
+  const del = once('RowActions.tsx:del:60', async () => {
     setBusy(true);
     try {
-      done(await submitChange(user, { action: 'delete', table, rowId: row.id, label, before: row }), 'Delete');
+      const impact = await confirmDeleteRow(table, row, label, admin);
+      if (!impact) return;
+      done(await submitChange(user, { action: 'delete', table, rowId: row.id, label, before: row, changes: { 'பாதிப்பு': impact.join(' • '), 'பாதிப்பு_list': impact } }), 'Delete');
     } catch (err: any) {
       notify('Delete தோல்வி: ' + errMsg(err), 'err');
     } finally { setBusy(false); }
-  };
+  });
 
   return (
     <>

@@ -23,7 +23,7 @@ export default function ApprovalsModule({ admin }: { admin: any }) {
   useEffect(() => { load(); }, [load]);
 
   const decide = async (r: ChangeRequest, ok: boolean) => {
-    if (ok && r.action === 'delete' && !window.confirm(`"${r.label}" நிரந்தரமாக Delete ஆகும். Approve செய்யவா?`)) return;
+    if (ok && r.action === 'delete' && !window.confirm(`"${r.label}" நீக்கப்படும் (♻️ நகல் Recycle Bin-ல் இருக்கும்).\n\nபாதிப்பு: ${r.changes?.['பாதிப்பு'] || '(பாதிப்புத் தகவல் இல்லை)'}\n\nApprove செய்யவா?`)) return;
     setBusy(r.id);
     try {
       const res = await decideRequest(r, ok, admin);
@@ -63,6 +63,9 @@ export default function ApprovalsModule({ admin }: { admin: any }) {
                     <div key={k}><b>{k}</b>: <span style={{ color: '#b91c1c', textDecoration: 'line-through' }}>{show(r.before?.[k])}</span>{thumbs(r.before?.[k])} → <span style={{ color: '#15803d', fontWeight: 'bold' }}>{show(r.changes![k])}</span>{thumbs(r.changes![k])}{k === 'image_url' && r.changes![k] && <img src={String(r.changes![k])} alt="New" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 4, marginLeft: 4, verticalAlign: 'middle' }} />}</div>
                   ))}
                 </div>
+              )}
+              {r.action === 'delete' && r.changes?.['பாதிப்பு'] && (
+                <div style={{ fontSize: '12px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', borderRadius: '8px', padding: '6px 10px', margin: '6px 0' }}>⚠️ நீக்கினால்: {String(r.changes['பாதிப்பு'])}</div>
               )}
               {r.action === 'delete' && r.before && (
                 <div style={{ fontSize: '12px', color: '#475569' }}>{Object.entries(r.before).filter(([, v]) => typeof v !== 'object').slice(0, 8).map(([k, v]) => `${k}: ${show(v)}`).join(' | ')}</div>

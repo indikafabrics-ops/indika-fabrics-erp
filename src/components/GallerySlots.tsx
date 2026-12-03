@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { once } from '../lib/once';
 import { styles, notify } from './ui';
 import { errMsg } from '../lib/supabase';
 import { PHOTO_LABELS, MAX_PHOTOS, MAX_SWATCHES, emptyPhotoSlot, emptySwatchSlot, photoSlotsFrom, swatchSlotsFrom, resolvePhotoSlots, resolveSwatchSlots, type PhotoSlot, type SwatchSlot } from '../lib/gallery';
@@ -116,7 +117,7 @@ export function GalleryEditor({ model, design, onClose, onSaved }: { model: stri
     }).catch(() => undefined);
   }, [model, design]);
 
-  const save = async () => {
+  const save = once('GallerySlots.tsx:save:119', async () => {
     setBusy(true);
     try {
       const p = await resolvePhotoSlots(photos);
@@ -134,7 +135,7 @@ export function GalleryEditor({ model, design, onClose, onSaved }: { model: stri
     } catch (err: any) {
       notify('சேமிக்க முடியவில்லை: ' + errMsg(err), 'err');
     } finally { setBusy(false); }
-  };
+  });
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.75)', zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '14px' }}>

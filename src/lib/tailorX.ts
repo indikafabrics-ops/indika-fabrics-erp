@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, withKvRetry } from './masterStore';
 import { modelKey } from './costSheets';
 import type { SizeMap } from './sizeLedger';
 
@@ -22,7 +22,7 @@ export const isExtraWork = (w: string): boolean => !BASE_WORKS.includes(w);
 const PATH = 'catalog/tailorx.json';
 
 /** place / note kept for a named production unit */
-export interface UnitInfo { place?: string }
+export interface UnitInfo { place?: string; contact?: string; address?: string; phone?: string; gst?: string }
 export interface TailorStore { rows: Record<string, TailorX>; rates: Record<string, number>; units: string[]; works?: string[]; defaultUnit?: string; unitInfo?: Record<string, UnitInfo> }
 
 export async function loadTailorX(): Promise<TailorStore> {
@@ -30,14 +30,14 @@ export async function loadTailorX(): Promise<TailorStore> {
   return { rows: (j.rows || {}) as Record<string, TailorX>, rates: (j.rates || {}) as Record<string, number>, units: Array.isArray(j.units) ? j.units.map(String) : [], works: Array.isArray(j.works) ? j.works.map(String).filter(Boolean) : [], defaultUnit: typeof j.defaultUnit === 'string' && j.defaultUnit.trim() ? j.defaultUnit : undefined, unitInfo: (j.unitInfo || {}) as Record<string, UnitInfo> };
 }
 /** re-reads first so two people never overwrite each other */
-export async function saveTailorX(patch: { rows?: Record<string, TailorX | null>; rates?: Record<string, number>; units?: string[]; works?: string[] }): Promise<void> {
+export const saveTailorX = (patch: { rows?: Record<string, TailorX | null>; rates?: Record<string, number>; units?: string[]; works?: string[] }): Promise<void> => withKvRetry(async () => {
   const cur = await loadTailorX();
   Object.entries(patch.rows || {}).forEach(([id, v]) => { if (v === null) delete cur.rows[id]; else cur.rows[id] = { ...(cur.rows[id] || {}), ...v }; });
   Object.assign(cur.rates, patch.rates || {});
   if (patch.units && patch.units.length) cur.units = Array.from(new Set([...(cur.units || []), ...patch.units.map(u => u.trim()).filter(Boolean)]));
   if (patch.works && patch.works.length) cur.works = Array.from(new Set([...(cur.works || []), ...patch.works.map(w => w.trim()).filter(w => w && !WORKS.includes(w))]));
   await writeJson(PATH, cur);
-}
+});
 export const rateKey = (model: string, work: string) => `${modelKey(model)}|${work}`;
 export const dateOf = (en: any, x?: TailorX): string => x?.date || String(en.created_at || '').slice(0, 10) || '';
 /** pieces actually received (falls back to the issued pieces for old entries) */
@@ -47,7 +47,7 @@ export const recPcsOf = (en: any, x?: TailorX): number => (x?.recPcs !== undefin
 export const unitOf = (x: TailorX | undefined, store: { defaultUnit?: string }): string => x?.unit || store.defaultUnit || DEFAULT_UNIT;
 
 /** give a production unit a new name (every row using it follows; the default unit's name changes too) */
-export async function renameUnit(oldName: string, newName: string): Promise<void> {
+export const renameUnit = (oldName: string, newName: string): Promise<void> => withKvRetry(async () => {
   const nn = newName.trim();
   if (!nn || nn === oldName) return;
   const cur = await loadTailorX();
@@ -58,17 +58,17 @@ export async function renameUnit(oldName: string, newName: string): Promise<void
   cur.unitInfo = cur.unitInfo || {};
   if (cur.unitInfo[oldName]) { cur.unitInfo[nn] = { ...cur.unitInfo[oldName], ...(cur.unitInfo[nn] || {}) }; delete cur.unitInfo[oldName]; }
   await writeJson(PATH, cur);
-}
-export async function saveUnitInfo(name: string, info: UnitInfo): Promise<void> {
+});
+export const saveUnitInfo = (name: string, info: UnitInfo): Promise<void> => withKvRetry(async () => {
   const cur = await loadTailorX();
   cur.unitInfo = { ...(cur.unitInfo || {}), [name]: { ...((cur.unitInfo || {})[name] || {}), ...info } };
   if (!(cur.units || []).includes(name)) cur.units = [...(cur.units || []), name];
   await writeJson(PATH, cur);
-}
+});
 /** only for a unit nobody uses */
-export async function removeUnit(name: string): Promise<void> {
+export const removeUnit = (name: string): Promise<void> => withKvRetry(async () => {
   const cur = await loadTailorX();
   cur.units = (cur.units || []).filter(u => u !== name);
   if (cur.unitInfo) delete cur.unitInfo[name];
   await writeJson(PATH, cur);
-}
+});
