@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fetchAll, errMsg } from '../lib/supabase';
-import { computeShowroomLines, downloadCsv, num, r3, todayStr } from '../lib/helpers';
+import { computeShowroomLines, downloadCsv, num, r2, r3, todayStr } from '../lib/helpers';
 import { loadBatchMeta } from '../lib/batchMeta';
 import { EmptyRow, ErrorBanner, Loading, StatCard, TableWrap, styles } from '../components/ui';
 
@@ -119,7 +119,7 @@ export default function InsightsReport() {
       const name = String(e.tailor_name || '-').trim();
       const cur = map.get(name) || { name, issued: 0, received: 0, pending: 0, wagesDue: 0, wagesPending: 0, jobs: 0 };
       const pcs = num(e.pieces);
-      const amt = pcs * num(e.rate_per_pc);
+      const amt = r2(pcs * num(e.rate_per_pc));
       cur.jobs += 1; cur.issued += pcs;
       if (String(e.status) === 'Received') { cur.received += pcs; cur.wagesDue += amt; } else { cur.pending += pcs; cur.wagesPending += amt; }
       map.set(name, cur);

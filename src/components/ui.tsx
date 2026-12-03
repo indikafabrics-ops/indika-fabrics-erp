@@ -225,3 +225,17 @@ export function Collapsible({ title, children, defaultOpen = false, hint }: { ti
     </div>
   );
 }
+
+/** Large lists render only the first `cap` rows (phone / old PC stay fast); "மேலும் காட்டு" adds more. Filtering and CSV still use every row. */
+export function useCap(step = 100): [number, () => void, () => void] {
+  const [cap, setCap] = useState(step);
+  return [cap, () => setCap(c => c + step), () => setCap(step)];
+}
+export function MoreRow({ cols, total, cap, onMore }: { cols: number; total: number; cap: number; onMore: () => void }) {
+  if (total <= cap) return null;
+  return (
+    <tr><td colSpan={cols} style={{ textAlign: 'center', padding: 10, fontSize: 12, color: '#64748b' }}>
+      {cap} / {total} காட்டப்படுகிறது — <button type="button" onClick={onMore} style={{ ...styles.secondaryBtn, padding: '4px 12px' }}>மேலும் காட்டு</button> (தேடினால் மற்றவை கிடைக்கும்)
+    </td></tr>
+  );
+}

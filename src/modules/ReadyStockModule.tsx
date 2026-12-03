@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { once } from '../lib/once';
 import { supabase, fetchAll, errMsg } from '../lib/supabase';
 import type { ShowroomRecord } from '../lib/constants';
-import { computeShowroomLines, computeShowroomSizeLines, sizeOfRow, num, todayStr, downloadCsv, pcs } from '../lib/helpers';
+import { computeShowroomLines, computeShowroomSizeLines, sizeOfRow, num, todayStr, downloadCsv, pcs, fmtDate } from '../lib/helpers';
 import { loadSizeLedger, loadCutSizes, saveSizeUpdates, sizesFor, sumSizes, fmtSizes, sortSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
 import SizeQty from '../components/SizeQty';
 import { GalleryEditor, SwatchChips } from '../components/GallerySlots';
@@ -169,7 +170,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
     try {
       if (whole) {
         const res = await submitChange(user, { action: 'delete', table: 'pommys_ready_stock', rowId: r.id, label, before: r, changes: { 'பாதிப்பு': (impact || []).join(' • '), 'பாதிப்பு_list': impact || [] } });
-        if (res === 'done') { try { await saveSizeUpdates({ [r.batch_code]: null }); } catch { /* optional */ } }
+        // the Size split is kept on purpose: if this delete is restored from the Recycle Bin the sizes come back with it
         notify(res === 'done' ? '✅ Delete முடிந்தது.' : '📨 Delete கோரிக்கை Admin ஒப்புதலுக்கு அனுப்பப்பட்டது.', res === 'done' ? 'ok' : 'info');
       } else {
         const rest = { ...szMap }; delete rest[sk];
@@ -232,7 +233,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   })();
   const adjLineInfo = (() => { const l = lines[Number(adjLine)]; return l ? dm(l.model, l.design) : undefined; })();
 
-  const handleAdjust = async (e: FormEvent) => {
+  const handleAdjust = once('ReadyStockModule.tsx:handleAdjust', async (e: FormEvent) => {
     e.preventDefault();
     const line = lines[Number(adjLine)];
     if (adjLine === '' || !line) return notify('Showroom Stock வரி தேர்வு செய்யவும்.', 'err');
@@ -289,7 +290,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
     } finally {
       setAdjusting(false);
     }
-  };
+  });
 
   if (loading) return <Loading />;
 
@@ -455,7 +456,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
             {transfers.length === 0 ? <EmptyRow cols={user ? 9 : 8} text="Showroom Stock பதிவுகள் இல்லை." /> : transfers.slice(0, 300).map((t, idx) => (
               <tr key={t.id ?? idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={styles.td}><strong>{t.challan_no}</strong></td>
-                <td style={styles.td}>{t.transfer_date || '-'}</td>
+                <td style={styles.td}>{fmtDate(t.transfer_date) || '-'}</td>
                 <td style={{ ...styles.td, fontWeight: 'bold', color: '#0369a1' }}>{t.showroom_name}</td>
                 <td style={styles.td}>{t.model_name}</td>
                 <td style={styles.td}>{t.design_no || '-'}{t.color && t.color !== '-' ? ` (${t.color})` : ''}</td>
@@ -477,6 +478,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
             ))}
           </tbody>
         </TableWrap>
+      {transfers.length > 300 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>⚠️ Showroom Stock பதிவுகள் — முதல் 300 மட்டும் காட்டப்படுகின்றன. மற்றவற்றைக் காண தேடல் / Filter பயன்படுத்தவும்.</div>}
         {transfers.length > 300 && <p style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>சமீபத்திய 300 பதிவுகள் மட்டும் காட்டப்படுகின்றன. முழு விவரம்: Reports → Godown & Showroom → Export.</p>}
       </div>
       <Collapsible title="🏪 Retail Showroom சேர்க்க (Setup)" defaultOpen={showrooms.length === 0}>

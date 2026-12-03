@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { once } from '../lib/once';
 import { supabase, fetchAll, errMsg } from '../lib/supabase';
 import { useMasters } from '../lib/useMasters';
-import { money, num, parseModelLabel, todayStr, fmtDate } from '../lib/helpers';
+import { money, r2, num, parseModelLabel, todayStr, fmtDate } from '../lib/helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, sumSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
 import { loadBatchNames, nameFor, uniqueNames } from '../lib/batchNames';
 import { loadTailorX, saveTailorX, renameUnit, saveUnitInfo, removeUnit, unitOf, workList, isExtraWork, rateKey, dateOf, recPcsOf, DEFAULT_UNIT, type TailorStore, type TailorX, type UnitInfo } from '../lib/tailorX';
@@ -10,7 +11,7 @@ import { safeDeleteRow } from '../lib/recycle';
 import RowActions from '../components/RowActions';
 import ShareBar from '../components/ShareBar';
 import SizeAdder from '../components/SizeAdder';
-import { EmptyRow, ErrorBanner, Loading, SelectNew, TableWrap, notify, styles, Collapsible } from '../components/ui';
+import { EmptyRow, ErrorBanner, Loading, SelectNew, TableWrap, notify, styles, Collapsible, useCap, MoreRow } from '../components/ui';
 
 type Tab = 'ledger' | 'salary' | 'report' | 'batch';
 const baseCode = (c: string) => String(c || '').replace(/(-P\d*)+$/, '');
@@ -146,8 +147,9 @@ export default function TailorModule({ user }: { user?: any }) {
     }
   };
 
-  const addEntry = async (e: FormEvent) => {
+  const addEntry = once('TailorModule.tsx:addEntry:149', async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return; // a double tap must not create two Issue entries
     const name = tailor.trim();
     if (!name) return notify('Tailor / Unit தேர்வு செய்யவும்.', 'err');
     if (!selectedBatch) return notify('Batch தேர்வு செய்யவும்.', 'err');
@@ -159,6 +161,7 @@ export default function TailorModule({ user }: { user?: any }) {
     if (p <= 0) return notify(hasSizes ? 'குறைந்தது ஒரு Size-ல் Pieces உள்ளிடவும்.' : 'Size வாரி அல்லது மொத்த Pieces உள்ளிடவும்.', 'err');
     for (const k of Object.keys(sizes)) if (freeSizes[k] !== undefined && sizes[k] > freeSizes[k]) return notify(`Size ${k}: மீதம் ${freeSizes[k]} Pcs மட்டுமே.`, 'err');
     if (num(rate) < 0) return notify('Rate எதிர்மறையாக இருக்க முடியாது.', 'err');
+    if (!(num(rate) > 0) && !window.confirm(`Rate ₹ 0 / காலியாக உள்ளது — கூலி கணக்கில் ₹ 0 ஆக வரும். அப்படியே பதிவு செய்யவா?`)) return;
     if (!extra && !hasSizes && p > remaining && !window.confirm(`இந்த Batch-ல் இன்னும் ${remaining} Pcs மட்டுமே Issue செய்யப்படாமல் உள்ளது. ${p} Pcs கொடுக்கவா?`)) return;
 
     setSaving(true);
@@ -182,12 +185,15 @@ export default function TailorModule({ user }: { user?: any }) {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
-  const doReceive = async (en: any) => {
+  const [recBusy, setRecBusy] = useState(false);
+  const doReceive = once('TailorModule.tsx:doReceive:190', async (en: any) => {
+    if (recBusy) return;
     const p = Math.floor(num(recPcs));
     if (!(p >= 0) || p > num(en.pieces)) return notify(`Received Pcs 0 முதல் ${en.pieces} வரை இருக்க வேண்டும்.`, 'err');
     if (!recDate) return notify('Received தேதி தேவை.', 'err');
+    setRecBusy(true);
     try {
       const { error: updErr } = await supabase.from('pommys_tailor_ledger').update({ status: 'Received' }).eq('id', en.id);
       if (updErr) throw updErr;
@@ -197,8 +203,8 @@ export default function TailorModule({ user }: { user?: any }) {
       notify(`✅ ${en.tailor_name} / ${en.batch_code}: ${p} Pcs Received${p < num(en.pieces) ? ` (குறைவு ${num(en.pieces) - p})` : ''}`);
       setRecOpen('');
       load();
-    } catch (err: any) { notify('Update தோல்வி: ' + errMsg(err), 'err'); }
-  };
+    } catch (err: any) { notify('Update தோல்வி: ' + errMsg(err), 'err'); } finally { setRecBusy(false); }
+  });
 
   const undoReceive = async (en: any) => {
     const { error: updErr } = await supabase.from('pommys_tailor_ledger').update({ status: 'Issued' }).eq('id', en.id);
@@ -208,16 +214,16 @@ export default function TailorModule({ user }: { user?: any }) {
     load();
   };
 
-  const removeEntry = async (en: any) => {
+  const removeEntry = once('TailorModule.tsx:removeEntry:216', async (en: any) => {
     const label = `Tailor ${en.tailor_name} — ${en.batch_code} (${en.pieces} pcs)`;
     const impact = await confirmDeleteRow('pommys_tailor_ledger', en, label, true);
     if (!impact) return;
     try { await safeDeleteRow('pommys_tailor_ledger', en, label, impact); load(); }
     catch (e: any) { notify('Delete தோல்வி: ' + errMsg(e), 'err'); }
-  };
+  });
 
   const tailorNames = Array.from(new Set(entries.map(e => String(e.tailor_name))));
-  const amt = (en: any) => (en.status === 'Received' ? recPcsOf(en, xOf(en)) : num(en.pieces)) * num(en.rate_per_pc);
+  const amt = (en: any) => r2((en.status === 'Received' ? recPcsOf(en, xOf(en)) : num(en.pieces)) * num(en.rate_per_pc));
   const bName = (code: string) => nameFor(names, code);
   // base = unit / date / search filters (tailor cards are built from this); shown = base + tailor + status
   const q = fSearch.trim().toLowerCase();
@@ -235,21 +241,22 @@ export default function TailorModule({ user }: { user?: any }) {
     return {
       name,
       pendingPcs: pending.reduce((s, r) => s + num(r.pieces), 0),
-      pendingAmt: pending.reduce((s, r) => s + num(r.pieces) * num(r.rate_per_pc), 0),
-      doneAmt: got.reduce((s, r) => s + amt(r), 0),
+      pendingAmt: r2(pending.reduce((s, r) => s + r2(num(r.pieces) * num(r.rate_per_pc)), 0)),
+      doneAmt: r2(got.reduce((s, r) => s + amt(r), 0)),
       short: got.reduce((s, r) => s + Math.max(0, num(r.pieces) - recPcsOf(r, xOf(r))), 0)
     };
   });
+  const [cap, moreRows] = useCap();
   const shown = base.filter(e => (!filterTailor || e.tailor_name === filterTailor) && (!fStatus || e.status === fStatus));
   const st = {
     tailors: new Set(shown.map(e => e.tailor_name)).size,
     pcs: shown.reduce((a, e) => a + num(e.pieces), 0),
     pendPcs: shown.filter(e => e.status === 'Issued').reduce((a, e) => a + num(e.pieces), 0),
-    pendAmt: shown.filter(e => e.status === 'Issued').reduce((a, e) => a + num(e.pieces) * num(e.rate_per_pc), 0),
+    pendAmt: r2(shown.filter(e => e.status === 'Issued').reduce((a, e) => a + r2(num(e.pieces) * num(e.rate_per_pc)), 0)),
     recPcs: shown.filter(e => e.status === 'Received').reduce((a, e) => a + recPcsOf(e, xOf(e)), 0),
-    recAmt: shown.filter(e => e.status === 'Received').reduce((a, e) => a + amt(e), 0),
+    recAmt: r2(shown.filter(e => e.status === 'Received').reduce((a, e) => a + amt(e), 0)),
     short: shown.filter(e => e.status === 'Received').reduce((a, e) => a + Math.max(0, num(e.pieces) - recPcsOf(e, xOf(e))), 0),
-    amt: shown.reduce((a, e) => a + amt(e), 0)
+    amt: r2(shown.reduce((a, e) => a + amt(e), 0))
   };
   const shownSizes = sizeTotals(shown.map(e => ({ pcs: num(e.pieces), sizes: xOf(e)?.sizes })));
   const periodText = fFrom || fTo ? `${fFrom || '…'} முதல் ${fTo || '…'}` : 'எல்லாத் தேதிகளும்';
@@ -395,7 +402,7 @@ export default function TailorModule({ user }: { user?: any }) {
               </tr>
             </thead>
             <tbody>
-              {shown.length === 0 ? <EmptyRow cols={11} text="Jobwork பதிவுகள் இல்லை" /> : shown.map(en => {
+              {shown.length === 0 ? <EmptyRow cols={11} text="Jobwork பதிவுகள் இல்லை" /> : shown.slice(0, cap).map(en => {
                 const x = xOf(en);
                 const short = en.status === 'Received' ? Math.max(0, num(en.pieces) - recPcsOf(en, x)) : 0;
                 return (
@@ -429,6 +436,7 @@ export default function TailorModule({ user }: { user?: any }) {
                   </td>
                 </tr>
               );})}
+              <MoreRow cols={11} total={shown.length} cap={cap} onMore={moreRows} />
               {shown.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td} colSpan={6}>மொத்தம்</td><td style={styles.td}>{st.pcs}</td><td style={styles.td} /><td style={styles.td}>₹ {money(st.amt)}</td><td style={styles.td} colSpan={2} /></tr>}
             </tbody>
           </TableWrap>
@@ -466,7 +474,7 @@ function SalaryTab({ entries, tx, names, tailorNames, modelOf }: { entries: any[
     const p = recPcsOf(e, x);
     // size split is shown only when it matches the pieces actually received (a short receipt has no reliable split)
     const m = x?.recSizes || x?.sizes;
-    return { e, x, d, p, amount: p * num(e.rate_per_pc), sizes: m && sumSizes(m) === p ? m : undefined };
+    return { e, x, d, p, amount: r2(p * num(e.rate_per_pc)), sizes: m && sumSizes(m) === p ? m : undefined };
   }).filter(r => (!unitF || unitOfRow(r.x) === unitF) && (!from || !r.d || r.d >= from) && (!to || !r.d || r.d <= to))
     .sort((a, b) => a.e.tailor_name.localeCompare(b.e.tailor_name) || String(a.d).localeCompare(String(b.d)));
   const totalPcs = rows.reduce((a, r) => a + r.p, 0);
@@ -542,7 +550,7 @@ function UnitForm({ init, title, existing, onSave, onCancel }: { init: UnitDraft
   const [d, setD] = useState<UnitDraft>(init);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof UnitDraft, v: string) => setD(x => ({ ...x, [k]: v }));
-  const submit = async () => {
+  const submit = once('TailorModule.tsx:submit:550', async () => {
     const nn = d.name.trim();
     if (!nn) return notify('Unit பெயர் உள்ளிடவும்.', 'err');
     if (nn !== init.name && existing.includes(nn)) return notify(`"${nn}" ஏற்கனவே உள்ளது.`, 'err');
@@ -550,7 +558,7 @@ function UnitForm({ init, title, existing, onSave, onCancel }: { init: UnitDraft
     if (d.gst.trim() && !/^\d{2}[A-Za-z]{5}\d{4}[A-Za-z][A-Za-z\d]Z[A-Za-z\d]$/.test(d.gst.trim())) return notify('GST எண் தவறு (15 எழுத்து).', 'err');
     setBusy(true);
     try { await onSave({ ...d, name: nn }); } catch (err: any) { notify('Unit சேமிக்க முடியவில்லை: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
+  });
   const f = (label: string, k: keyof UnitDraft, ph = '', wide = false) => (
     <div style={wide ? { gridColumn: '1 / -1' } : undefined}><label style={styles.label}>{label}</label><input aria-label={`Unit ${label}`} value={d[k]} placeholder={ph} onChange={e => set(k, k === 'gst' ? e.target.value.toUpperCase() : e.target.value)} style={styles.input} /></div>
   );
@@ -643,7 +651,7 @@ function ReportTab({ entries, tx, unitList }: { entries: any[]; tx: TailorStore;
     const x = tx.rows[String(e.id)];
     const pcs = kind === 'issue' ? num(e.pieces) : recPcsOf(e, x);
     const m = kind === 'issue' ? x?.sizes : (x?.recSizes || x?.sizes);
-    return { w: x?.work || 'Full', t: String(e.tailor_name), u: unitOf(x, tx), d: kind === 'issue' ? dateOf(e, x) : (x?.recDate || dateOf(e, x)), pcs, amt: pcs * num(e.rate_per_pc), sizes: m && sumSizes(m) === pcs ? m : undefined };
+    return { w: x?.work || 'Full', t: String(e.tailor_name), u: unitOf(x, tx), d: kind === 'issue' ? dateOf(e, x) : (x?.recDate || dateOf(e, x)), pcs, amt: r2(pcs * num(e.rate_per_pc)), sizes: m && sumSizes(m) === pcs ? m : undefined };
   };
   const okW = (r: { w: string; u: string }) => (!unitF || r.u === unitF) && (!workF || r.w === workF);
   const issue = entries.map(e => mk(e, 'issue')).filter(r => okW(r) && inR(r.d));
@@ -769,8 +777,8 @@ function BatchTab({ entries, tx, names, modelOf }: { entries: any[]; tx: TailorS
   const rows = entries.filter(e => baseCode(e.batch_code) === cur).sort((a, b) => num(a.id) - num(b.id));
   const issued = rows.reduce((a, e) => a + num(e.pieces), 0);
   const got = rows.filter(e => e.status === 'Received').reduce((a, e) => a + recPcsOf(e, tx.rows[String(e.id)]), 0);
-  const wages = rows.reduce((a, e) => a + (e.status === 'Received' ? recPcsOf(e, tx.rows[String(e.id)]) : 0) * num(e.rate_per_pc), 0);
-  const pending = rows.filter(e => e.status === 'Issued').reduce((a, e) => a + num(e.pieces) * num(e.rate_per_pc), 0);
+  const wages = r2(rows.reduce((a, e) => a + r2((e.status === 'Received' ? recPcsOf(e, tx.rows[String(e.id)]) : 0) * num(e.rate_per_pc)), 0));
+  const pending = r2(rows.filter(e => e.status === 'Issued').reduce((a, e) => a + r2(num(e.pieces) * num(e.rate_per_pc)), 0));
   // each Work (1st / 2nd / Full / …) as its own group with its own total
   const wk = (e: any) => tx.rows[String(e.id)]?.work || 'Full';
   const wOrder = workList(tx);
@@ -779,8 +787,8 @@ function BatchTab({ entries, tx, names, modelOf }: { entries: any[]; tx: TailorS
     const rs = rows.filter(e => wk(e) === w);
     const iss = rs.reduce((a, e) => a + num(e.pieces), 0);
     const rec = rs.filter(e => e.status === 'Received').reduce((a, e) => a + recPcsOf(e, tx.rows[String(e.id)]), 0);
-    const amt = rs.reduce((a, e) => a + (e.status === 'Received' ? recPcsOf(e, tx.rows[String(e.id)]) : 0) * num(e.rate_per_pc), 0);
-    const pend = rs.filter(e => e.status === 'Issued').reduce((a, e) => a + num(e.pieces) * num(e.rate_per_pc), 0);
+    const amt = r2(rs.reduce((a, e) => a + r2((e.status === 'Received' ? recPcsOf(e, tx.rows[String(e.id)]) : 0) * num(e.rate_per_pc)), 0));
+    const pend = r2(rs.filter(e => e.status === 'Issued').reduce((a, e) => a + r2(num(e.pieces) * num(e.rate_per_pc)), 0));
     return { w, rs, iss, rec, amt, pend };
   });
   const doc = {
@@ -810,7 +818,7 @@ function BatchTab({ entries, tx, names, modelOf }: { entries: any[]; tx: TailorS
                 <tr key={e.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={styles.td}>{dateOf(e, x) || '-'}</td><td style={styles.td}><b>{e.tailor_name}</b></td><td style={styles.td}>{e.batch_code}</td><td style={styles.td}>{x?.work || '-'}</td>
                   <td style={styles.td}><Lines m={x?.sizes} /></td><td style={styles.td}>{e.pieces}</td><td style={styles.td}>{e.status === 'Received' ? rp : '-'}</td>
-                  <td style={styles.td}>₹ {e.rate_per_pc}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>₹ {money(rp * num(e.rate_per_pc))}</td><td style={styles.td}>{e.status}</td>
+                  <td style={styles.td}>₹ {e.rate_per_pc}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>₹ {money(r2(rp * num(e.rate_per_pc)))}</td><td style={styles.td}>{e.status}</td>
                 </tr>); }),
               <tr key={'t' + g.w} aria-label={`Work total ${g.w}`} style={{ background: '#f5f3ff', fontWeight: 'bold' }}><td style={styles.td} colSpan={5}>{g.w} — மொத்தம்</td><td style={styles.td}>{g.iss}</td><td style={styles.td}>{g.rec}</td><td style={styles.td} /><td style={styles.td}>₹ {money(g.amt)}</td><td style={styles.td}>பாக்கி ₹ {money(g.pend)}</td></tr>
             ])}

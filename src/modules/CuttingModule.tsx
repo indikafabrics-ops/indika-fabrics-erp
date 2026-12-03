@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { once } from '../lib/once';
 import { supabase, fetchAll, errMsg, adjustFabric } from '../lib/supabase';
 import { useMasters } from '../lib/useMasters';
 import { num, r3 } from '../lib/helpers';
@@ -100,7 +101,7 @@ export default function CuttingModule() {
 
   const expectedPcs = yieldInfo && totalIssued > 0 ? Math.round((yieldInfo.pcsPer100 * totalIssued) / 100) : 0;
 
-  const handleSave = async () => {
+  const handleSave = once('CuttingModule.tsx:handleSave:103', async () => {
     const validFabrics = fabricRows.filter(f => f.stockId && num(f.issueMeters) > 0);
     if (new Set(validFabrics.map(f => String(f.stockId))).size !== validFabrics.length) return notify('ஒரே Fabric Stock இரண்டு வரிகளில் உள்ளது — ஒரே வரியில் மொத்த Meters உள்ளிடவும்.', 'err');
     if (validFabrics.length === 0) return notify('குறைந்தது ஒரு Fabric தேர்வு செய்து Issue Meters உள்ளிடவும்!', 'err');
@@ -233,7 +234,7 @@ export default function CuttingModule() {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   const chosenColors = Array.from(new Set(fabricRows.map(f => stockById(f.stockId)).filter(Boolean).map((st: any) => String(st.color || '').trim()).filter(c => c && c !== '-')));
   const chosenIds = fabricRows.map(f => String(f.stockId)).filter(Boolean);

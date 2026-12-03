@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { once } from '../lib/once';
 import { logAction } from '../lib/audit';
 import { submitChange } from '../lib/approvals';
 import { confirmDeleteRow } from '../lib/deleteGuard';
@@ -37,7 +38,7 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
     setOpen(true);
   };
 
-  const save = async () => {
+  const save = once('RowActions.tsx:save:40', async () => {
     const changes: Record<string, any> = {};
     const before: Record<string, any> = {};
     keys.forEach(k => {
@@ -55,9 +56,9 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
     } catch (err: any) {
       notify('Edit தோல்வி: ' + errMsg(err), 'err');
     } finally { setBusy(false); }
-  };
+  });
 
-  const del = async () => {
+  const del = once('RowActions.tsx:del:60', async () => {
     setBusy(true);
     try {
       const impact = await confirmDeleteRow(table, row, label, admin);
@@ -66,7 +67,7 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
     } catch (err: any) {
       notify('Delete தோல்வி: ' + errMsg(err), 'err');
     } finally { setBusy(false); }
-  };
+  });
 
   return (
     <>

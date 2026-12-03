@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
+import { once } from '../lib/once';
 import { errMsg } from '../lib/supabase';
 import { parseCsv } from '../lib/csv';
 import { readTableFile } from '../lib/xlsx';
@@ -43,7 +44,7 @@ export default function OutstandingUpload({ user }: { user: any }) {
     return Array.from(m.entries()).map(([name, amount]) => ({ name, amount: Math.round(amount * 100) / 100 })).sort((a, b) => b.amount - a.amount);
   })();
 
-  const save = async () => {
+  const save = once('OutstandingUpload.tsx:save:46', async () => {
     if (rows.length === 0) return notify('Outstanding உள்ள வரிகள் இல்லை — Column தேர்வைச் சரிபார்க்கவும்.', 'err');
     setBusy(true);
     try {
@@ -52,7 +53,7 @@ export default function OutstandingUpload({ user }: { user: any }) {
       logAction(`Outstanding upload (Busy): ${rows.length} Party`);
       notify(`✅ ${rows.length} Party-யின் Outstanding சேமிக்கப்பட்டது.`);
     } catch (err: any) { notify('சேமிக்க முடியவில்லை: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
+  });
   const clear = async () => {
     if (!window.confirm('Upload செய்த Outstanding பட்டியலை நீக்கவா? (Net Position S.D பட்டியல் பயன்படுத்தப்படும்)')) return;
     try { await saveOutstandingFile({ asOf: '', by: '', file: '', rows: [] }); setCur(null); notify('நீக்கப்பட்டது.'); } catch (err: any) { notify(errMsg(err), 'err'); }

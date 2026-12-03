@@ -163,6 +163,7 @@ export default function BatchReport() {
           )}
         </tbody>
       </TableWrap>
+      {shown.length > 400 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>⚠️ Batch பட்டியல் — முதல் 400 மட்டும் காட்டப்படுகின்றன. மற்றவற்றைக் காண தேடல் / Filter பயன்படுத்தவும்.</div>}
       {shown.length > 400 && <div style={{ fontSize: 12, color: '#64748b' }}>முதல் 400 Batch மட்டும் — தேடுங்கள் அல்லது Print / PDF / Excel-ல் முழுவதும் பெறுங்கள்.</div>}
 
       {cur && (

@@ -4,7 +4,7 @@ import { money, num, parseModelLabel } from '../lib/helpers';
 import { COST_STAGES, SAMPLE_LINES, clothCost, cutToPack, totalCost, loadCostSheets, saveCostSheet, deleteCostSheet, modelKey, stageSum, type CostLine, type CostSheet } from '../lib/costSheets';
 import { askDelete } from '../lib/deleteGuard';
 import { costSheetImpact } from '../lib/impact';
-import { Field, notify, styles } from './ui';
+import { Field, Modal, notify, styles } from './ui';
 
 export default function CostSheetEditor() {
   const [sheets, setSheets] = useState<Record<string, CostSheet>>({});
@@ -14,6 +14,7 @@ export default function CostSheetEditor() {
   const [clothRate, setClothRate] = useState('');
   const [lines, setLines] = useState<CostLine[]>(SAMPLE_LINES.map(l => ({ ...l })));
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<CostSheet | null>(null);
   const [newName, setNewName] = useState('');
   const [newStage, setNewStage] = useState<CostLine['stage']>('Stitching');
   const [newRate, setNewRate] = useState('');
@@ -124,11 +125,38 @@ export default function CostSheetEditor() {
           {Object.values(sheets).sort((a, b) => a.model.localeCompare(b.model)).map(s => (
             <tr key={s.model} style={{ borderBottom: '1px solid #e2e8f0' }}>
               <td style={styles.td}><b>{s.model}</b></td><td style={styles.td}>₹ {money(clothCost(s))}</td><td style={styles.td}>₹ {money(cutToPack(s))}</td><td style={styles.td}><b>₹ {money(totalCost(s))}</b></td>
-              <td style={styles.td}><button type="button" style={styles.secondaryBtn} onClick={() => edit(s.model)}>✏️</button> <button type="button" style={styles.dangerBtn} onClick={() => del(s.model)}>🗑️</button></td>
+              <td style={styles.td}><button type="button" title="பார்க்க" style={styles.secondaryBtn} onClick={() => setView(s)}>👁️</button> <button type="button" title="திருத்த" style={styles.secondaryBtn} onClick={() => { edit(s.model); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>✏️</button> <button type="button" style={styles.dangerBtn} onClick={() => del(s.model)}>🗑️</button></td>
             </tr>
           ))}
         </tbody>
       </table>
+      {view && (
+        <Modal onClose={() => setView(null)} maxWidth={620}>
+          <div style={{ textAlign: 'left', maxHeight: '80vh', overflowY: 'auto' }}>
+            <h4 style={{ margin: '0 0 8px 0' }}>👁️ {view.model} — Cost Sheet</h4>
+            <div style={{ fontSize: 13, marginBottom: 8 }}>Consumption: <b>{view.consumption} m / Pc</b> × Cloth Rate <b>₹ {money(view.clothRate)}</b> = Cloth Cost <b>₹ {money(clothCost(view))}</b></div>
+            {COST_STAGES.map(st => {
+              const ls = view.lines.filter(l => l.stage === st);
+              if (ls.length === 0) return null;
+              return (
+                <div key={st} style={{ marginBottom: 8 }}>
+                  <div style={{ background: '#e2e8f0', padding: '4px 8px', fontWeight: 'bold', fontSize: 13, display: 'flex', justifyContent: 'space-between' }}><span>{st}</span><span>₹ {money(stageSum(view, st))}</span></div>
+                  {ls.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 8px', fontSize: 13, borderBottom: '1px solid #f1f5f9' }}><span>{l.name}</span><span>₹ {money(num(l.rate))}</span></div>)}
+                </div>
+              );
+            })}
+            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 10, borderRadius: 8, fontSize: 14 }}>
+              Cut to Pack: <b>₹ {money(cutToPack(view))}</b><br />
+              <span style={{ color: '#059669' }}>மொத்த Costing: <b>₹ {money(totalCost(view))}</b></span>
+              {view.updated && <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>கடைசி மாற்றம்: {String(view.updated).slice(0, 10)}</div>}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+              <button type="button" style={styles.primaryBtn} onClick={() => { edit(view.model); setView(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>✏️ திருத்து</button>
+              <button type="button" style={styles.secondaryBtn} onClick={() => setView(null)}>மூடு</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAll, errMsg } from '../lib/supabase';
 import { loadRequests, type ChangeRequest } from '../lib/approvals';
 import RowActions, { editableKeys } from '../components/RowActions';
+import { fmtDate } from '../lib/helpers';
 import RecycleBin from '../components/RecycleBin';
-import { EmptyRow, ErrorBanner, Loading, TableWrap, styles } from '../components/ui';
+import { EmptyRow, ErrorBanner, Loading, TableWrap, styles, useCap, MoreRow } from '../components/ui';
 
 const TABLES: { table: string; label: string; show: string[] }[] = [
   { table: 'pommys_grn_bills', label: '📥 Purchase Bills (GRN)', show: ['bill_no', 'bill_date', 'supplier_name', 'bale_no'] },
@@ -51,6 +52,7 @@ export default function RecordsModule({ user }: { user: any }) {
   useEffect(() => { load(); }, [load]);
 
   const cfg = TABLES.find(t => t.table === table)!;
+  const [cap, moreRows] = useCap();
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     const f = t ? rows.filter(r => Object.values(r).some(v => typeof v !== 'object' && String(v ?? '').toLowerCase().includes(t))) : rows;
@@ -84,16 +86,18 @@ export default function RecordsModule({ user }: { user: any }) {
               </tr>
             </thead>
             <tbody>
-              {shown.length === 0 ? <EmptyRow cols={cols.length + 1} text="Records இல்லை." /> : shown.map((r, i) => (
+              {shown.length === 0 ? <EmptyRow cols={cols.length + 1} text="Records இல்லை." /> : shown.slice(0, cap).map((r, i) => (
                 <tr key={r.id ?? i}>
-                  {cols.map(c => <td key={c} style={styles.td}>{typeof r[c] === 'object' ? '…' : String(r[c] ?? '-')}</td>)}
+                  {cols.map(c => <td key={c} style={styles.td}>{typeof r[c] === 'object' ? '…' : fmtDate(r[c] ?? '-')}</td>)}
                   <td style={{ ...styles.td, textAlign: 'center' }}>
                     <RowActions user={user} table={table} row={r} label={`${cfg.label.replace(/^\S+\s/, '')} #${r.id}${r[cols[0]] ? ` (${r[cols[0]]})` : ''}`} onDone={load} />
                   </td>
                 </tr>
               ))}
+              <MoreRow cols={cols.length + 1} total={shown.length} cap={cap} onMore={moreRows} />
             </tbody>
           </TableWrap>
+          {rows.length > 150 && shown.length >= 150 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 6 }}>⚠️ முதல் 150 பதிவுகள் மட்டும் காட்டப்படுகின்றன (மொத்தம் {rows.length}). தேடல் பெட்டியில் Bill No / Batch / Design உள்ளிட்டுத் தேடவும்.</div>}
           {rows.length > shown.length && <div style={{ fontSize: '11px', color: '#64748b', marginTop: '6px' }}>முதல் 150 மட்டும் காட்டப்படுகிறது — தேடலைப் பயன்படுத்தவும்.</div>}
         </div>
       )}

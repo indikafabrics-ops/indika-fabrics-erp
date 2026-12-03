@@ -62,6 +62,7 @@ export default function YearClosingModule() {
           } catch (err: any) { failed.push(`${path} (${errMsg(err)})`); }
         }
       } catch (err: any) { failed.push(`Storage list (${errMsg(err)})`); }
+      try { for (const r of await fetchAll('pommys_kv', 'path,data')) files[String(r.path)] = r.data; } catch { /* table not created yet */ }
       payload.storageJson = files;
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -75,9 +76,25 @@ export default function YearClosingModule() {
       try { localStorage.setItem('pommys_last_backup', todayStr()); } catch { /* ignore */ }
       if (failed.length > 0) notify(`Backup download ஆனது, ஆனால் இவை படிக்க முடியவில்லை: ${failed.join('; ')}`, 'warn');
       else notify('✅ முழு Backup download ஆனது.');
+    } catch (err: any) {
+      notify('Backup தோல்வி: ' + errMsg(err), 'err');
     } finally {
       setExporting(false);
     }
+  };
+
+  /** read-only check of a saved backup file: shows what it holds, changes nothing */
+  const [report, setReport] = useState<string[]>([]);
+  const verifyFile = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const j = JSON.parse(await f.text());
+      if (!j || typeof j !== 'object' || j.brand !== 'Pommys Garment ERP') throw new Error('இது Pommys Backup file அல்ல');
+      const lines = [`எடுத்த நேரம்: ${String(j.exportedAt || '?').replace('T', ' ').slice(0, 16)}`];
+      for (const t of BACKUP_TABLES) lines.push(`${t.table}: ${Array.isArray(j[t.key]) ? j[t.key].length : 'இல்லை ⚠️'} rows`);
+      lines.push(`Storage JSON files: ${Object.keys(j.storageJson || {}).length}`);
+      setReport(lines);
+    } catch (err: any) { setReport([]); notify('Backup file சரியில்லை: ' + errMsg(err), 'err'); }
   };
 
   return (
@@ -90,6 +107,12 @@ export default function YearClosingModule() {
       <button type="button" onClick={handleDownloadBackup} disabled={exporting} style={styles.primaryBtn}>
         {exporting ? 'Preparing Backup...' : '⬇️ Download Full ERP JSON Backup'}
       </button>
+      <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid #e2e8f0' }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>🔎 Backup file சரிபார்க்க (எதையும் மாற்றாது)</div>
+        <input type="file" accept="application/json,.json" aria-label="Backup file தேர்வு" onChange={e => { verifyFile(e.target.files?.[0]); e.target.value = ''; }} />
+        {report.length > 0 && <ul style={{ fontSize: 12, color: '#334155', lineHeight: 1.7 }}>{report.map(l => <li key={l}>{l}</li>)}</ul>}
+        <div style={{ fontSize: 11, color: '#64748b', marginTop: 6 }}>Restore தேவைப்பட்டால் sql/README_SQL.md-ல் உள்ள "Restore" படிகளைப் பின்பற்றவும்.</div>
+      </div>
     </div>
   );
 }

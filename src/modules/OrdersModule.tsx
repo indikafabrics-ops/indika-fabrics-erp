@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { once } from '../lib/once';
 import { errMsg, fetchAll } from '../lib/supabase';
-import { fmtDate, normalizeRole, pcs as fmtPcs } from '../lib/helpers';
+import { fmtDate, normalizeRole, pcs as fmtPcs, downloadCsv, todayStr } from '../lib/helpers';
 import { loadSlipsAll, type PackingSlip } from '../lib/packingSlip';
 import { loadParties, type Party } from '../lib/parties';
 import { loadCompany, emptyCompany, type Company } from '../lib/company';
@@ -13,7 +14,7 @@ import OrderPicker, { COLOUR_PREFS } from './OrderPicker';
 import { loadOrderStock, type OrderStock } from '../lib/orderStock';
 import { loadOutstanding, outstandingFor, type Outstanding } from '../lib/outstanding';
 import type { SlipLine } from '../lib/packingSlip';
-import { EmptyRow, ErrorBanner, Loading, Modal, StatCard, TableWrap, notify, styles } from '../components/ui';
+import { EmptyRow, ErrorBanner, Loading, Modal, StatCard, TableWrap, notify, styles, useCap, MoreRow } from '../components/ui';
 import type { MenuKey } from '../lib/constants';
 import { NO_SIZE } from '../lib/sizeLedger';
 
@@ -83,6 +84,7 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
   const readyNow = (o: Order) => orderBalance(o, slips).some(b => b.left > 0 && (readyMap.get(b.key) || 0) > 0);
 
   const count = (st: OrderStatus[]) => rows.filter(r => st.includes(r.eff.status)).length;
+  const [cap, moreRows] = useCap();
   const shown = rows.filter(r => {
     const st = r.eff.status;
     if (filter === 'PENDING' && st !== 'SUBMITTED' && st !== 'PROCESSING') return false;
@@ -93,7 +95,7 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
     return !t || `${r.o.no} ${r.o.party} ${r.o.by}`.toLowerCase().includes(t);
   });
 
-  const saveEdit = async (o: Order) => {
+  const saveEdit = once('OrdersModule.tsx:saveEdit:96', async (o: Order) => {
     if (!draft) return;
     if (draft.lines.length === 0) return notify('குறைந்தது ஒரு வரி இருக்க வேண்டும் (இல்லையெனில் Reject / Cancel செய்யவும்).', 'err');
     if (draft.lines.some(l => !(l.qty >= 1))) return notify('எல்லா வரிகளிலும் Pcs 1 அல்லது அதற்கு மேல் இருக்க வேண்டும்.', 'err');
@@ -107,15 +109,15 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
       notify('✅ Order திருத்தம் சேமிக்கப்பட்டது.');
       setDraft(null); setView(r); await load();
     } catch (err: any) { notify('சேமிக்க முடியவில்லை: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
-  const receive = async (o: Order) => {
+  });
+  const receive = once('OrdersModule.tsx:receive:111', async (o: Order) => {
     if (!window.confirm(`${o.no} — சரக்கு Showroom-க்கு வந்துவிட்டதா? உறுதி செய்யவா?`)) return;
     setBusy(true);
     try { const r = await confirmReceived(o.no, me); if (!r) notify('இது ஏற்கனவே உறுதி செய்யப்பட்டது அல்லது Slip இன்னும் ஆகவில்லை.', 'err'); else { logAction(`Indent ${o.no} பெறப்பட்டது (${me})`); notify('✅ பெற்றது உறுதி செய்யப்பட்டது.'); } await load(); }
     catch (err: any) { notify('உறுதி செய்ய முடியவில்லை: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
+  });
 
-  const approve = async (o: Order) => {
+  const approve = once('OrdersModule.tsx:approve:118', async (o: Order) => {
     if (isOffline()) return notify(OFFLINE_MSG, 'err');
     setBusy(true);
     try {
@@ -125,19 +127,19 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
       logAction(`Order ${o.no} → Slip தொடக்கம் (${me})`);
       onNavigate('readystock');
     } catch (err: any) { notify('Order எடுக்க முடியவில்லை: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
-  const salesmanOk = async (o: Order) => {
+  });
+  const salesmanOk = once('OrdersModule.tsx:salesmanOk:129', async (o: Order) => {
     setBusy(true);
     try { const r = await approveBySalesman(o.no, me); if (!r) notify('நிலை மாறிவிட்டது; Approve ஆகவில்லை.', 'err'); else { logAction(`Order ${o.no} Salesman Approve (${me})`); notify(`✅ ${o.no} Salesman Approve ஆனது — இனி Office Slip போடும்.`); } await load(); if (view?.no === o.no) setView(null); }
     catch (err: any) { notify('Approve தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
-  const release = async (o: Order) => {
+  });
+  const release = once('OrdersModule.tsx:release:134', async (o: Order) => {
     if (!window.confirm(`${o.no}: Production-ல் காத்திருக்கும் ${effectiveStatus(o, slips).leftWip} Pcs-ஐ Release செய்யவா? (அவை Order-இல் இருந்து நீங்கும்; இதுவரை அனுப்பியவை அப்படியே இருக்கும்.)`)) return;
     setBusy(true);
     try { const r = await releaseWip(o.no, me, slips); if (!r) notify('Release செய்ய முடியவில்லை (வேறொருவர் Slip போடுகிறார் அல்லது மாற்றம் இல்லை).', 'err'); else { logAction(`Order ${o.no} WIP Release (${me})`); notify('✅ Release செய்யப்பட்டது.'); } await load(); setView(null); }
     catch (err: any) { notify('Release தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
-  const reject = async (o: Order) => {
+  });
+  const reject = once('OrdersModule.tsx:reject:140', async (o: Order) => {
     const reason = window.prompt(`Order ${o.no} (${o.party}) ஏன் Reject? (காரணம்)`, '');
     if (reason === null) return;
     if (!reason.trim()) return notify('காரணம் உள்ளிடவும்.', 'err');
@@ -147,8 +149,8 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
       if (!r) notify('நிலை மாறிவிட்டது; Reject ஆகவில்லை.', 'err'); else { logAction(`Order ${o.no} Reject: ${reason.trim()}`); notify(`Order ${o.no} Reject செய்யப்பட்டது.`); }
       await load();
     } catch (err: any) { notify('Reject தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
-  const cancel = async (o: Order) => {
+  });
+  const cancel = once('OrdersModule.tsx:cancel:151', async (o: Order) => {
     if (!window.confirm(`Order ${o.no} (${o.party}) Cancel செய்யவா?`)) return;
     setBusy(true);
     try {
@@ -156,7 +158,7 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
       if (!r) notify('நிலை மாறிவிட்டது; Cancel ஆகவில்லை.', 'err'); else { logAction(`Order ${o.no} Cancel`); notify(`Order ${o.no} Cancel செய்யப்பட்டது.`); }
       await load();
     } catch (err: any) { notify('Cancel தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
-  };
+  });
 
   if (orders === null) return <Loading />;
   const tab = (f: Filter, label: string) => (
@@ -184,12 +186,14 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
           {tab('PENDING', 'Pending')}{tab('PARTLY', 'Partly')}{tab('BILLED', 'Billed')}{tab('CLOSED', 'Rejected / Cancelled')}{tab('ALL', 'எல்லாம்')}
           <input type="text" placeholder="🔍 Order No / Party / எடுத்தவர்" value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, maxWidth: 260 }} />
+          <button type="button" disabled={shown.length === 0} style={{ ...styles.secondaryBtn, marginLeft: 'auto' }}
+            onClick={() => downloadCsv(`orders-${todayStr()}.csv`, [['Order No', 'Date', 'Party / Showroom', 'எடுத்தவர்', 'Pcs', 'மதிப்பு ₹', 'நிலை'], ...shown.map(({ o, eff }) => [o.no, o.date, o.party, o.by, orderPcs(o), o.kind !== 'INDENT' ? orderValue(o) : 0, STATUS_LABEL[eff.status].text])])}>⬇️ CSV</button>
         </div>
         <TableWrap minWidth={820}>
           <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Order No', 'Date', 'Party / Showroom', 'எடுத்தவர்', 'Pcs', 'மதிப்பு ₹', 'நிலை', 'Action'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
           <tbody>
             {shown.length === 0 && <EmptyRow cols={8} text={filter === 'PENDING' ? 'Pending Order எதுவும் இல்லை.' : 'Order எதுவும் இல்லை.'} />}
-            {shown.map(({ o, eff }) => {
+            {shown.slice(0, cap).map(({ o, eff }) => {
               const st = STATUS_LABEL[eff.status];
               const locked = eff.status === 'PROCESSING' && o.lockedBy && o.lockedBy !== me;
               const sm = needSM(o, eff.status);
@@ -229,6 +233,7 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
                 </tr>
               );
             })}
+            <MoreRow cols={8} total={shown.length} cap={cap} onMore={moreRows} />
           </tbody>
         </TableWrap>
       </div>

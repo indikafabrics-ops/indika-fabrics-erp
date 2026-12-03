@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { isHashed } from '../lib/password';
+import { once } from '../lib/once';
+import { isHashed, hashPassword } from '../lib/password';
 import { supabase, errMsg } from '../lib/supabase';
 import { ALL_MENU_KEYS, MENU_ITEMS, MENU_GROUP, GROUP_TITLE, ADMIN_ONLY_MENUS, type MenuGroup, type MenuKey, type UserRole } from '../lib/constants';
 import { getDefaultMenusForRole, getEffectiveMenus, normalizeRole } from '../lib/helpers';
 import { loadShowroomLinks, loadPartyLinks, setShowroomLink, setPartyLink } from '../lib/showroomUsers';
+import { getSettings } from '../lib/settings';
 import { confirmDeleteRow } from '../lib/deleteGuard';
 import { safeDeleteRow } from '../lib/recycle';
 import { ErrorBanner, StatCard, TableWrap, notify, styles } from '../components/ui';
@@ -42,17 +44,18 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
 
   const countOf = (r: UserRole) => users.filter(u => normalizeRole(u.role) === r).length;
 
+  const quotaOf = (r: UserRole) => (r === 'OFFICE' ? getSettings().maxOffice : getSettings().maxSalesman);
   const checkQuota = (targetRole: UserRole, excludeUserId?: any): boolean => {
     const others = users.filter(u => u.id !== excludeUserId);
     const n = others.filter(u => normalizeRole(u.role) === targetRole).length;
     if (targetRole === 'ADMIN' && n >= 1) { notify('Limit: ஒரு Admin கணக்கு மட்டுமே அனுமதி.', 'err'); return false; }
-    if ((targetRole === 'OFFICE' || targetRole === 'SALESMAN') && n >= 5) { notify(`Limit: அதிகபட்சம் 5 ${targetRole} கணக்குகள் மட்டுமே.`, 'err'); return false; }
+    if ((targetRole === 'OFFICE' || targetRole === 'SALESMAN') && n >= quotaOf(targetRole)) { notify(`Limit: அதிகபட்சம் ${quotaOf(targetRole)} ${targetRole} கணக்குகள் மட்டுமே (Settings-ல் மாற்றலாம்).`, 'err'); return false; }
     return true;
   };
 
   const mobileTaken = (m: string, excludeId?: any) => users.some(u => String(u.mobile_number).trim() === m.trim() && u.id !== excludeId);
 
-  const handleAddUser = async (e: FormEvent) => {
+  const handleAddUser = once('SecurityModule.tsx:handleAddUser:57', async (e: FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !mobile.trim() || !password.trim()) return notify('Name, Mobile, Password மூன்றும் தேவை.', 'err');
     if (password.trim().length < 8) return notify('Password குறைந்தது 8 எழுத்து இருக்க வேண்டும்.', 'err');
@@ -63,7 +66,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
     try {
       // a Showroom login is stored as CUSTOMER + a Showroom link (no database change needed)
       const { data: ins, error: insErr } = await supabase.from('pommys_users').insert([{
-        full_name: fullName.trim(), mobile_number: mobile.trim(), password: password.trim(), role: role === 'SHOWROOM' ? 'CUSTOMER' : role, allowed_menus: getDefaultMenusForRole(role)
+        full_name: fullName.trim(), mobile_number: mobile.trim(), password: await hashPassword(password.trim()), role: role === 'SHOWROOM' ? 'CUSTOMER' : role, allowed_menus: getDefaultMenusForRole(role)
       }]).select('id');
       if (insErr) throw insErr;
       if (role === 'SHOWROOM' || (role === 'CUSTOMER' && partyName.trim())) {
@@ -79,7 +82,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   const startEdit = (u: any) => {
     setRightsUserId(null);
@@ -100,7 +103,7 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
       if (editRole === 'SHOWROOM' && !editShowroom.trim()) { notify('Showroom பெயர் தேவை.', 'err'); return; }
       const patch: any = { full_name: editName.trim(), mobile_number: editMobile.trim(), role: editRole === 'SHOWROOM' ? 'CUSTOMER' : editRole };
       if (editPassword.trim() && editPassword.trim().length < 8) { notify('Password குறைந்தது 8 எழுத்து இருக்க வேண்டும்.', 'err'); return; }
-      if (editPassword.trim()) patch.password = editPassword.trim();
+      if (editPassword.trim()) patch.password = await hashPassword(editPassword.trim());
       // a new role must not keep the old role's menu rights
       if (roleChanged) patch.allowed_menus = getDefaultMenusForRole(editRole);
       const { error: updErr } = await supabase.from('pommys_users').update(patch).eq('id', u.id);
@@ -154,6 +157,21 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
     } catch (e: any) { notify('Delete தோல்வி: ' + errMsg(e), 'err'); }
   };
 
+  const plainCount = users.filter(u => u.password && !isHashed(u.password)).length;
+  const [hashing, setHashing] = useState(false);
+  const hashAll = async () => {
+    if (!window.confirm(`${plainCount} பயனரின் Password-ஐ மீள முடியாதபடி பாதுகாப்பாக்கவா?\n\n• அவர்கள் அதே Password-ல் Login செய்யலாம்.\n• இனி Admin-ஆலும் அவற்றைப் பார்க்க முடியாது.\n• மறந்தால் Edit மூலம் புதிய Password அமைக்க வேண்டும்.`)) return;
+    setHashing(true);
+    let ok = 0;
+    try {
+      for (const u of users.filter(x => x.password && !isHashed(x.password))) {
+        const { error: e } = await supabase.from('pommys_users').update({ password: await hashPassword(String(u.password)) }).eq('id', u.id);
+        if (!e) ok++;
+      }
+      notify(`✅ ${ok} Password பாதுகாப்பாக்கப்பட்டது.`, ok === plainCount ? 'ok' : 'err');
+      await loadUsers();
+    } catch (e: any) { notify(errMsg(e), 'err'); } finally { setHashing(false); }
+  };
   const rightsTarget = users.find(u => u.id === rightsUserId);
   const smallBtn = (bg: string, color: string, border: string) => ({ background: bg, color, border: `1px solid ${border}`, padding: '4px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' as const });
 
@@ -163,10 +181,19 @@ export default function SecurityModule({ currentUser }: { currentUser: any }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px' }}>
         <StatCard label="ADMIN QUOTA" value={`${countOf('ADMIN')} / 1`} color="#dc2626" />
-        <StatCard label="OFFICE STAFF QUOTA" value={`${countOf('OFFICE')} / 5`} color="#2563eb" />
-        <StatCard label="SALESMAN QUOTA" value={`${countOf('SALESMAN')} / 5`} color="#d97706" />
+        <StatCard label="OFFICE STAFF QUOTA" value={`${countOf('OFFICE')} / ${getSettings().maxOffice}`} color="#2563eb" />
+        <StatCard label="SALESMAN QUOTA" value={`${countOf('SALESMAN')} / ${getSettings().maxSalesman}`} color="#d97706" />
         <StatCard label="CUSTOMERS (UNLIMITED)" value={`${countOf('CUSTOMER')} / ∞`} color="#059669" />
       </div>
+      {plainCount > 0 && (
+        <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 8, padding: '10px 14px', fontSize: 13 }}>
+          🔓 {plainCount} பயனரின் Password இன்னும் சாதாரண எழுத்தாகவே சேமிக்கப்பட்டுள்ளது (அவர்கள் அடுத்த முறை Login செய்யும்போது தானாகப் பாதுகாப்பாகும்).
+          <div style={{ marginTop: 6 }}>
+            <button type="button" disabled={hashing} onClick={hashAll} style={styles.primaryBtn}>{hashing ? '...' : '🔒 எல்லோரையும் இப்போதே பாதுகாப்பாக்கு'}</button>
+            <div style={{ fontSize: 11, color: '#92400e', marginTop: 4 }}>⚠️ இதன் பிறகு Admin-ஆலும் யாருடைய Password-ஐயும் பார்க்க முடியாது. முன்பே தேவையானவற்றைக் குறித்துக்கொள்ளுங்கள். மறந்தால் Edit மூலம் புதிய Password அமைக்கலாம்; Login தொடர்ந்து அதே Password-ல் வேலை செய்யும்.</div>
+          </div>
+        </div>
+      )}
 
       <div style={styles.card}>
         <h4 style={{ margin: '0 0 14px 0', color: '#0f172a' }}>➕ Create New User Login</h4>

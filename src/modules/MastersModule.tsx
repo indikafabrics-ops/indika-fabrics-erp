@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { downloadCsv, todayStr } from '../lib/helpers';
+import { once } from '../lib/once';
 import { supabase, fetchAll, errMsg } from '../lib/supabase';
 import { loadParties, saveParty, deleteParty, PARTY_TYPES, type Party } from '../lib/parties';
 import { loadSupplierMaster, replaceSupplier, deleteSupplier, loadDesignMaster, saveDesignInfo, replaceDesignBasics, deleteDesign, type SupplierDetail, type DesignInfo } from '../lib/masterStore';
@@ -11,7 +13,7 @@ import { loadBatchNames, saveBatchNames, deleteBatchName } from '../lib/batchNam
 import { useMasters, type Masters } from '../lib/useMasters';
 import { logAction } from '../lib/audit';
 import { isOffline, OFFLINE_MSG } from '../lib/net';
-import { EmptyRow, ErrorBanner, Loading, Modal, TableWrap, notify, styles } from '../components/ui';
+import { EmptyRow, ErrorBanner, Loading, Modal, TableWrap, notify, styles, useCap, MoreRow } from '../components/ui';
 
 /** one field of the common master form */
 export interface MField { key: string; label: string; type?: 'text' | 'select' | 'number'; options?: readonly string[]; readonlyOnEdit?: boolean; required?: boolean; wide?: boolean }
@@ -141,9 +143,10 @@ export default function MastersModule({ user }: { user: any }) {
   }, [tab, parties, suppliers, shops, designs, stored, lnames, masters]);
 
   const t = q.trim().toLowerCase();
+  const [cap, moreRows] = useCap();
   const shown = cfg.rows.filter(r => !t || r.search.toLowerCase().includes(t));
 
-  const save = async (v: Record<string, string>) => {
+  const save = once('MastersModule.tsx:save:146', async (v: Record<string, string>) => {
     if (isOffline()) return notify(OFFLINE_MSG, 'err');
     const edit = form?.row || null;
     setBusy(true);
@@ -176,9 +179,9 @@ export default function MastersModule({ user }: { user: any }) {
       }
       notify('✅ Master-ல் சேமிக்கப்பட்டது.'); setForm(null); await load();
     } catch (e: any) { notify(errMsg(e), 'err'); } finally { setBusy(false); }
-  };
+  });
 
-  const remove = async (r: Row) => {
+  const remove = once('MastersModule.tsx:remove:181', async (r: Row) => {
     if (isOffline()) return notify(OFFLINE_MSG, 'err');
     setBusy(true);
     try {
@@ -214,7 +217,7 @@ export default function MastersModule({ user }: { user: any }) {
       logAction(`${cfg.title} நீக்கம்: ${r.cells[0]} (${user?.full_name || ''})`);
       notify('நீக்கப்பட்டது.'); await load();
     } catch (e: any) { notify('நீக்க முடியவில்லை: ' + errMsg(e), 'err'); } finally { setBusy(false); }
-  };
+  });
 
   if (loading) return <Loading />;
   const tabBtn = (k: Tab, label: string) => <button type="button" onClick={() => setTab(k)} style={{ ...styles.secondaryBtn, ...(tab === k ? { background: '#0f172a', color: 'white' } : {}), padding: '6px 14px' }}>{label}</button>;
@@ -227,14 +230,15 @@ export default function MastersModule({ user }: { user: any }) {
           <h4 style={{ margin: 0, color: '#0f172a' }}>🗂️ {cfg.title} Master</h4>
           <span style={{ fontSize: 12, color: '#64748b' }}>{shown.length} / {cfg.rows.length}</span>
           <input type="text" aria-label="Master Search" placeholder="🔍 தேடுக..." value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, maxWidth: 260 }} />
-          <button type="button" onClick={() => setForm({ row: null })} style={{ ...styles.primaryBtn, marginLeft: 'auto' }}>➕ புதிய {cfg.title}</button>
+          <button type="button" onClick={() => downloadCsv(`master-${cfg.title}-${todayStr()}.csv`, [cfg.heads, ...shown.map(r => r.cells.map(c => String(c ?? '')))])} style={{ ...styles.secondaryBtn, marginLeft: 'auto' }} disabled={shown.length === 0}>⬇️ CSV</button>
+          <button type="button" onClick={() => setForm({ row: null })} style={styles.primaryBtn}>➕ புதிய {cfg.title}</button>
         </div>
         <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>இங்கு சேர்ப்பது / திருத்துவது / நீக்குவது நேரடியாக Master-ல் பதிவாகும் (Admin Approval தேவையில்லை). மற்ற பக்கங்களில் ➕ கொடுத்தாலும் இதே Master-ல்தான் சேமிக்கப்படும்.</div>
         <TableWrap minWidth={720}>
           <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[...cfg.heads, 'Action'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
           <tbody>
             {shown.length === 0 && <EmptyRow cols={cfg.heads.length + 1} text="பதிவுகள் இல்லை." />}
-            {shown.map(r => (
+            {shown.slice(0, cap).map(r => (
               <tr key={r.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 {r.cells.map((c, i) => <td key={i} style={{ ...styles.td, ...(i === 0 ? { fontWeight: 'bold' } : {}) }}>{c}</td>)}
                 <td style={styles.td}><div style={{ display: 'flex', gap: 5 }}>
@@ -242,6 +246,7 @@ export default function MastersModule({ user }: { user: any }) {
                   <button type="button" aria-label={`Delete ${r.cells[0]}`} disabled={busy} onClick={() => remove(r)} style={styles.dangerBtn}>🗑 நீக்கு</button>
                 </div></td>
               </tr>))}
+            <MoreRow cols={cfg.heads.length + 1} total={shown.length} cap={cap} onMore={moreRows} />
           </tbody>
         </TableWrap>
       </div>

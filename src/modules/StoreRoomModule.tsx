@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { once } from '../lib/once';
 import { supabase, fetchAll, errMsg } from '../lib/supabase';
 import { TRIM_UNITS } from '../lib/constants';
 import { num, uniqueSorted } from '../lib/helpers';
+import { getSettings } from '../lib/settings';
 import RowActions from '../components/RowActions';
 import ShareBar from '../components/ShareBar';
 import TrimIssuePanel from './TrimIssuePanel';
@@ -16,7 +18,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
   const [unit, setUnit] = useState('Mtr');
   const [qty, setQty] = useState('');
   const [direction, setDirection] = useState<'IN' | 'OUT'>('IN');
-  const [minLevel, setMinLevel] = useState('20');
+  const [minLevel, setMinLevel] = useState(String(getSettings().lowStockDefault));
   const [saving, setSaving] = useState(false);
   const [formKey, setFormKey] = useState(0);
 
@@ -43,7 +45,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
     if (found) setUnit(found.unit || 'Mtr');
   };
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = once('StoreRoomModule.tsx:handleSubmit:47', async (e: FormEvent) => {
     e.preventDefault();
     const name = itemName.trim();
     const q = num(qty);
@@ -62,7 +64,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
         notify(`✅ ${name}: ${direction === 'IN' ? '+' : '-'}${q} ${existing.unit} → மீதம் ${newQty}`);
       } else {
         if (direction === 'OUT') throw new Error('இந்த Item Stock-ல் இல்லை. முதலில் "IN" ஆகச் சேர்க்கவும்.');
-        const { error: insErr } = await supabase.from('pommys_store_trims').insert([{ item_name: name, unit, qty: q, reorder_level: num(minLevel) || 20 }]);
+        const { error: insErr } = await supabase.from('pommys_store_trims').insert([{ item_name: name, unit, qty: q, reorder_level: num(minLevel) || getSettings().lowStockDefault }]);
         if (insErr) throw insErr;
         notify(`✅ புதிய Item "${name}" சேர்க்கப்பட்டது.`);
       }
@@ -75,7 +77,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   const saveMin = async (row: any, value: string) => {
     const v = num(value);
@@ -85,7 +87,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
     else { notify('Min Level புதுப்பிக்கப்பட்டது.', 'info'); load(); }
   };
 
-  const lowCount = trims.filter(t => num(t.qty) <= num(t.reorder_level ?? 20)).length;
+  const lowCount = trims.filter(t => num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault)).length;
 
   return (
     <>
@@ -134,7 +136,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
 
       {!loading && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
-          <ShareBar doc={{ title: 'Store Room Trims', headers: ['Trim', 'Unit', 'Available', 'Min Level', 'Status'], rows: trims.map(t => [t.item_name, t.unit, num(t.qty), num(t.reorder_level ?? 20), num(t.qty) <= num(t.reorder_level ?? 20) ? 'LOW' : 'OK']), footer: [`குறைவான Stock: ${trims.filter(t => num(t.qty) <= num(t.reorder_level ?? 20)).length}`] }} />
+          <ShareBar doc={{ title: 'Store Room Trims', headers: ['Trim', 'Unit', 'Available', 'Min Level', 'Status'], rows: trims.map(t => [t.item_name, t.unit, num(t.qty), num(t.reorder_level ?? getSettings().lowStockDefault), num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault) ? 'LOW' : 'OK']), footer: [`குறைவான Stock: ${trims.filter(t => num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault)).length}`] }} />
         </div>
       )}
       {loading ? <Loading /> : (
@@ -151,14 +153,14 @@ export default function StoreRoomModule({ user }: { user?: any }) {
           </thead>
           <tbody>
             {trims.length === 0 ? <EmptyRow cols={user ? 6 : 5} text="Trims Stock எதுவும் இல்லை" /> : trims.map(t => {
-              const low = num(t.qty) <= num(t.reorder_level ?? 20);
+              const low = num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault);
               return (
                 <tr key={t.id} style={{ borderBottom: '1px solid #e2e8f0', background: low ? '#fffbeb' : 'white' }}>
                   <td style={styles.td}><strong>{t.item_name}</strong></td>
                   <td style={styles.td}>{t.unit}</td>
                   <td style={{ ...styles.td, fontWeight: 'bold' }}>{t.qty}</td>
                   <td style={styles.td}>
-                    <input type="number" min="0" defaultValue={t.reorder_level ?? 20} onBlur={e => saveMin(t, e.target.value)} style={{ ...styles.tblInput, width: '80px' }} />
+                    <input type="number" min="0" defaultValue={t.reorder_level ?? getSettings().lowStockDefault} onBlur={e => saveMin(t, e.target.value)} style={{ ...styles.tblInput, width: '80px' }} />
                   </td>
                   <td style={styles.td}>{low ? '⚠️ Low Stock' : '✅ Sufficient'}</td>
                   {user && <td style={styles.td}><RowActions user={user} table="pommys_store_trims" row={t} label={`Trim ${t.item_name}`} fields={['item_name', 'unit', 'qty', 'reorder_level']} onDone={load} /></td>}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { once } from '../lib/once';
 import { errMsg } from '../lib/supabase';
 import { normalizeRole, todayStr } from '../lib/helpers';
 import { loadParties, saveParty, searchParties, blankParty, partyLines, PARTY_TYPES, type Party } from '../lib/parties';
@@ -91,7 +92,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
   const choose = (n: string) => { setParty(n); setPartyQ(n); setOpen(false); };
   const pcs = cart.reduce((a, l) => a + l.qty, 0);
 
-  const submit = async () => {
+  const submit = once('OrderForm.tsx:submit:94', async () => {
     if (isOffline()) return notify(OFFLINE_MSG, 'err');
     if (!data || (hasWip && !wip)) return;
     if (cart.length === 0) return notify('Cart காலியாக உள்ளது.', 'err');
@@ -130,7 +131,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
       notify(`✅ ${kind === 'INDENT' ? 'Indent' : 'Order'} ${o.no} பதிவானது (${orderPcs(o)} Pcs). ${isCust ? 'Salesman Approve செய்தபின் Office Slip போடும்.' : 'Office Approve செய்தபின் Packing Slip ஆகும்.'}`);
       onDone(o);
     } catch (e: any) { notify('பதிவு தோல்வி: ' + errMsg(e), 'err'); } finally { setBusy(false); }
-  };
+  });
 
   const val = useMemo(() => {
     if (!data || kind !== 'ORDER') return 0;
