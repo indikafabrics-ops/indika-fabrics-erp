@@ -124,7 +124,7 @@ export default function CuttingModule() {
     try {
       // 1) Re-read fabric stock now (another user may have used it since this page opened)
       const ids = validFabrics.map(f => f.stockId);
-      const { data: fresh, error: freshErr } = await supabase.from('pommys_fabric_stock').select('id,item_name,design_no,color,available_meters').in('id', ids);
+      const { data: fresh, error: freshErr } = await supabase.from('pommys_fabric_stock').select('id,item_name,design_no,color,available_meters,rate_per_meter').in('id', ids);
       if (freshErr || !fresh) throw freshErr || new Error('Stock read தோல்வி');
 
       // photos first (nothing is written to the database yet, so a failure here is harmless)
