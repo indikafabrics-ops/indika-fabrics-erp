@@ -17,6 +17,7 @@ export type MenuKey =
   | 'records'
   | 'approvals'
   | 'security'
+  | 'settings'
   | 'yearclosing'
   | 'guide'
   | 'orders'
@@ -41,6 +42,7 @@ export const ALL_MENU_KEYS: MenuKey[] = [
   'records',
   'approvals',
   'security',
+  'settings',
   'yearclosing',
   'guide',
   'orders',
@@ -69,6 +71,7 @@ export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: Us
   { key: 'catalog', label: '📒 Salesman & Customer Catalog', title: 'Design Catalog & Sample Sheet', roles: ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM'] },
   { key: 'analysis', label: '🔎 Search & Analysis', title: 'Search, Batch Timeline, Profit, Daily Summary', roles: ['ADMIN', 'OFFICE'] },
   { key: 'security', label: '🔐 Security & Admin', title: 'User Roles, Rights & User Manager', roles: ['ADMIN'] },
+  { key: 'settings', label: '⚙️ Settings', title: 'Admin Settings', roles: ['ADMIN'] },
   { key: 'yearclosing', label: '📁 Year Closing & Backup', title: 'Financial Year Closing & Data Backup Center', roles: ['ADMIN'] },
   { key: 'guide', label: '📖 உதவி / Guide', title: 'உதவி / Guide', roles: ['ADMIN', 'OFFICE'] },
   { key: 'networth', label: '💰 Net Position (Admin)', title: 'Net Position — Stock, S.D, S.C, Fixed Assets, Loans, Bank & Cash', roles: ['ADMIN'] }
@@ -80,10 +83,10 @@ export const MENU_GROUP: Record<MenuKey, MenuGroup> = {
   dashboard: 'main',
   grn: 'entry', cutting: 'entry', production: 'entry', storeroom: 'entry', readystock: 'entry', tailor: 'entry', costing: 'entry', trading: 'entry', records: 'entry', approvals: 'entry',
   reports: 'report', catalog: 'report', analysis: 'report',
-  security: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin', orders: 'entry', orderform: 'entry', orderreports: 'report', masters: 'entry'
+  security: 'admin', settings: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin', orders: 'entry', orderform: 'entry', orderreports: 'report', masters: 'entry'
 };
 /** Security (user / rights management) and Approvals (Admin's edit-delete approvals) stay Admin-only – giving them away would let a user raise his own rights or approve his own changes */
-export const ADMIN_ONLY_MENUS: MenuKey[] = ['security', 'approvals'];
+export const ADMIN_ONLY_MENUS: MenuKey[] = ['security', 'approvals', 'settings'];
 export const GROUP_TITLE: Record<MenuGroup, string> = { main: '', entry: '✍️ ENTRY', report: '📊 REPORT', admin: '⚙️ ADMIN' };
 
 export const LOGIN_TABS: { role: UserRole; label: string; subtitle: string; badgeBg: string; badgeColor: string }[] = [

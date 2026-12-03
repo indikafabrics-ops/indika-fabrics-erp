@@ -84,9 +84,15 @@ export function parseModelLabel(label: string): { model: string; design: string;
   return { model: (m[1] || text).trim(), design, color: (m[3] || '-').trim(), ...(size ? { size } : {}) };
 }
 
+// CSV-injection guard: a text cell starting with = + @ tab CR (or - followed by a non-number) could run as an Excel formula.
+function csvSafe(v: string | number): string {
+  if (typeof v === 'number') return String(v);
+  const t = fmtDatesIn(String(v ?? ''));
+  return /^[=+@\t\r]/.test(t) || /^-[^\d\s.]/.test(t) ? "'" + t : t;
+}
 export function downloadCsv(filename: string, rows: (string | number)[][]) {
   const csv = rows
-    .map(r => r.map(v => `"${fmtDatesIn(String(v ?? '')).replace(/"/g, '""')}"`).join(','))
+    .map(r => r.map(v => `"${csvSafe(v).replace(/"/g, '""')}"`).join(','))
     .join('\r\n');
   // BOM so Excel opens Tamil / special characters correctly
   const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });

@@ -2,8 +2,10 @@ import { createClient } from '@supabase/supabase-js';
 import { cacheGet, cacheSet } from './offlineCache';
 import { isNetErr, isOffline, markStale, OFFLINE_MSG } from './net';
 
-const supabaseUrl = 'https://chaodxrbgiqotdxxvjcj.supabase.co';
-const supabaseKey = 'sb_publishable_RMyuFaMfVoiWybffGparzw_ePnF0LaI';
+// Netlify → Site settings → Environment variables:  VITE_SUPABASE_URL  and  VITE_SUPABASE_KEY  (when absent, the values below are used)
+const env = (import.meta as any).env || {};
+const supabaseUrl: string = env.VITE_SUPABASE_URL || 'https://chaodxrbgiqotdxxvjcj.supabase.co';
+const supabaseKey: string = env.VITE_SUPABASE_KEY || 'sb_publishable_RMyuFaMfVoiWybffGparzw_ePnF0LaI';
 
 /** offline → fail at once (no long waiting) so pages fall back to the saved copy and nothing half-saves */
 const guardedFetch: typeof fetch = (input, init) => {

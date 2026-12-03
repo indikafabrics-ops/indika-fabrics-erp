@@ -1,4 +1,4 @@
-import { readJson, writeJson, setActorNameFn } from './masterStore';
+import { readJson, writeJson, setActorNameFn, withKvRetry } from './masterStore';
 
 /**
  * Who did what. One file per month (catalog/audit/2026-12.json) – old entries are NEVER deleted,
@@ -25,15 +25,36 @@ export async function loadAudit(months = 3): Promise<AuditEntry[]> {
   return out.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
 }
 
-/** fire-and-forget: never blocks or breaks the real work */
+const PENDING = 'pommys_audit_pending';
+const readPending = (): AuditEntry[] => { try { return JSON.parse(localStorage.getItem(PENDING) || '[]') || []; } catch { return []; } };
+const writePending = (l: AuditEntry[]) => { try { if (l.length) localStorage.setItem(PENDING, JSON.stringify(l.slice(-500))); else localStorage.removeItem(PENDING); } catch { /* ignore */ } };
+let chain: Promise<void> = Promise.resolve();
+
+/**
+ * fire-and-forget: never blocks or breaks the real work. Entries are written one after another (so this browser never
+ * collides with itself), retried when somebody else wrote the same month at that moment, and kept on this device
+ * until they could be saved (e.g. no Internet) – an audit entry is not silently lost.
+ */
 export function logAction(text: string) {
-  (async () => {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const entry: AuditEntry = { id, ts: new Date().toISOString(), ...actor, text };
+  writePending([...readPending(), entry]);
+  chain = chain.then(async () => {
+    const list = readPending();
+    if (!list.length) return;
     try {
-      const path = pathOf(monthKey(new Date()));
-      const all = await readJson<AuditEntry>(path);
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      all[id] = { id, ts: new Date().toISOString(), ...actor, text };
-      await writeJson(path, all);
-    } catch { /* audit is best-effort */ }
-  })();
+      // group by month of the entry (old pending entries go to their own month)
+      const byMonth = new Map<string, AuditEntry[]>();
+      list.forEach(e => { const k = monthKey(new Date(e.ts)); byMonth.set(k, [...(byMonth.get(k) || []), e]); });
+      for (const [m, es] of byMonth) {
+        await withKvRetry(async () => {
+          const all = await readJson<AuditEntry>(pathOf(m));
+          es.forEach(e => { all[e.id] = e; });
+          await writeJson(pathOf(m), all);
+        }, 8);
+      }
+      const done = new Set(list.map(e => e.id));
+      writePending(readPending().filter(e => !done.has(e.id)));
+    } catch { /* stays on this device and is tried again with the next action */ }
+  });
 }

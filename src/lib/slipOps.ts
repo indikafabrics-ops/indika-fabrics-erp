@@ -1,4 +1,5 @@
 import { supabase, adjustReady } from './supabase';
+import { assertNotLocked } from './periodLock';
 import { num } from './helpers';
 import { loadSlipsAll, saveSlipsAll, type PackingSlip, type SlipLine } from './packingSlip';
 import { loadSizeLedger, loadCutSizes, saveSizeUpdates, sizesFor, NO_SIZE, type SizeMap } from './sizeLedger';
@@ -82,6 +83,7 @@ export async function applySlipOp(op: SlipOp): Promise<void> {
   const all = await loadSlipsAll();
   const slip = all.find(s => s.no === op.no && !s.void);
   if (!slip) throw new Error(`Slip ${op.no} இப்போது இல்லை (ஏற்கனவே நீக்கப்பட்டிருக்கலாம்).`);
+  assertNotLocked(slip.date);
   const now = new Date().toISOString();
 
   if (op.t === 'delete') {

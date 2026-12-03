@@ -1,4 +1,5 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, withKvRetry } from './masterStore';
+import { getSettings } from './settings';
 import { fmtDate } from './helpers';
 import { nameFor } from './batchNames';
 import { partyLines, type Party } from './parties';
@@ -48,15 +49,15 @@ export const nextOrderNo = (orders: Order[]): string => {
 };
 
 /** re-reads the latest file first so two people never overwrite each other */
-export async function addOrder(make: (no: string) => Order): Promise<Order> {
+export const addOrder = (make: (no: string) => Order): Promise<Order> => withKvRetry(async () => {
   const cur = await loadOrders();
   const o = make(nextOrderNo(cur));
   await saveAll([...cur, o]);
   return o;
-}
+});
 
 /** fn returns the changed order, or null = "not allowed now" (nothing is written) */
-export async function updateOrder(no: string, fn: (o: Order) => Order | null): Promise<Order | null> {
+export const updateOrder = (no: string, fn: (o: Order) => Order | null): Promise<Order | null> => withKvRetry(async () => {
   const cur = await loadOrders();
   const i = cur.findIndex(o => o.no === no);
   if (i < 0) return null;
@@ -65,7 +66,7 @@ export async function updateOrder(no: string, fn: (o: Order) => Order | null): P
   cur[i] = next;
   await saveAll(cur);
   return next;
-}
+});
 
 const ev = (o: Order, t: string, by: string, note?: string): OrderEvent[] => [...(o.events || []), { t, by, at: new Date().toISOString(), ...(note ? { note } : {}) }];
 
@@ -110,7 +111,6 @@ export function orderBalance(o: Order, slips: PackingSlip[]): Balance[] {
   rows.forEach(r => { r.billed = billed.get(r.key) || 0; r.left = Math.max(0, r.ordered - r.billed); r.leftWip = Math.min(r.left, Math.max(0, r.wipOrdered - Math.max(0, r.billed - (r.ordered - r.wipOrdered)))); r.wip = r.leftWip > 0; });
   return Array.from(rows.values());
 }
-export const PARTLY_LATE_DAYS = 15;
 /** pieces already promised (booked) against production by orders that are still open – per model|design|size */
 export function wipBooked(orders: Order[], slips: PackingSlip[]): Map<string, number> {
   const m = new Map<string, number>();
@@ -127,7 +127,7 @@ export function effectiveStatus(o: Order, slips: PackingSlip[]): { status: Order
   const slipNos = mine.map(x => x.no);
   const bal = orderBalance(o, slips);
   const left = bal.reduce((a, b) => a + b.left, 0), leftWip = bal.reduce((a, b) => a + b.leftWip, 0);
-  const late = leftWip > 0 && Date.now() - Date.parse(o.at || o.date) > PARTLY_LATE_DAYS * 24 * 3600 * 1000;
+  const late = leftWip > 0 && Date.now() - Date.parse(o.at || o.date) > getSettings().partlyLateDays * 24 * 3600 * 1000;
   const base = { slipNos, slipNo: slipNos[slipNos.length - 1], left, leftWip, late };
   if (o.status === 'REJECTED' || o.status === 'CANCELLED') return { ...base, status: o.status };
   if (mine.length > 0) return { ...base, status: left === 0 ? 'BILLED' : 'PARTLY' };
@@ -146,7 +146,7 @@ export const releaseWip = (no: string, by: string, slips: PackingSlip[]) => upda
 });
 
 export const orderPcs = (o: Pick<Order, 'lines'>) => o.lines.reduce((a, l) => a + l.qty, 0);
-export const orderValue = (o: Pick<Order, 'lines'>) => Math.round(o.lines.reduce((a, l) => a + l.qty * (l.rate || 0), 0) * 100) / 100;
+export const orderValue = (o: Pick<Order, 'lines'>) => Math.round(o.lines.reduce((a, l) => a + Math.round(l.qty * (l.rate || 0) * 100) / 100, 0) * 100) / 100;
 
 export const STATUS_LABEL: Record<OrderStatus, { text: string; bg: string; color: string }> = {
   SUBMITTED: { text: 'Pending', bg: '#fef3c7', color: '#92400e' },

@@ -1,4 +1,4 @@
-import { readJson, writeJson, putRecycleEntry, newRecycleId, RECYCLE_PATH, type RecycleEntry } from './masterStore';
+import { readJson, writeJson, putRecycleEntry, newRecycleId, RECYCLE_PATH, type RecycleEntry, withKvRetry } from './masterStore';
 import { supabase } from './supabase';
 import { deleteImpact } from './impact';
 import { getAuditUser, logAction } from './audit';
@@ -18,9 +18,9 @@ export async function loadRecycle(): Promise<RecycleEntry[]> {
 }
 
 const put = putRecycleEntry;
-async function drop(id: string): Promise<void> {
+const drop = (id: string): Promise<void> => withKvRetry(async () => {
   try { const all = await readJson<RecycleEntry>(PATH); delete all[id]; await writeJson(PATH, all); } catch { /* only our own bin copy */ }
-}
+});
 
 /** copy → delete. If the copy cannot be saved, NOTHING is deleted. */
 export async function safeDeleteRow(table: string, row: any, label: string, impactLines?: string[]): Promise<void> {
@@ -50,12 +50,14 @@ export async function restoreEntry(e: RecycleEntry): Promise<string> {
       note = ' (புதிய எண்ணுடன்)';
     }
   } else {
-    const obj: any = await readJson<any>(e.path!);
-    if (e.arrayKey) {
-      const list: any[] = Array.isArray(obj[e.arrayKey]) ? obj[e.arrayKey] : [];
-      obj[e.arrayKey] = [...list.filter(x => x?.id !== e.value?.id), e.value];
-    } else obj[e.key!] = e.value;
-    await writeJson(e.path!, obj);
+    await withKvRetry(async () => {
+      const obj: any = await readJson<any>(e.path!);
+      if (e.arrayKey) {
+        const list: any[] = Array.isArray(obj[e.arrayKey]) ? obj[e.arrayKey] : [];
+        obj[e.arrayKey] = [...list.filter(x => x?.id !== e.value?.id), e.value];
+      } else obj[e.key!] = e.value;
+      await writeJson(e.path!, obj);
+    });
   }
   await put({ ...e, restored: { at: new Date().toISOString(), by: who() } });
   logAction(`♻️ மீட்பு: ${e.label}`);

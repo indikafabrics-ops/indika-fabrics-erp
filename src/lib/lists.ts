@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, withKvRetry } from './masterStore';
 
 /**
  * Simple pick-list masters (Transport, Tailor, Fabric item, Trim, Colour, Fit, Material, Size, Model).
@@ -15,11 +15,11 @@ export async function loadLists(): Promise<Lists> {
   (Object.keys(j) as ListKey[]).forEach(k => { if (Array.isArray(j[k])) out[k] = j[k].map((x: any) => String(x).trim()).filter(Boolean); });
   return out;
 }
-async function mutate(key: ListKey, fn: (l: string[]) => string[]): Promise<void> {
+const mutate = (key: ListKey, fn: (l: string[]) => string[]): Promise<void> => withKvRetry(async () => {
   const all = await loadLists(); // latest copy first
   all[key] = Array.from(new Set(fn(all[key] || []))).sort((a, b) => a.localeCompare(b));
   await writeJson(PATH, all);
-}
+});
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export const addToList = (key: ListKey, name: string) => mutate(key, l => { const n = name.trim(); if (!n) throw new Error('பெயர் தேவை.'); return l.some(x => same(x, n)) ? l : [...l, n]; });
 export const renameInList = (key: ListKey, oldName: string, name: string) => mutate(key, l => { const n = name.trim(); if (!n) throw new Error('பெயர் தேவை.'); if (!same(oldName, n) && l.some(x => same(x, n))) throw new Error(`"${n}" ஏற்கனவே உள்ளது.`); return l.map(x => (same(x, oldName) ? n : x)); });

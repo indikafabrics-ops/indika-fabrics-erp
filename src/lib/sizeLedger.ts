@@ -1,4 +1,4 @@
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, withKvRetry } from './masterStore';
 import { fetchAll } from './supabase';
 import { num } from './helpers';
 
@@ -20,7 +20,7 @@ export async function loadSizeLedger(): Promise<Record<string, SizeMap>> {
 }
 
 /** null removes the entry */
-export async function saveSizeUpdates(updates: Record<string, SizeMap | null>): Promise<void> {
+export const saveSizeUpdates = (updates: Record<string, SizeMap | null>): Promise<void> => withKvRetry(async () => {
   const keys = Object.keys(updates);
   if (keys.length === 0) return;
   const all = await readJson<any>(PATH);
@@ -30,7 +30,7 @@ export async function saveSizeUpdates(updates: Record<string, SizeMap | null>): 
     else all[k] = Object.fromEntries(Object.entries(v).filter(([, n]) => n > 0));
   });
   await writeJson(PATH, all);
-}
+});
 
 export async function loadCutSizes(): Promise<Record<string, SizeMap>> {
   const cut = await fetchAll('pommys_cutting_batches', 'batch_code,size_pieces_json', undefined, 'batch_code');

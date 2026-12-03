@@ -1,4 +1,4 @@
-import { readJson, writeJson, archiveJsonItem } from './masterStore';
+import { readJson, writeJson, archiveJsonItem, withKvRetry } from './masterStore';
 
 /** Customer / party master for Packing Slip bills (Storage JSON store/parties.json – no database change). */
 export const PARTY_TYPES = ['Retail Customer', 'Wholesale', 'Dealer / Agent', 'Other'] as const;
@@ -30,7 +30,7 @@ export async function loadParties(): Promise<Party[]> {
 }
 
 /** re-reads the latest file, blocks a duplicate name, writes */
-export async function saveParty(p: Omit<Party, 'id'> & { id?: string }): Promise<Party> {
+export const saveParty = (p: Omit<Party, 'id'> & { id?: string }): Promise<Party> => withKvRetry(async () => {
   const name = p.name.trim();
   if (!name) throw new Error('Party பெயர் தேவை.');
   const gst = p.gst.trim().toUpperCase();
@@ -47,12 +47,12 @@ export async function saveParty(p: Omit<Party, 'id'> & { id?: string }): Promise
   const rec: Party = { id: p.id || `pt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, name, type: p.type || PARTY_TYPES[0], phone, gst, address: p.address.trim(), city: p.city.trim(), district: (p.district || '').trim(), state: (p.state || '').trim(), pincode, phone2, contact: (p.contact || '').trim() };
   await writeJson(PATH, { parties: [...cur.filter(x => x.id !== rec.id), rec] });
   return rec;
-}
+});
 
 /** removes a party from the master (re-reads the latest file first). Old orders / bills keep the printed name. */
-export async function deleteParty(id: string, impact?: string[]): Promise<void> {
+export const deleteParty = (id: string, impact?: string[]): Promise<void> => withKvRetry(async () => {
   const cur = await loadParties();
   const gone = cur.find(x => x.id === id);
   if (gone) await archiveJsonItem({ path: PATH, arrayKey: 'parties', value: gone, label: `Party: ${gone.name}`, impact });
   await writeJson(PATH, { parties: cur.filter(x => x.id !== id) });
-}
+});

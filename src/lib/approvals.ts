@@ -1,9 +1,10 @@
 import { supabase } from './supabase';
-import { readJson, writeJson } from './masterStore';
+import { readJson, writeJson, withKvRetry } from './masterStore';
 import { logAction } from './audit';
 import { ADJ_TABLE, applyAdjOp, type AdjOp } from './showroomAdj';
 import { SLIP_TABLE, applySlipOp, type SlipOp } from './slipOps';
 import { safeDeleteRow } from './recycle';
+import { assertNotLocked, rowDateOf } from './periodLock';
 
 /**
  * Edit / Delete approval queue.
@@ -37,11 +38,11 @@ export async function loadRequests(): Promise<ChangeRequest[]> {
   return Object.values(all).sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
 }
 
-async function saveRequest(r: ChangeRequest) {
+const saveRequest = (r: ChangeRequest) => withKvRetry(async () => {
   const all = await readJson<ChangeRequest>(PATH); // re-read so two people do not overwrite each other
   all[r.id] = r;
   await writeJson(PATH, all);
-}
+});
 
 /** really perform the change in the database */
 export async function executeChange(r: Pick<ChangeRequest, 'action' | 'table' | 'rowId' | 'changes'> & { label?: string }): Promise<void> {
@@ -75,6 +76,7 @@ export const isAdmin = (user: any) => String(user?.role || '').toUpperCase() ===
 
 /** Admin → runs now ('done'); anybody else → queued for Admin approval ('queued') */
 export async function submitChange(user: any, input: { action: 'update' | 'delete'; table: string; rowId: string | number; label: string; changes?: Record<string, any>; before?: Record<string, any> }): Promise<'done' | 'queued'> {
+  if (input.before) assertNotLocked(rowDateOf(input.before)); // closed period: no edit / delete, not even a request
   if (isAdmin(user)) {
     await executeChange(input);
     return 'done';

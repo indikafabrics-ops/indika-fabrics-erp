@@ -1,4 +1,4 @@
-import { readJson, writeJson, archiveJsonItem } from './masterStore';
+import { readJson, writeJson, archiveJsonItem, withKvRetry } from './masterStore';
 
 /** Local (own) name for each batch – chosen per batch. Stored as assets/catalog/batchnames.json { "<batch code>": "name" } */
 const PATH = 'catalog/batchnames.json';
@@ -10,13 +10,13 @@ export async function loadBatchNames(): Promise<Record<string, string>> {
   return out;
 }
 
-export async function saveBatchNames(entries: Record<string, string>): Promise<void> {
+export const saveBatchNames = (entries: Record<string, string>): Promise<void> => withKvRetry(async () => {
   const clean = Object.entries(entries).filter(([k, v]) => k && v && v.trim());
   if (clean.length === 0) return;
   const all = await loadBatchNames();
   clean.forEach(([k, v]) => { all[k] = v.trim(); });
   await writeJson(PATH, all as any);
-}
+});
 
 export const uniqueNames = (m: Record<string, string>) => Array.from(new Set(Object.values(m))).sort((a, b) => a.localeCompare(b));
 
@@ -24,9 +24,9 @@ export const uniqueNames = (m: Record<string, string>) => Array.from(new Set(Obj
 export const nameFor = (m: Record<string, string>, code: string): string => m[code] || m[String(code || '').replace(/(-P\d*)+$/, '')] || '';
 
 /** removes the local name of one batch (the batch itself is not touched) */
-export async function deleteBatchName(code: string, impact?: string[]): Promise<void> {
+export const deleteBatchName = (code: string, impact?: string[]): Promise<void> => withKvRetry(async () => {
   const all = await loadBatchNames();
   await archiveJsonItem({ path: PATH, key: code, value: all[code], label: `Local Name: ${code} = ${all[code] || ''}`, impact });
   delete all[code];
   await writeJson(PATH, all as any);
-}
+});

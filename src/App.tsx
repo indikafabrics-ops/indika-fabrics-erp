@@ -4,8 +4,11 @@ import { lockLeftMs, recordFail, recordOk } from './lib/loginGuard';
 import { cacheClearKeepOutbox } from './lib/offlineCache';
 import HelpModule from './modules/HelpModule';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { verifyPassword } from './lib/password';
+import { verifyPassword, hashPassword, isHashed } from './lib/password';
+import { getSettings, loadSettings } from './lib/settings';
+import SettingsModule from './modules/SettingsModule';
 import { supabase, POMMYS_LOGO_URL, errMsg } from './lib/supabase';
+import { authSignIn, authSignOut } from './lib/authBridge';
 import { LOGIN_TABS, MENU_ITEMS, ADMIN_ONLY_MENUS, MENU_GROUP, GROUP_TITLE, type MenuGroup, type MenuKey, type UserRole } from './lib/constants';
 import { getEffectiveMenus, normalizeRole } from './lib/helpers';
 import { ToastHost, notify, styles } from './components/ui';
@@ -38,8 +41,8 @@ import PublicCatalog, { isPublicCatalogUrl } from './modules/PublicCatalog';
 const SESSION_KEY = 'pommys_session_user_id';
 const ACTIVE_KEY = 'pommys_last_active';
 const ADMIN_DEVICE_KEY = 'pommys_admin_device';
-const IDLE_LIMIT_MS = 8 * 60 * 60 * 1000; // 8 hours without any click / key press → login again
-const TEMP_IDLE_LIMIT_MS = 30 * 60 * 1000; // Admin on a computer that is not "my Admin computer": 30 minutes
+const IDLE_LIMIT_MS = () => getSettings().idleHours * 60 * 60 * 1000; // no click / key press for this long → login again (Admin Settings)
+const TEMP_IDLE_LIMIT_MS = () => getSettings().tempIdleMinutes * 60 * 1000; // Admin on a computer that is not "my Admin computer"
 const lastActive = (): number => { try { return Number(window.localStorage.getItem(ACTIVE_KEY)) || 0; } catch { return 0; } };
 const touchActive = () => { try { window.localStorage.setItem(ACTIVE_KEY, String(Date.now())); } catch { /* ignore */ } };
 
@@ -83,13 +86,14 @@ function MainApp() {
   const [booting, setBooting] = useState<boolean>(() => readSession() !== null);
   const [tempSession, setTempSession] = useState<boolean>(() => !!readSession()?.temp);
 
+  useEffect(() => { void loadSettings().catch(() => undefined); }, []); // Admin Settings (idle time, limits ...)
   // stay logged in after page refresh (the user record is re-read, so changed rights apply)
   useEffect(() => {
     const ss = readSession();
     if (!ss) return;
     const id = ss.id;
     const la = lastActive();
-    if (la && Date.now() - la > (ss.temp ? TEMP_IDLE_LIMIT_MS : IDLE_LIMIT_MS)) { writeSession(null); setBooting(false); return; }
+    if (la && Date.now() - la > (ss.temp ? TEMP_IDLE_LIMIT_MS() : IDLE_LIMIT_MS())) { writeSession(null); setBooting(false); return; }
     (async () => {
       try {
         const { data } = await supabase.from('pommys_users').select('*').eq('id', id).limit(1);
@@ -109,7 +113,7 @@ function MainApp() {
     const temp = isAdm && !myAdminPc;
     writeSession(u.id, temp); setTempSession(temp); touchActive(); setUser(u);
   };
-  const handleLogout = () => { writeSession(null); setUser(null); void cacheClearKeepOutbox(); };
+  const handleLogout = () => { void authSignOut(); writeSession(null); setUser(null); void cacheClearKeepOutbox(); };
 
   // automatic logout after 8 hours of inactivity (checked every minute)
   useEffect(() => {
@@ -120,7 +124,7 @@ function MainApp() {
     mark();
     const iv = window.setInterval(() => {
       const la = lastActive();
-      if (la && Date.now() - la > (tempSession ? TEMP_IDLE_LIMIT_MS : IDLE_LIMIT_MS)) { writeSession(null); setUser(null); void cacheClearKeepOutbox(); notify('நீண்ட நேரம் செயலற்று இருந்ததால் பாதுகாப்புக்காக Logout ஆனது. மீண்டும் Login செய்யவும்.', 'info'); }
+      if (la && Date.now() - la > (tempSession ? TEMP_IDLE_LIMIT_MS() : IDLE_LIMIT_MS())) { void authSignOut(); writeSession(null); setUser(null); void cacheClearKeepOutbox(); notify('நீண்ட நேரம் செயலற்று இருந்ததால் பாதுகாப்புக்காக Logout ஆனது. மீண்டும் Login செய்யவும்.', 'info'); }
     }, 60000);
     return () => { ['click', 'keydown', 'touchstart'].forEach(e => window.removeEventListener(e, mark)); window.clearInterval(iv); };
   }, [user, tempSession]);
@@ -173,7 +177,7 @@ function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) =>
       if (!found) {
         const left = recordFail();
         logAction(`Login தோல்வி: ${mobile.trim().slice(0, 4)}******`);
-        setError(left > 0 ? `Mobile Number அல்லது Password தவறு! (இன்னும் ${left} முயற்சி)` : 'பல முறை தவறான முயற்சி — 5 நிமிடம் பூட்டப்பட்டது.');
+        setError(left > 0 ? `Mobile Number அல்லது Password தவறு! (இன்னும் ${left} முயற்சி)` : 'பல முறை தவறான முயற்சி — ' + getSettings().lockMinutes + ' நிமிடம் பூட்டப்பட்டது.');
         return;
       }
       const actualRole = normalizeRole(found.role);
@@ -181,10 +185,15 @@ function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) =>
         setError(`Access Denied: இந்தக் கணக்கு ${actualRole} கணக்கு. மேலே ${actualRole} Login தேர்வு செய்யவும்.`);
         return;
       }
-      // passwords are kept as typed (Admin can view them in Security & Admin)
+      // an old plain-text password is replaced by its hash now (the user notices nothing)
+      if (!isHashed(found.password)) {
+        try { await supabase.from('pommys_users').update({ password: await hashPassword(password.trim()) }).eq('id', found.id); } catch { /* retried at the next login */ }
+      }
+      try { await authSignIn(mobile.trim(), password.trim()); } catch (ae: any) { setError('Secure login தோல்வி: ' + errMsg(ae)); return; }
       recordOk();
-      setAuditUser(found); logAction('Login');
-      onLogin(found, actualRole === 'ADMIN' ? myAdminPc : false);
+      const { password: _pw, ...safeUser } = found; // the password / hash never travels with the logged-in user
+      setAuditUser(safeUser); logAction('Login');
+      onLogin(safeUser, actualRole === 'ADMIN' ? myAdminPc : false);
     } catch (err: any) {
       setError('இணைய இணைப்பு பிழை: ' + errMsg(err));
     } finally {
@@ -320,6 +329,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'records': return <RecordsModule user={user} />;
       case 'approvals': return role === 'ADMIN' ? <ApprovalsModule admin={user} /> : null;
       case 'security': return role === 'ADMIN' ? <SecurityModule currentUser={user} /> : null;
+      case 'settings': return role === 'ADMIN' ? <SettingsModule /> : null;
       case 'yearclosing': return <YearClosingModule />;
       case 'masters': return <MastersModule user={user} />;
       case 'orderreports': return <OrderReports user={user} />;

@@ -1,4 +1,5 @@
 import { readJson, writeJson } from './masterStore';
+import { r2 } from './helpers';
 
 /**
  * Admin-only "Net Position" sheet kept in Storage (assets/catalog/networth.json) – no database change.
@@ -12,15 +13,15 @@ export interface Totals { stock: number; sd: number; fixed: number; bank: number
 export const emptySheet = (): Sheet => ({ sd: [], sc: [], fixed: [], loans: [], bank: [], cash: '', otherA: [], otherL: [] });
 const PATH = 'catalog/networth.json';
 const n = (v: any) => { const x = Number(String(v ?? '').replace(/,/g, '')); return Number.isFinite(x) ? x : 0; };
-export const sumE = (l: Entry[]) => (l || []).reduce((a, e) => a + n(e.amount), 0);
+export const sumE = (l: Entry[]) => r2((l || []).reduce((a, e) => a + n(e.amount), 0));
 
 export function compute(sh: Sheet, stock: number): Totals {
-  const t = { stock, sd: sumE(sh.sd), fixed: sumE(sh.fixed), bank: sumE(sh.bank), cash: n(sh.cash), otherA: sumE(sh.otherA), sc: sumE(sh.sc), loans: sumE(sh.loans), otherL: sumE(sh.otherL) };
-  const assets = t.stock + t.sd + t.fixed + t.bank + t.cash + t.otherA;
-  const liab = t.sc + t.loans + t.otherL;
+  const t = { stock: r2(stock), sd: sumE(sh.sd), fixed: sumE(sh.fixed), bank: sumE(sh.bank), cash: r2(n(sh.cash)), otherA: sumE(sh.otherA), sc: sumE(sh.sc), loans: sumE(sh.loans), otherL: sumE(sh.otherL) };
+  const assets = r2(t.stock + t.sd + t.fixed + t.bank + t.cash + t.otherA);
+  const liab = r2(t.sc + t.loans + t.otherL);
   // working capital: what is rotating in the business (no fixed assets, no loans)
-  const working = t.stock + t.sd + t.bank + t.cash + t.otherA - t.sc - t.otherL;
-  return { ...t, assets, liab, net: assets - liab, working };
+  const working = r2(t.stock + t.sd + t.bank + t.cash + t.otherA - t.sc - t.otherL);
+  return { ...t, assets, liab, net: r2(assets - liab), working };
 }
 
 export async function loadNet(): Promise<{ draft: Sheet; snaps: Snap[] }> {
