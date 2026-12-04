@@ -17,7 +17,6 @@ import { GST_REGEX, type OpeningBulkRow } from '../lib/constants';
 import { downloadCsv, num, r2, r3, money, todayStr } from '../lib/helpers';
 import { extractTextFromBillFile, parseBillTextToFields } from '../lib/bill';
 import { ImagePreview, SelectNew, notify, styles } from '../components/ui';
-import { saveStockBale } from '../lib/stockBale';
 
 type InwardType = 'OWN_FABRIC' | 'RMG' | 'JOB_WORK';
 
@@ -42,7 +41,7 @@ const emptyBill = () => ({
 
 const emptyItem = (): any => ({
   itemDetails: '', quality: '', width: '', meterFold: '', itemRate: '', gstPercentage: '5',
-  designNo: '', color: '', bale: '', imageFile: null as File | null, totalMeter: '', totalPieces: '',
+  designNo: '', color: '', imageFile: null as File | null, totalMeter: '', totalPieces: '',
   sizeDetails: '', damage: '', shortage: '', returnEntry: '', returnBooking: '', discount: ''
 });
 
@@ -316,7 +315,6 @@ function GRNForm({ masters }: { masters: Masters }) {
       billId = billData.id;
 
       const stockItems: any[] = [];
-      const stockBales: string[] = [];
       const exceptionRows: any[] = [];
       const readyRows: any[] = [];
       let imageFailures = 0;
@@ -361,7 +359,6 @@ function GRNForm({ masters }: { masters: Masters }) {
           });
         }
 
-        stockBales.push(String(item.bale || '').trim());
         stockItems.push({
           bill_id: billId,
           item_name: isJobWork ? `[Job Work] ${itemName}` : itemName,
@@ -382,7 +379,7 @@ function GRNForm({ masters }: { masters: Masters }) {
         });
       }
 
-      const { data: inserted, error: stockError } = await supabase.from('pommys_fabric_stock').insert(stockItems).select('id,item_name,design_no,color');
+      const { error: stockError } = await supabase.from('pommys_fabric_stock').insert(stockItems);
       if (stockError) {
         await supabase.from('pommys_grn_bills').delete().eq('id', billId); // no orphan bill
         billId = null;
@@ -390,18 +387,6 @@ function GRNForm({ masters }: { masters: Masters }) {
       }
 
       let warn = '';
-      // which Bale each fabric line belongs to (Storage JSON; the lines come back in the order they were saved)
-      if (stockBales.some(Boolean)) {
-        try {
-          const used = new Set<number>(); const map: Record<string, string> = {};
-          (inserted || []).forEach((r: any, k: number) => {
-            let at = stockItems[k] && stockItems[k].item_name === r.item_name && stockItems[k].design_no === r.design_no && stockItems[k].color === r.color && !used.has(k) ? k : stockItems.findIndex((x, j) => !used.has(j) && x.item_name === r.item_name && x.design_no === r.design_no && x.color === r.color);
-            if (at < 0) return; used.add(at);
-            if (stockBales[at]) map[String(r.id)] = stockBales[at];
-          });
-          if (Object.keys(map).length) await saveStockBale(map);
-        } catch { warn += ' ⚠️ Bale எண் பதிவு தோல்வி (Analysis → Bill / Bale கணக்கில் பின்னர் ஒதுக்கலாம்).'; }
-      }
       if (readyRows.length > 0) {
         const { error } = await supabase.from('pommys_ready_stock').insert(readyRows);
         if (error) warn += ` ⚠️ Ready Stock பதிவு தோல்வி: ${errMsg(error)}`;
@@ -543,7 +528,6 @@ function GRNForm({ masters }: { masters: Masters }) {
         <div><label style={styles.label}>LR No.</label><input type="text" name="lrNo" value={bill.lrNo} onChange={handleBillChange} style={styles.input} /></div>
         {(bill.baleList as string[]).length === 0 && <div><label style={styles.label}>Bale No(s).</label><input type="text" name="baleNo" value={bill.baleNo} placeholder="Ex: B-101" onChange={handleBillChange} style={styles.input}  aria-label="Ex: B-101"/></div>}
       </div>
-      <datalist id="grn-bale-list">{[...(bill.baleList as string[]), ...String(bill.baleNo || '').split(/[,\s]+/)].map(x => x.trim()).filter(Boolean).map(x => <option key={x} value={x} />)}</datalist>
       {(bill.baleList as string[]).length > 0 && (
         <div style={{ marginBottom: '22px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px' }}>
           <div style={{ fontWeight: 'bold', fontSize: '13px', color: '#0f172a', marginBottom: '8px' }}>📦 Bale எண்கள் (ஒன்றன்கீழ் ஒன்றாக நிரப்பவும்)</div>
@@ -590,7 +574,6 @@ function GRNForm({ masters }: { masters: Masters }) {
                 {isRMG && fld('Size', tblSelect(item.sizeDetails, v => handleItemChange(idx, 'sizeDetails', v), masters.sizes, '-- Size --', '+ New', styles.input))}
                 {fld('Design No', <SelectNew value={item.designNo} onChange={v => handleItemChange(idx, 'designNo', v)} options={masters.designs} placeholder="-- Design --" newLabel="+ New Design" style={first ? doubtStyle('designNo', styles.input) : styles.input} />)}
                 {fld('Color', tblSelect(item.color, v => handleItemChange(idx, 'color', v), masters.colors, '-- Color --', '+ New Color', styles.input))}
-                {fld('Bale No (இந்த வரி)', <><input aria-label={`Item Bale ${idx + 1}`} list="grn-bale-list" value={item.bale || ''} onChange={e => handleItemChange(idx, 'bale', e.target.value)} placeholder="Bale எண்" style={styles.input} /></>)}
                 {fld('Image (Opt)', (
                   <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
                     <input type="file" accept="image/*" onChange={e => updateItem(idx, { imageFile: e.target.files ? e.target.files[0] : null })} style={{ width: '150px', fontSize: '11px' }} />

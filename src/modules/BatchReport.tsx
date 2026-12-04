@@ -202,7 +202,7 @@ export default function BatchReport() {
             <input type="checkbox" aria-label="Only batches with difference" checked={onlyDiff} onChange={e => setOnlyDiff(e.target.checked)} /> வித்தியாசம் உள்ளவை மட்டும்
           </label>
         </div>
-        <ShareBar doc={doc} />
+        <ShareBar compact doc={doc} />
       </div>
       <div style={{ fontSize: 12, color: '#64748b' }}>வித்தியாசம் = Cut − (Production + Godown + Showroom-க்கு Transfer + நேரடி Bill + Damage). 0 என்றால் எல்லா Pcs-உம் கணக்கில் உள்ளன. Batch வரியை Click செய்தால் அதன் முழு விவரம் (Tailor, Size, Showroom) தெரியும். (-P Child Batch-கள் Parent-உடன் சேரும்.)</div>
 
@@ -301,8 +301,7 @@ export default function BatchReport() {
                 <div style={{ fontSize: 13, color: '#475569', marginTop: 2 }}>{cur.model}{cur.material ? ` • ${cur.material}` : ''}{cur.fit ? ` • ${cur.fit}` : ''}{cur.created ? ` • Cut: ${fmtDate(cur.created)}` : ''}{cur.price > 0 ? ` • Rate ₹${cur.price}${cur.mrp > 0 ? ` / MRP ₹${cur.mrp}` : ''}` : ''}</div>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <ShareBar doc={detailDoc} />
-                <button type="button" onClick={() => setOpen('')} style={styles.secondaryBtn}>✕ மூடு</button>
+                <ShareBar compact doc={detailDoc} onClose={() => setOpen('')} />
               </div>
             </div>
 

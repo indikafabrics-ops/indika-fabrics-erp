@@ -4,8 +4,7 @@ import { baseBatchCode, money, num, r2, r3, todayStr } from '../lib/helpers';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { loadDesignMaster, designLookup, loadSupplierMaster } from '../lib/masterStore';
 import { loadAlerts, type AlertCard } from '../lib/alerts';
-import { loadAudit, logAction, type AuditEntry } from '../lib/audit';
-import { loadStockBale, saveStockBale } from '../lib/stockBale';
+import { loadAudit, type AuditEntry } from '../lib/audit';
 import { code128Svg } from '../lib/code128';
 import { docToText, openWhatsApp, type Cell } from '../lib/share';
 import ShareBar from '../components/ShareBar';
@@ -13,34 +12,31 @@ import DetailModal from '../components/DetailModal';
 import { Loading, TableWrap, EmptyRow, notify, styles } from '../components/ui';
 import type { MenuKey } from '../lib/constants';
 
-type Tab = 'daily' | 'search' | 'profit' | 'bale' | 'supplier' | 'alerts' | 'labels' | 'audit';
+type Tab = 'daily' | 'search' | 'profit' | 'supplier' | 'alerts' | 'labels' | 'audit';
 
 interface Data {
   bills: any[]; stock: any[]; cut: any[]; wip: any[]; ready: any[]; trf: any[]; tailor: any[]; exc: any[];
   names: Record<string, string>; price: (model: string, design: string) => number; suppliers: Record<string, any>;
-  sbale: Record<string, string>; // fabric stock id → Bale No
 }
 
 const dateOf = (v: any) => String(v || '').slice(0, 10);
 
 async function loadAll(): Promise<Data> {
   const safe = <T,>(p: Promise<T>, d: T) => p.catch(() => d);
-  const [bills, stock, cut, wip, ready, trf, tailor, exc, names, dm, suppliers, sbale] = await Promise.all([
+  const [bills, stock, cut, wip, ready, trf, tailor, exc, names, dm, suppliers] = await Promise.all([
     fetchAll('pommys_grn_bills', '*'), fetchAll('pommys_fabric_stock', '*'), fetchAll('pommys_cutting_batches', '*', undefined, 'batch_code'),
     fetchAll('pommys_production_wip', '*'), fetchAll('pommys_ready_stock', '*'), fetchAll('pommys_showroom_transfers', '*'),
     safe(fetchAll('pommys_tailor_ledger', '*'), [] as any[]), fetchAll('pommys_exceptions_stock', '*'),
-    safe(loadBatchNames(), {} as Record<string, string>), safe(loadDesignMaster(), {} as any), safe(loadSupplierMaster(), {} as any), safe(loadStockBale(), {} as Record<string, string>)
+    safe(loadBatchNames(), {} as Record<string, string>), safe(loadDesignMaster(), {} as any), safe(loadSupplierMaster(), {} as any)
   ]);
   const look = designLookup(dm);
-  return { bills, stock, cut, wip, ready, trf, tailor, exc, names, suppliers, sbale, price: (m, d) => look(m, d)?.price || 0 };
+  return { bills, stock, cut, wip, ready, trf, tailor, exc, names, suppliers, price: (m, d) => look(m, d)?.price || 0 };
 }
 
 const fabricsOf = (c: any): any[] => (Array.isArray(c.selected_fabrics_json) ? c.selected_fabrics_json : []);
 
 /** everything that happened to one cutting batch, purchase → showroom, plus cost */
-type Basis = 'actual' | 'fixed' | 'both';
-/** End Bit is valued at a share of the fabric rate (default 50 %) and credited against the fabric cost */
-function timeline(d: Data, code: string, endPct = 50, basis: Basis = 'actual') {
+function timeline(d: Data, code: string) {
   const c = d.cut.find(x => x.batch_code === code);
   const fabrics = c ? fabricsOf(c) : [];
   const stockById = new Map(d.stock.map(s => [String(s.id), s]));
@@ -64,33 +60,13 @@ function timeline(d: Data, code: string, endPct = 50, basis: Basis = 'actual') {
   const wages = r2(tail.reduce((a, t) => a + r2(num(t.pieces) * num(t.rate_per_pc)), 0));
   const first = fabrics[0] || {};
   const price = d.price(c?.product_model, first.design_no || '-');
-  // ---- End Bit credit, Actual and Fixed consumption
-  const issuedM = fabrics.reduce((a: number, f: any) => a + num(f.issueMeters), 0);
-  const avgRate = issuedM > 0 ? fabricCost / issuedM : 0;
-  const endBitM = num(c?.end_bit_meters);
-  const endBitValue = endBitM * avgRate * (Math.max(0, endPct) / 100);
-  const netFabric = fabricCost - endBitValue; // Actual: what was really issued, less the End Bit that stays in stock
-  const sizes: any[] = Array.isArray(c?.size_pieces_json) ? c.size_pieces_json : [];
-  const cutSizes = sizes.filter(z => num(z.pieces) > 0);
-  const hasFixed = cutSizes.length > 0 && cutSizes.every(z => num(z.consumption) > 0);
-  const fixedM = hasFixed ? cutSizes.reduce((a, z) => a + num(z.pieces) * num(z.consumption), 0) : 0;
-  const fixedFabric = hasFixed ? fixedM * avgRate : 0; // Fixed: the standard meters per piece × rate
-  const wasteM = hasFixed ? issuedM - endBitM - fixedM : 0; // meters neither in pieces (standard) nor in End Bit
-  const wasteValue = wasteM * avgRate;
-  const costActual = total > 0 ? (netFabric + wages) / total : 0;
-  const costFixed = total > 0 && hasFixed ? (fixedFabric + wages) / total : 0;
-  const costPc = basis === 'fixed' && hasFixed ? costFixed : costActual;
-  const marginOf = (cost: number) => (price > 0 && cost > 0 ? price - cost : 0);
-  return { c, purchase, wip, ready, trf, tail, total, wipPcs, godown, inShop, sold, damage, fabricCost, wages, costPc, price, margin: marginOf(costPc),
-    issuedM, endBitM, endBitValue, netFabric, hasFixed, fixedM, fixedFabric, wasteM, wasteValue, costActual, costFixed, marginActual: marginOf(costActual), marginFixed: marginOf(costFixed) };
+  const costPc = total > 0 ? (fabricCost + wages) / total : 0;
+  return { c, purchase, wip, ready, trf, tail, total, wipPcs, godown, inShop, sold, damage, fabricCost, wages, costPc, price, margin: price > 0 ? price - costPc : 0 };
 }
 
 export default function AnalysisModule({ user, onNavigate }: { user: any; onNavigate?: (k: MenuKey) => void }) {
   const admin = String(user?.role || '').toUpperCase() === 'ADMIN';
   const [tab, setTab] = useState<Tab>('daily');
-  const [endPct, setEndPct] = useState('50'); // End Bit value as % of fabric rate
-  const [basis, setBasis] = useState<Basis>('actual');
-  const pct = Math.min(100, Math.max(0, num(endPct)));
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -145,78 +121,16 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
     return { batches, fabric, ready };
   }, [data, q]);
 
-  const tl = open && data ? timeline(data, open, pct, basis) : null;
+  const tl = open && data ? timeline(data, open) : null;
 
   // ---------- Profit ----------
-  const profitHeaders = useMemo(() => ['Batch', 'Local Name', 'Model', 'Pcs', 'Fabric M', 'End Bit M', `End Bit ₹ (${pct}%)`, 'Fabric ₹ (நிகர)', ...(basis === 'actual' ? [] : ['Fixed M', 'Fixed Fabric ₹']), 'Wages ₹',
-    ...(basis === 'both' ? ['Cost/Pc Actual', 'Cost/Pc Fixed'] : ['Cost/Pc']), 'Price',
-    ...(basis === 'both' ? ['Margin/Pc Actual', 'Margin/Pc Fixed', 'வீணான M', 'வீணான ₹'] : ['Margin/Pc', 'Margin %']), 'Profit ₹'], [pct, basis]);
   const profitRows = useMemo(() => {
     if (!data) return [] as Cell[][];
-    const dash = (v: any) => (v ? v : '-');
-    const rows = data.cut.slice().reverse().map(c => {
-      const t = timeline(data, c.batch_code, pct, basis);
-      const mg = basis === 'fixed' ? t.marginFixed : t.marginActual;
-      const profit = t.price && mg ? money(mg * t.total) : '-';
-      return [c.batch_code, nameFor(data.names, c.batch_code) || '-', c.product_model || '-', t.total, r3(t.issuedM), r3(t.endBitM), money(t.endBitValue), money(basis === 'fixed' && t.hasFixed ? t.fixedFabric : t.netFabric),
-        ...(basis === 'actual' ? [] : [t.hasFixed ? r3(t.fixedM) : '-', t.hasFixed ? money(t.fixedFabric) : '-']), money(t.wages),
-        ...(basis === 'both' ? [r3(t.costActual), t.hasFixed ? r3(t.costFixed) : '-'] : [r3(t.costPc)]), t.price || '-',
-        ...(basis === 'both' ? [t.price ? r3(t.marginActual) : '-', t.price && t.hasFixed ? r3(t.marginFixed) : '-', t.hasFixed ? r3(t.wasteM) : '-', t.hasFixed ? money(t.wasteValue) : '-']
-          : [t.price ? r3(t.margin) : '-', t.price && t.costPc ? `${r3((t.margin / t.price) * 100)}%` : '-']), profit] as Cell[];
+    return data.cut.slice().reverse().map(c => {
+      const t = timeline(data, c.batch_code);
+      return [c.batch_code, nameFor(data.names, c.batch_code) || '-', c.product_model || '-', t.total, money(t.fabricCost), money(t.wages), r3(t.costPc), t.price || '-', t.price ? r3(t.margin) : '-', t.price && t.costPc ? `${r3((t.margin / t.price) * 100)}%` : '-'] as Cell[];
     });
-    void dash;
-    return rows;
-  }, [data, pct, basis]);
-
-  // ---------- Bill / Bale account (purchase bill → what happened to its fabric) ----------
-  const [baleOpen, setBaleOpen] = useState<string | null>(null);
-  const [baleMode, setBaleMode] = useState<'bill' | 'bale'>('bill');
-  const [assign, setAssign] = useState<Record<string, string>>({});
-  const baleAcc = useMemo(() => {
-    if (!data) return [] as any[];
-    const cache = new Map<string, ReturnType<typeof timeline>>();
-    const tlOf = (code: string) => { let t = cache.get(code); if (!t) { t = timeline(data, code, pct, basis); cache.set(code, t); } return t; };
-    // one line per Purchase Bill, or (Bale வாரி) one line per Bale of each bill
-    const groups: { id: string; b: any; bale: string; items: any[] }[] = [];
-    data.bills.slice().reverse().forEach(b => {
-      const all = data.stock.filter(x => String(x.bill_id) === String(b.id));
-      if (baleMode === 'bill') { groups.push({ id: String(b.id), b, bale: String(b.bale_no || ''), items: all }); return; }
-      const by = new Map<string, any[]>();
-      all.forEach(x => { const k = data.sbale[String(x.id)] || ''; by.set(k, [...(by.get(k) || []), x]); });
-      Array.from(by.entries()).sort((p, q) => p[0].localeCompare(q[0], undefined, { numeric: true })).forEach(([k, items]) => groups.push({ id: `${b.id}|${k}`, b, bale: k, items }));
-    });
-    return groups.map(g => {
-      const { b, items } = g;
-      const ids = new Set(items.map(x => String(x.id)));
-      const a = { purchM: 0, purchV: 0, balM: 0, issuedM: 0, pcs: 0, endM: 0, endV: 0, wages: 0, profit: 0, hasProfit: false };
-      items.forEach(x => { a.purchM += num(x.total_meters); a.purchV += num(x.total_meters) * num(x.rate_per_meter); a.balM += num(x.available_meters); });
-      const used: { code: string; name: string; model: string; m: number; pcs: number; endM: number }[] = [];
-      data.cut.forEach(c => {
-        const m = fabricsOf(c).filter((f: any) => ids.has(String(f.stockId))).reduce((x: number, f: any) => x + num(f.issueMeters), 0);
-        if (m <= 0) return;
-        const t = tlOf(c.batch_code); const frac = t.issuedM > 0 ? m / t.issuedM : 0; // a batch may use several bills: its pieces / End Bit / wages are shared by meters
-        a.issuedM += m; a.pcs += t.total * frac; a.endM += t.endBitM * frac; a.endV += t.endBitValue * frac; a.wages += t.wages * frac;
-        const mg = basis === 'fixed' ? t.marginFixed : t.marginActual;
-        if (t.price && mg) { a.profit += mg * t.total * frac; a.hasProfit = true; }
-        used.push({ code: c.batch_code, name: nameFor(data.names, c.batch_code) || '-', model: String(c.product_model || '-'), m, pcs: t.total * frac, endM: t.endBitM * frac });
-      });
-      return { id: g.id, b, bale: g.bale, items, used, ...a };
-    });
-  }, [data, pct, basis, baleMode]);
-  const baleHeaders = ['Bill No', 'Date', 'Supplier', 'Bale No(s)', 'Bales', 'வாங்கிய M', 'வாங்கிய ₹', 'Issue ஆன M', 'மீதம் M', 'வெட்டிய Pcs', 'End Bit M', `End Bit ₹ (${pct}%)`, 'கூலி ₹', 'Profit ₹'];
-  const baleRows = useMemo(() => baleAcc.map(x => [x.b.bill_no, dateOf(x.b.bill_date), x.b.supplier_name || '-', (baleMode === 'bale' ? x.bale || '(குறிக்கவில்லை)' : x.bale || '-'), baleMode === 'bale' ? '-' : x.b.no_of_bales || '-', r3(x.purchM), money(x.purchV), r3(x.issuedM), r3(x.balM), r3(x.pcs), r3(x.endM), money(x.endV), money(x.wages), x.hasProfit ? money(x.profit) : '-'] as Cell[]), [baleAcc, pct, baleMode]);
-  const baleSel = baleAcc.find(x => x.id === baleOpen) || null;
-  const baleDoc = (x: any) => ({
-    title: baleMode === 'bale' ? `Bale ${x.bale || '(குறிக்கவில்லை)'} — Bill ${x.b.bill_no}` : `Bale கணக்கு — Bill ${x.b.bill_no}`,
-    subtitle: `${x.b.supplier_name || ''} • ${dateOf(x.b.bill_date)} • Bale: ${baleMode === 'bale' ? x.bale || '(குறிக்கவில்லை)' : x.b.bale_no || '-'}${baleMode === 'bill' && x.b.no_of_bales ? ` (${x.b.no_of_bales})` : ''}`,
-    headers: ['Item', 'Design', 'Color', 'வாங்கிய M', 'Rate ₹', 'Issue ஆன M', 'மீதம் M', 'Value ₹'],
-    rows: x.items.map((i: any) => { const iss = data ? data.cut.reduce((a: number, c: any) => a + fabricsOf(c).filter((f: any) => String(f.stockId) === String(i.id)).reduce((y: number, f: any) => y + num(f.issueMeters), 0), 0) : 0; return [i.item_name || '-', i.design_no || '-', i.color || '-', r3(num(i.total_meters)), num(i.rate_per_meter), r3(iss), r3(num(i.available_meters)), money(num(i.total_meters) * num(i.rate_per_meter))] as Cell[]; }),
-    footer: [
-      `மொத்தம்: வாங்கிய ${r3(x.purchM)} M = ₹${money(x.purchV)} • Issue ஆனது ${r3(x.issuedM)} M • மீதம் ${r3(x.balM)} M`,
-      ...(x.used.length ? ['இந்த Bill துணி போன Batch-கள்:', ...x.used.map((u: any) => `  ${u.code}${u.name !== '-' ? ' (' + u.name + ')' : ''} ${u.model}: ${r3(u.m)} M → ${r3(u.pcs)} Pcs, End Bit ${r3(u.endM)} M`)] : ['இந்த Bill துணி இன்னும் Cutting-க்கு Issue ஆகவில்லை.']),
-      `வெட்டிய Pcs ${r3(x.pcs)} • End Bit ${r3(x.endM)} M (₹${money(x.endV)} @ ${pct}%) • கூலி ₹${money(x.wages)}${x.hasProfit ? ` • Profit ₹${money(x.profit)} (${basis === 'fixed' ? 'Fixed' : 'Actual'} Consumption)` : ' • Profit: Selling Price / Cost இல்லை'}`
-    ]
-  });
+  }, [data]);
 
   // ---------- Supplier ----------
   const suppliers = useMemo(() => {
@@ -261,7 +175,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
   return (
     <div style={styles.card}>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '2px solid #e2e8f0', paddingBottom: '10px', marginBottom: '16px' }}>
-        {tabBtn('daily', '📅 Daily Summary')}{tabBtn('search', '🔎 Search & Batch Timeline')}{tabBtn('profit', '💰 Batch Profit')}{tabBtn('bale', '📦 Bill / Bale கணக்கு')}{tabBtn('supplier', '🏭 Supplier Account')}
+        {tabBtn('daily', '📅 Daily Summary')}{tabBtn('search', '🔎 Search & Batch Timeline')}{tabBtn('profit', '💰 Batch Profit')}{tabBtn('supplier', '🏭 Supplier Account')}
         {tabBtn('alerts', `🚨 எச்சரிக்கை${alerts.reduce((a, x) => a + x.count, 0) ? ` (${alerts.reduce((a, x) => a + x.count, 0)})` : ''}`)}{tabBtn('labels', '🏷️ Barcode Label')}{admin && tabBtn('audit', '🕵️ Audit Log')}
         <button type="button" onClick={load} style={{ ...styles.secondaryBtn, marginLeft: 'auto' }}>↻ Refresh</button>
       </div>
@@ -313,65 +227,12 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
 
       {!loading && data && tab === 'profit' && (
         <div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 12px', marginBottom: 8 }}>
-            <b style={{ fontSize: 13 }}>Consumption கணக்கு:</b>
-            {([['actual', 'Actual (உண்மையில் Issue − End Bit)'], ['fixed', 'Fixed (Avg Mtr/Pc × Pcs)'], ['both', 'Both (இரண்டும்)']] as [Basis, string][]).map(([k, t]) => (
-              <button key={k} type="button" aria-label={`Profit basis ${k}`} onClick={() => setBasis(k)} style={{ ...styles.secondaryBtn, padding: '5px 12px', fontSize: 12, background: basis === k ? '#1e293b' : 'white', color: basis === k ? 'white' : '#334155' }}>{t}</button>))}
-            <label style={{ fontSize: 13, fontWeight: 'bold', marginLeft: 'auto' }}>End Bit மதிப்பு % (Fabric Rate-ல்): <input aria-label="End Bit percent" type="number" min={0} max={100} value={endPct} onChange={e => setEndPct(e.target.value)} style={{ ...styles.tblInput, width: 64 }} /></label>
-          </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-            <div style={{ fontSize: '12px', color: '#64748b' }}>நிகர Fabric = (Issue Meter × Rate) − (End Bit M × Rate × {pct}%). Rate = Discount-க்குப் பின். GST, Trims சேராது. Fixed = Cutting-ல் போட்ட Avg Mtr/Pc இருந்தால் மட்டும். Price = Selling Price.</div>
-            <ShareBar doc={{ title: `Batch Profit (${basis === 'actual' ? 'Actual' : basis === 'fixed' ? 'Fixed' : 'Actual & Fixed'} Consumption, End Bit ${pct}%)`, headers: profitHeaders, rows: profitRows }} />
+            <div style={{ fontSize: '12px', color: '#64748b' }}>Cost = Fabric (Discount-க்குப் பின் Rate × Meters) + தையல் கூலி. GST, Trims சேராது. Price = Cutting-ல் போட்ட Selling Price.</div>
+            <ShareBar doc={{ title: 'Batch Profit', headers: ['Batch', 'Local Name', 'Model', 'Pcs', 'Fabric ₹', 'Wages ₹', 'Cost/Pc', 'Price', 'Margin/Pc', 'Margin %'], rows: profitRows }} />
           </div>
-          <TableWrap minWidth={1000}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{profitHeaders.map(th)}</tr></thead>
-            <tbody>{profitRows.length === 0 ? <EmptyRow cols={profitHeaders.length} text="Batch இல்லை." /> : profitRows.map((r, i) => { const mi = profitHeaders.indexOf(basis === 'both' ? 'Margin/Pc Actual' : 'Margin/Pc'); return <tr key={i} onClick={() => setOpen(String(r[0]))} style={{ cursor: 'pointer', borderBottom: '1px solid #e2e8f0', background: typeof r[mi] === 'number' && (r[mi] as number) < 0 ? '#fef2f2' : 'white' }}>{r.map((c, j) => <td key={j} style={styles.td}>{c}</td>)}</tr>; })}</tbody></TableWrap>
-        </div>
-      )}
-
-      {!loading && data && tab === 'bale' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-            <div style={{ fontSize: 12, color: '#64748b', maxWidth: 640 }}>ஒவ்வொரு Purchase Bill / Bale-ன் துணி: வாங்கியது → Issue ஆனது → மீதம் → வெட்டிய Pcs → End Bit ({pct}% மதிப்பு) → Profit. Row-ஐ Click செய்தால் விவரம் + Print. (End Bit %, Fixed / Actual — 💰 Batch Profit tab-ல் மாற்றலாம்; இங்கும் அதே பயன்படும்.)</div>
-            <ShareBar doc={{ title: baleMode === 'bale' ? 'Bale வாரிக் கணக்கு' : 'Bill / Bale கணக்கு', headers: baleHeaders, rows: baleRows }} />
-          </div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            {([['bill', '🧾 Bill வாரி'], ['bale', '📦 Bale வாரி']] as ['bill' | 'bale', string][]).map(([k, t]) => (
-              <button key={k} type="button" aria-label={`Bale view ${k}`} onClick={() => { setBaleMode(k); setBaleOpen(null); }} style={{ ...styles.secondaryBtn, padding: '5px 12px', fontSize: 12, background: baleMode === k ? '#1e293b' : 'white', color: baleMode === k ? 'white' : '#334155' }}>{t}</button>))}
-            {baleMode === 'bale' && <span style={{ fontSize: 12, color: '#64748b' }}>Bale எண் குறிக்காத Fabric வரிகள் "(குறிக்கவில்லை)" என வரும் — Row-ஐ Click செய்து எண் ஒதுக்கலாம்.</span>}
-          </div>
-          <TableWrap minWidth={1100}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{baleHeaders.map(th)}</tr></thead>
-            <tbody>{baleRows.length === 0 ? <EmptyRow cols={baleHeaders.length} text="Purchase Bill இல்லை." /> : baleRows.map((r, i) => (
-              <tr key={i} aria-label={`Bale row ${r[0]}`} onClick={() => { setBaleOpen(baleAcc[i].id); setAssign({}); }} style={{ cursor: 'pointer', borderBottom: '1px solid #e2e8f0', background: baleAcc[i].id === baleOpen ? '#e0f2fe' : 'white' }}>{r.map((c, j) => <td key={j} style={styles.td}>{c}</td>)}</tr>))}</tbody></TableWrap>
-          {baleSel && (() => { const d = baleDoc(baleSel); return (
-            <div aria-label="Bale detail" style={{ marginTop: 14, border: '1px solid #bae6fd', borderRadius: 10, padding: 12, background: '#f0f9ff' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                <h4 style={{ margin: 0 }}>📦 {d.title}</h4>
-                <ShareBar doc={d} />
-              </div>
-              <div style={{ fontSize: 12, color: '#475569', margin: '4px 0 8px' }}>{d.subtitle}</div>
-              <TableWrap minWidth={640}><thead><tr style={{ background: '#1e293b', color: 'white' }}>{d.headers.map(th)}</tr></thead>
-                <tbody>{d.rows.map((r: Cell[], i: number) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>{r.map((c, j) => <td key={j} style={styles.td}>{c}</td>)}</tr>)}</tbody></TableWrap>
-              <div style={{ marginTop: 8, fontSize: 13, whiteSpace: 'pre-wrap' }}>{d.footer.join('\n')}</div>
-              <div aria-label="Bale assign" style={{ marginTop: 10, borderTop: '1px dashed #7dd3fc', paddingTop: 8 }}>
-                <b style={{ fontSize: 12 }}>📝 இந்த Fabric வரிகள் எந்த Bale? (எண் ஒதுக்க / மாற்ற)</b>
-                <datalist id="bale-assign-list">{String(baleSel.b.bale_no || '').split(/[,\s]+/).map(x => x.trim()).filter(Boolean).map(x => <option key={x} value={x} />)}</datalist>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-                  {baleSel.items.map((it: any) => (
-                    <div key={it.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
-                      <span style={{ minWidth: 220 }}>{it.item_name} {it.design_no && it.design_no !== '-' ? it.design_no : ''} {it.color && it.color !== '-' ? it.color : ''} ({r3(num(it.total_meters))} M)</span>
-                      <input aria-label={`Assign Bale ${it.id}`} list="bale-assign-list" placeholder="Bale எண்" value={assign[String(it.id)] ?? (data.sbale[String(it.id)] || '')} onChange={e => setAssign(p => ({ ...p, [String(it.id)]: e.target.value }))} style={{ ...styles.tblInput, width: 120 }} />
-                    </div>))}
-                </div>
-                <button type="button" aria-label="Save Bale numbers" disabled={Object.keys(assign).length === 0} onClick={async () => {
-                  try {
-                    const all = await saveStockBale(assign);
-                    setData(dd => (dd ? { ...dd, sbale: all } : dd));
-                    logAction(`Bale எண் ஒதுக்கீடு: Bill ${baleSel.b.bill_no} — ${Object.entries(assign).map(([k, v]) => `#${k}=${v || '-'}`).join(', ')}`);
-                    notify('✅ Bale எண் சேமிக்கப்பட்டது.', 'ok'); setAssign({}); if (baleMode === 'bale') setBaleOpen(null);
-                  } catch (err: any) { notify('Bale எண் சேமிக்க முடியவில்லை: ' + errMsg(err), 'err'); }
-                }} style={{ ...styles.primaryBtn, marginTop: 8, padding: '6px 14px', fontSize: 12 }}>💾 Bale எண் சேமி</button>
-              </div>
-            </div>); })()}
+          <TableWrap minWidth={900}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Batch', 'Local Name', 'Model', 'Pcs', 'Fabric ₹', 'Wages ₹', 'Cost/Pc', 'Price', 'Margin/Pc', 'Margin %'].map(th)}</tr></thead>
+            <tbody>{profitRows.length === 0 ? <EmptyRow cols={10} text="Batch இல்லை." /> : profitRows.map((r, i) => <tr key={i} onClick={() => setOpen(String(r[0]))} style={{ cursor: 'pointer', borderBottom: '1px solid #e2e8f0', background: typeof r[8] === 'number' && (r[8] as number) < 0 ? '#fef2f2' : 'white' }}>{r.map((c, j) => <td key={j} style={styles.td}>{c}</td>)}</tr>)}</tbody></TableWrap>
         </div>
       )}
 
@@ -379,7 +240,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
             <h4 style={{ margin: 0 }}>🏭 Supplier வாரியாக வாங்கியது</h4>
-            <ShareBar doc={{ title: 'Supplier Account', headers: ['Supplier', 'Bills', 'Meters', 'Value ₹ (GST உட்பட)', 'கடைசி Bill'], rows: suppliers.map(s => [s.name, s.bills.length, r3(s.meters), money(s.value), s.last]) }} />
+            <ShareBar compact doc={{ title: 'Supplier Account', headers: ['Supplier', 'Bills', 'Meters', 'Value ₹ (GST உட்பட)', 'கடைசி Bill'], rows: suppliers.map(s => [s.name, s.bills.length, r3(s.meters), money(s.value), s.last]) }} />
           </div>
           <TableWrap minWidth={560}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Supplier', 'Bills', 'Meters', 'Value ₹ (GST உட்பட)', 'கடைசி Bill'].map(th)}</tr></thead>
             <tbody>{suppliers.length === 0 ? <EmptyRow cols={5} text="Bill இல்லை." /> : suppliers.map(s => <tr key={s.name} onClick={() => setSup(s.name)} style={{ cursor: 'pointer', background: sup === s.name ? '#eff6ff' : 'white', borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold', color: '#2563eb' }}>{s.name}</td><td style={styles.td}>{s.bills.length}</td><td style={styles.td}>{r3(s.meters)}</td><td style={styles.td}>₹ {money(s.value)}</td><td style={styles.td}>{s.last || '-'}</td></tr>)}</tbody></TableWrap>
@@ -387,7 +248,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
             <div style={{ marginTop: '14px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
                 <h4 style={{ margin: 0 }}>{supDetail.name} — Item Rate மாற்றம் (முதல் → கடைசி Bill, Discount-க்குப் பின்)</h4>
-                <ShareBar phone={data.suppliers[supDetail.name.trim().toLowerCase()]?.mobile} doc={{ title: `Supplier Account — ${supDetail.name}`, headers: ['Item', 'Total M', 'முதல் Rate', 'கடைசி Rate', 'மாற்றம்'], rows: rateTrend, footer: [`${supDetail.bills.length} Bill | ₹ ${money(supDetail.value)}`] }} />
+                <ShareBar compact phone={data.suppliers[supDetail.name.trim().toLowerCase()]?.mobile} doc={{ title: `Supplier Account — ${supDetail.name}`, headers: ['Item', 'Total M', 'முதல் Rate', 'கடைசி Rate', 'மாற்றம்'], rows: rateTrend, footer: [`${supDetail.bills.length} Bill | ₹ ${money(supDetail.value)}`] }} />
               </div>
               <TableWrap minWidth={480}><thead><tr style={{ background: '#e2e8f0' }}>{['Item', 'Total M', 'முதல் Rate', 'கடைசி Rate', 'மாற்றம்'].map(th)}</tr></thead>
                 <tbody>{rateTrend.map((r, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>{r.map((c, j) => <td key={j} style={styles.td}>{c}</td>)}</tr>)}</tbody></TableWrap>
@@ -456,8 +317,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
             ...(tl.damage > 0 ? [['Damage', 'Damage / Seconds', `${tl.damage} Pcs`] as Cell[]] : [])
           ]}
           footer={[
-            `Fabric ₹${money(tl.fabricCost)}${tl.endBitValue > 0 ? ` − End Bit ${r3(tl.endBitM)} M (${pct}%) ₹${money(tl.endBitValue)} = நிகர ₹${money(tl.netFabric)}` : ''} + கூலி ₹${money(tl.wages)} = Cost/Pc ₹${r3(tl.costPc)}${tl.price ? ` | Price ₹${tl.price} | Margin/Pc ₹${r3(tl.margin)}` : ' | (Selling Price போடவில்லை)'}`,
-            ...(basis !== 'actual' ? [tl.hasFixed ? `Fixed Consumption: ${r3(tl.fixedM)} M × Rate = ₹${money(tl.fixedFabric)} → Cost/Pc ₹${r3(tl.costFixed)} | வீணான ${r3(tl.wasteM)} M (₹${money(tl.wasteValue)})` : 'Fixed Consumption: Cutting-ல் Avg Mtr/Pc போடவில்லை.'] : []),
+            `Fabric ₹${money(tl.fabricCost)} + கூலி ₹${money(tl.wages)} = Cost/Pc ₹${r3(tl.costPc)}${tl.price ? ` | Price ₹${tl.price} | Margin/Pc ₹${r3(tl.margin)}` : ' | (Selling Price போடவில்லை)'}`,
             `இப்போது: Production ${tl.wipPcs} • Godown ${tl.godown} • Showroom-ல் அனுப்பியது ${tl.inShop} • விற்றது/திரும்பியது ${Math.abs(tl.sold)} • Damage ${tl.damage}`
           ]}
           onClose={() => setOpen(null)}

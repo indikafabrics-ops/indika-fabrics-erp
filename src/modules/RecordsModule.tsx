@@ -4,7 +4,6 @@ import { loadRequests, type ChangeRequest } from '../lib/approvals';
 import RowActions, { editableKeys } from '../components/RowActions';
 import { fmtDate, downloadCsv, todayStr } from '../lib/helpers';
 import RecycleBin from '../components/RecycleBin';
-import FabricIssueView from '../components/FabricIssueView';
 import { EmptyRow, ErrorBanner, Loading, TableWrap, styles, useCap, MoreRow } from '../components/ui';
 
 const TABLES: { table: string; label: string; show: string[] }[] = [
@@ -34,7 +33,6 @@ export default function RecordsModule({ user }: { user: any }) {
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
   const [mine, setMine] = useState<ChangeRequest[]>([]);
-  const [viewCut, setViewCut] = useState<any | null>(null);
   const admin = String(user?.role || '').toUpperCase() === 'ADMIN';
 
   const load = useCallback(async () => {
@@ -94,7 +92,6 @@ export default function RecordsModule({ user }: { user: any }) {
                 <tr key={r.id ?? i}>
                   {cols.map(c => <td key={c} style={styles.td}>{typeof r[c] === 'object' ? '…' : fmtDate(r[c] ?? '-')}</td>)}
                   <td style={{ ...styles.td, textAlign: 'center' }}>
-                    {table === 'pommys_cutting_batches' && <button type="button" aria-label={`Fabric Issue View ${r.batch_code}`} onClick={() => setViewCut(r)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#e0f2fe', color: '#0369a1', marginBottom: 4 }}>👁️ View</button>}
                     <RowActions user={user} table={table} row={r} label={`${cfg.label.replace(/^\S+\s/, '')} #${r.id}${r[cols[0]] ? ` (${r[cols[0]]})` : ''}`} onDone={load} />
                   </td>
                 </tr>
@@ -106,8 +103,6 @@ export default function RecordsModule({ user }: { user: any }) {
           {rows.length > shown.length && <div style={{ fontSize: '11px', color: '#64748b', marginTop: '6px' }}>முதல் 150 மட்டும் காட்டப்படுகிறது — தேடலைப் பயன்படுத்தவும்.</div>}
         </div>
       )}
-
-      {viewCut && <FabricIssueView cut={viewCut} onClose={() => setViewCut(null)} />}
 
       {!admin && mine.length > 0 && (
         <div style={styles.card}>

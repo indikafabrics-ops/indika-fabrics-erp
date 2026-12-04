@@ -4,6 +4,7 @@ import { normalizeRole } from '../lib/helpers';
 import { loadParties, saveParty, searchParties, blankParty, PARTY_TYPES, type Party } from '../lib/parties';
 import { loadCompany, emptyCompany, type Company } from '../lib/company';
 import { loadBatchNames } from '../lib/batchNames';
+import { loadShowroomNames } from '../lib/showroomStock';
 import { orderDoc, orderPcs, type Order } from '../lib/orders';
 import { loadCart, clearCart, useCart } from '../lib/orderCart';
 import ShareBar from '../components/ShareBar';
@@ -47,7 +48,7 @@ export default function OrderEntryModule({ user, onNavigate }: { user: any; onNa
 
   useEffect(() => {
     loadParties().then(setParties).catch(() => setParties([]));
-    if (desk) fetchAll('pommys_showrooms', '*').then(r => setShops(Array.from(new Set<string>(r.map((x: any) => String(x.showroom_name || '')).filter(Boolean))).sort())).catch(() => setShops([]));
+    if (desk) loadShowroomNames().then(setShops).catch(() => setShops([]));
     if (staff) loadOutstanding().then(setOs).catch(() => { /* optional */ });
     loadCompany().then(setCompany).catch(() => { /* optional */ });
     loadBatchNames().then(setNames).catch(() => { /* optional */ });

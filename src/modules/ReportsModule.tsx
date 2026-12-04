@@ -352,7 +352,7 @@ export default function ReportsModule() {
             <h4 style={{ margin: 0, color: '#0f172a' }}>🏬 Ready Goods — Center வாரி (Godown + Showroom: Busy + ERP)</h4>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: '#64748b' }}>முழு Report →</span>
-              <ShareBar doc={stockDoc} />
+              <ShareBar compact doc={stockDoc} />
             </div>
           </div>
           <TableWrap minWidth={640}>
@@ -377,7 +377,7 @@ export default function ReportsModule() {
                   <button type="button" onClick={() => setCView('items')} style={{ ...styles.secondaryBtn, background: cView === 'items' ? '#1e293b' : 'transparent', color: cView === 'items' ? 'white' : '#475569' }}>Model / Design / Colour</button>
                   <button type="button" onClick={() => setCView('sizes')} style={{ ...styles.secondaryBtn, background: cView === 'sizes' ? '#1e293b' : 'transparent', color: cView === 'sizes' ? 'white' : '#475569' }}>📏 Size வாரி</button>
                   <input aria-label="Report தேடல்" placeholder="🔍 Model / Design / Color / Size தேடு" value={mq} onChange={e => setMq(e.target.value)} style={{ ...styles.input, maxWidth: 230 }} />
-                  <ShareBar doc={centreDoc} />
+                  <ShareBar compact doc={centreDoc} />
                   <button type="button" onClick={() => setCentre('')} style={styles.secondaryBtn}>✕ மூடு</button>
                 </div>
               </div>
@@ -406,7 +406,7 @@ export default function ReportsModule() {
             <h4 style={{ margin: 0, color: '#0f172a' }}>👕 Ready Goods — Model / Design / Color வாரியாக (Godown + Showroom: Busy + ERP)</h4>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <input aria-label="Report தேடல்" placeholder="🔍 Model / Design / Color / Size தேடு" value={mq} onChange={e => setMq(e.target.value)} style={{ ...styles.input, maxWidth: 240 }} />
-              <ShareBar doc={stockDoc} />
+              <ShareBar compact doc={stockDoc} />
             </div>
           </div>
           <TableWrap minWidth={520 + locations.length * 90}>
@@ -441,7 +441,7 @@ export default function ReportsModule() {
           {matrixShown.length > MAXR && <div style={{ fontSize: 12, color: '#64748b' }}>முதல் {MAXR} வரிகள் மட்டும் (மொத்தம் {matrixShown.length}) — தேடுங்கள், அல்லது Print / PDF / Excel-ல் முழுவதும் பெறுங்கள். TOTAL எல்லா வரிகளுக்கும் உரியது.</div>}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
             <h4 style={{ margin: 0, color: '#0f172a' }}>📏 Ready Goods — Size வாரியாக (Godown + Showroom)</h4>
-            <ShareBar doc={sizeDoc} />
+            <ShareBar compact doc={sizeDoc} />
           </div>
           <TableWrap minWidth={620 + locations.length * 90}>
             <thead>
@@ -466,7 +466,7 @@ export default function ReportsModule() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
             <h4 style={{ margin: 0, color: '#0f172a' }}>💰 Stock Value — Cloth → Cut Parts → Stage → Ready Goods</h4>
-            <ShareBar doc={valueDoc} />
+            <ShareBar compact doc={valueDoc} />
           </div>
           {missingModels.size > 0 && <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '8px', padding: '10px 14px', fontSize: '13px' }}>⚠️ இந்த Model-க்கு Costing இல்லை (Value-ல் சேரவில்லை): <b>{Array.from(missingModels).join(', ')}</b> — Costing & Rate Fixer → 📋 Cost Sheet-ல் போடவும்.</div>}
           <TableWrap minWidth={640}>
@@ -503,7 +503,7 @@ export default function ReportsModule() {
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#0f172a' }}>
               மொத்தம்: {r3(fabricTotal)} M &nbsp;|&nbsp; மதிப்பு (GST தவிர): ₹ {money(fabricValue)}
             </div>
-            <ShareBar doc={fabricDoc} />
+            <ShareBar compact doc={fabricDoc} />
           </div>
           <TableWrap minWidth={560}>
             <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Fabric Item', 'Design / Colour வரிகள்', 'Available (M)', 'Value (₹)', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
@@ -555,7 +555,7 @@ export default function ReportsModule() {
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#0f172a' }}>
               End Bits: <span style={{ color: '#d97706' }}>{r3(exEndBit)} M</span> &nbsp;|&nbsp; Damage: <span style={{ color: '#dc2626' }}>{exDmgPcs} Pcs{exDmgMtr > 0 ? ` + ${r3(exDmgMtr)} M` : ''}</span>
             </div>
-            <ShareBar doc={exDoc} />
+            <ShareBar compact doc={exDoc} />
           </div>
           <TableWrap minWidth={460}>
             <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['வகை', 'பதிவுகள்', 'மொத்தம்', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
@@ -612,7 +612,7 @@ export default function ReportsModule() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#0f172a' }}>{filteredHistory.length} Bill(s) &nbsp;|&nbsp; மொத்த மதிப்பு (GST உட்பட): ₹ {money(historyTotal)}</div>
-            <ShareBar doc={histDoc} phone={supplierPhone} />
+            <ShareBar compact doc={histDoc} phone={supplierPhone} />
           </div>
 
           {supSummary.length === 0 ? (

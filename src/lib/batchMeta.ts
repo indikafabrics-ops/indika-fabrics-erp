@@ -1,5 +1,5 @@
 import { supabase, fetchAll } from './supabase';
-import { catalogKey, listCatalogPhotos } from './image';
+import { catalogKey, batchPhotoKey, listCatalogPhotos } from './image';
 import { baseBatchCode, parseModelLabel, uniqueSorted } from './helpers';
 
 export interface BatchMeta {
@@ -79,8 +79,9 @@ const pk = (model: string, design: string, color: string) =>
  * Garment photos entered at Cutting. Lookup order: Model+Design+Color photo, then Model+Design, then Model.
  * Newest cutting batch wins.
  */
-export async function loadModelPhotos(): Promise<{ photoOf: (model: string, design: string, color: string) => string; countOf: (model: string, design: string) => number }> {
+export async function loadModelPhotos(): Promise<{ photoOf: (model: string, design: string, color: string) => string; countOf: (model: string, design: string) => number; batchPhotoOf: (code: string) => string }> {
   const map = new Map<string, string>();
+  const batchOwn = new Map<string, string>();
   const counts = new Map<string, number>();
   try {
     const rows = await fetchAll('pommys_cutting_batches', 'batch_code,product_model,selected_fabrics_json', undefined, 'batch_code'); // oldest first, newest overwrites
@@ -94,6 +95,7 @@ export async function loadModelPhotos(): Promise<{ photoOf: (model: string, desi
           map.set(pk(model, '*', '*'), main);
           map.set(pk(model, f.design_no, '*'), main);
         }
+        if (main || f.color_image) batchOwn.set(String(c.batch_code), f.color_image || main);
         const own = f.color_image || main;
         if (own) map.set(pk(model, f.design_no, f.color), own);
       });
@@ -102,6 +104,8 @@ export async function loadModelPhotos(): Promise<{ photoOf: (model: string, desi
   const manual = await listCatalogPhotos();
   return {
     photoOf: (model, design, color) => manual.get(catalogKey(model, design)) || map.get(pk(model, design, color)) || map.get(pk(model, design, '*')) || '',
-    countOf: (model, design) => counts.get(pk(model, design, '*')) || 0
+    countOf: (model, design) => counts.get(pk(model, design, '*')) || 0,
+    /** this batch's own photo: an uploaded one first, else the photo it was cut with (never another batch's photo) */
+    batchPhotoOf: (code) => manual.get(batchPhotoKey(code)) || batchOwn.get(String(code || '').replace(/(-P\d*)+$/, '')) || ''
   };
 }

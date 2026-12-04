@@ -11,6 +11,7 @@ import { uploadPhoto } from '../lib/image';
 import { saveDesignInfo } from '../lib/masterStore';
 import { logAction } from '../lib/audit';
 import ShareBar from '../components/ShareBar';
+import CuttingHistory from '../components/CuttingHistory';
 import type { ShareDoc } from '../lib/share';
 import { saveBatchNames } from '../lib/batchNames';
 
@@ -124,7 +125,7 @@ export default function CuttingModule() {
     try {
       // 1) Re-read fabric stock now (another user may have used it since this page opened)
       const ids = validFabrics.map(f => f.stockId);
-      const { data: fresh, error: freshErr } = await supabase.from('pommys_fabric_stock').select('id,item_name,design_no,color,available_meters,rate_per_meter').in('id', ids);
+      const { data: fresh, error: freshErr } = await supabase.from('pommys_fabric_stock').select('id,item_name,design_no,color,available_meters').in('id', ids);
       if (freshErr || !fresh) throw freshErr || new Error('Stock read தோல்வி');
 
       // photos first (nothing is written to the database yet, so a failure here is harmless)
@@ -371,6 +372,7 @@ export default function CuttingModule() {
           <button type="button" onClick={handleSave} disabled={saving} style={styles.successBtn}>{saving ? 'Saving...' : '💾 Save Batch & Send to WIP'}</button>
         </div>
       </div>
+      <CuttingHistory refreshKey={formKey} />
     </div>
   );
 }

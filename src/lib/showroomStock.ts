@@ -134,6 +134,25 @@ export async function loadAllShowrooms(c: Ctx): Promise<ShopBuilt[]> {
   return built;
 }
 
+/** every showroom name for pickers: registered ERP showrooms + shops that came with a Busy stock upload + names used in old transfers (no duplicates) */
+export async function loadShowroomNames(): Promise<string[]> {
+  const [sr, ix, tr, sm] = await Promise.all([
+    fetchAll('pommys_showrooms', '*').catch(() => [] as any[]),
+    loadIndex().catch(() => ({} as TradeIndex)),
+    fetchAll('pommys_showroom_transfers', 'showroom_name').catch(() => [] as any[]),
+    loadShopMap().catch(() => ({ map: {}, force: {} } as ShopMapFile))
+  ]);
+  const erp = Array.from(new Set([...(sr as any[]).map(x => String(x.showroom_name || '').trim()), ...(tr as any[]).map(x => String(x.showroom_name || '').trim())].filter(Boolean)));
+  const out = [...erp];
+  const have = new Set(erp.map(norm));
+  Object.keys(ix).forEach(shop => {
+    const mapped = erpNameFor(shop, sm.map, erp);
+    if (mapped || have.has(norm(shop))) return; // already listed under its ERP name
+    out.push(shop); have.add(norm(shop));
+  });
+  return out.sort((a, b) => a.localeCompare(b));
+}
+
 export interface ShowTotals extends Sum { byShop: { shop: string; pcs: number; cost: number; mrp: number }[] }
 export const totalsOf = (built: ShopBuilt[]): ShowTotals => {
   const all = sumLines(built.flatMap(b => b.lines));

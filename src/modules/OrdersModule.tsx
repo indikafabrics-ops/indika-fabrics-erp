@@ -5,6 +5,7 @@ import { fmtDate, normalizeRole, pcs as fmtPcs, downloadCsv, todayStr } from '..
 import { loadSlipsAll, type PackingSlip } from '../lib/packingSlip';
 import { loadParties, type Party } from '../lib/parties';
 import { loadCompany, emptyCompany, type Company } from '../lib/company';
+import { loadShowroomNames } from '../lib/showroomStock';
 import { loadBatchNames } from '../lib/batchNames';
 import { logAction } from '../lib/audit';
 import { isOffline, OFFLINE_MSG } from '../lib/net';
@@ -68,7 +69,7 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
     loadBatchNames().then(setNames).catch(() => { /* optional */ });
     if (staff) loadOutstanding().then(setOs).catch(() => { /* optional */ });
     if (desk) loadOrderStock().then(d => { const m = new Map<string, number>(); d.stock.forEach(x => { const k = `${x.r.model_name || '-'}|${d.designOf(x.r)}|${x.size}`; m.set(k, (m.get(k) || 0) + x.left); }); setReadyMap(m); }).catch(() => { /* optional */ });
-    if (desk) fetchAll('pommys_showrooms', '*').then(r => setShopNames(r.map((x: any) => String(x.showroom_name || '')).filter(Boolean))).catch(() => { /* optional */ });
+    if (desk) loadShowroomNames().then(setShopNames).catch(() => { /* optional */ });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
