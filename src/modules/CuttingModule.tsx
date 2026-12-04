@@ -14,6 +14,7 @@ import ShareBar from '../components/ShareBar';
 import CuttingHistory from '../components/CuttingHistory';
 import type { ShareDoc } from '../lib/share';
 import { saveBatchNames } from '../lib/batchNames';
+import { loadCostSheets, modelKey, consFor, type CostSheet } from '../lib/costSheets';
 
 async function makeNextBatchCode(): Promise<string> {
   const yy = String(new Date().getFullYear());
@@ -40,6 +41,14 @@ export default function CuttingModule({ user }: { user?: any }) {
   const [batchCode, setBatchCode] = useState('');
   const [model, setModel] = useState('');
   const [sizes, setSizes] = useState<any[]>([emptySizeRow()]);
+  const [sheets, setSheets] = useState<Record<string, CostSheet>>({});
+  useEffect(() => { loadCostSheets().then(setSheets).catch(() => undefined); }, []);
+  // Standard Mtr/Pc comes from the model's Cost Sheet (size-wise) when the field is still empty
+  const sizeSig = sizes.map(z => z.size).join('|');
+  useEffect(() => {
+    const sh = sheets[modelKey(model)]; if (!sh) return;
+    setSizes(prev => { let ch = false; const nx = prev.map(r => { if (r.size && !r.consumption) { const c = consFor(sh, String(r.size)); if (c > 0) { ch = true; return { ...r, consumption: String(c) }; } } return r; }); return ch ? nx : prev; });
+  }, [model, sheets, sizeSig]);
   const [endBits, setEndBits] = useState('');
   const [photoSlots, setPhotoSlots] = useState<PhotoSlot[]>([emptyPhotoSlot()]);
   const [swatchSlots, setSwatchSlots] = useState<SwatchSlot[]>([emptySwatchSlot()]);

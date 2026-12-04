@@ -4,7 +4,7 @@ import { fetchAll, errMsg } from '../lib/supabase';
 import { baseBatchCode, fmtDate, num, pcs, r2, r3 } from '../lib/helpers';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { sortSizes } from '../lib/sizeLedger';
-import { loadCostSheets, sheetFor, type CostSheet } from '../lib/costSheets';
+import { loadCostSheets, sheetFor, consFor, type CostSheet } from '../lib/costSheets';
 import { loadDesignMaster, designLookup, rateFor, type DesignInfo } from '../lib/masterStore';
 import { loadTailorX, dateOf, recPcsOf, BASE_WORKS, type TailorStore } from '../lib/tailorX';
 import ShareBar from '../components/ShareBar';
@@ -119,7 +119,7 @@ export default function BatchReport() {
         asArr(c?.size_pieces_json).forEach(sz => { const k = String(sz.size || '-'); r!.sizes[k] = (r!.sizes[k] || 0) + num(sz.pieces); });
         { // Standard M/Pc entered per size at Cutting (falls back to the Cost Sheet value)
           const szs = asArr(c?.size_pieces_json); const sheetC = num(r.sheet?.consumption); let tot = 0, miss = szs.length === 0;
-          szs.forEach(sz => { const cs = num(sz.consumption) || sheetC; if (!(cs > 0)) miss = true; tot += num(sz.pieces) * cs; });
+          szs.forEach(sz => { const cs = num(sz.consumption) || (r.sheet ? consFor(r.sheet, String(sz.size || '')) : sheetC); if (!(cs > 0)) miss = true; tot += num(sz.pieces) * cs; });
           r.stdSizes = miss ? null : r3(tot);
         }
         map.set(b, r);

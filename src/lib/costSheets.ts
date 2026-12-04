@@ -7,13 +7,20 @@ import { num } from './helpers';
  */
 export type CostStage = 'Cutting' | 'Stitching' | 'QC Check' | 'Packing' | 'Overhead';
 export const COST_STAGES: CostStage[] = ['Cutting', 'Stitching', 'QC Check', 'Packing', 'Overhead'];
-export interface CostLine { name: string; stage: CostStage; rate: number }
+/** sizeRates: optional per-size rate that replaces the base rate (e.g. bigger size needs more stitching) */
+export interface CostLine { name: string; stage: CostStage; rate: number; sizeRates?: Record<string, number> }
+/** one size of a model: its own meter consumption and the company-fixed Price / MRP for that size */
+export interface SizeCost { size: string; consumption: number; companyPrice?: number; companyMrp?: number }
 export interface CostSheet {
   model: string; consumption: number; clothRate: number; lines: CostLine[]; updated?: string;
   /** Price fixing: % over Costing -> System Price (rounded to whole rupee); Company Price is typed by the owner */
   pricePct?: number; companyPrice?: number;
   /** MRP fixing: % over System Price -> System MRP (rounded); Company MRP is typed by the owner */
   mrpPct?: number; companyMrp?: number;
+  /** size-wise consumption + company price/MRP (older sheets have none: `consumption` applies to every size) */
+  sizes?: SizeCost[];
+  /** warn when company price margin falls below this % (default 15) */
+  minMarginPct?: number;
 }
 
 const PATH = 'catalog/costsheets.json';
@@ -49,12 +56,52 @@ export const stageSum = (s: CostSheet, st: CostStage) => s.lines.filter(l => l.s
 export const cutToPack = (s: CostSheet) => s.lines.reduce((a, l) => a + num(l.rate), 0);
 export const totalCost = (s: CostSheet) => clothCost(s) + cutToPack(s);
 
-/** System (computer) price = Costing + Price %, paise removed (rounded to nearest rupee) */
+export const DEFAULT_MIN_MARGIN = 15;
+const sk = (z: string) => String(z || '').trim().toUpperCase();
+/** sizes of a sheet; an older single-consumption sheet behaves as one size "ALL" */
+export const sheetSizes = (s: CostSheet): SizeCost[] => (s.sizes && s.sizes.length ? s.sizes : [{ size: 'ALL', consumption: num(s.consumption), companyPrice: s.companyPrice, companyMrp: s.companyMrp }]);
+/** meters per piece for a size (exact size match, else the sheet's average / single value) */
+export const consFor = (s: CostSheet, size: string): number => {
+  const z = (s.sizes || []).find(x => sk(x.size) === sk(size));
+  return z && num(z.consumption) > 0 ? num(z.consumption) : num(s.consumption);
+};
+export const lineRate = (l: CostLine, size?: string): number => {
+  const o = size && l.sizeRates ? l.sizeRates[size] : undefined;
+  return o !== undefined && o !== null && String(o) !== '' ? num(o) : num(l.rate);
+};
+export const clothCostFor = (s: CostSheet, size: string) => consFor(s, size) * num(s.clothRate);
+export const cutToPackFor = (s: CostSheet, size: string) => s.lines.reduce((a, l) => a + lineRate(l, size), 0);
+export const stageSumFor = (s: CostSheet, st: CostStage, size: string) => s.lines.filter(l => l.stage === st).reduce((a, l) => a + lineRate(l, size), 0);
+export const totalCostFor = (s: CostSheet, size: string) => clothCostFor(s, size) + cutToPackFor(s, size);
+/** System (computer) price = Costing + Price %, paise removed (nearest rupee) */
+export const sysPriceFor = (s: CostSheet, size: string) => { const c = totalCostFor(s, size); return num(s.pricePct) > 0 && c > 0 ? Math.round(c * (1 + num(s.pricePct) / 100)) : 0; };
+/** System MRP = System Price + MRP %, nearest rupee */
+export const sysMrpFor = (s: CostSheet, size: string) => { const p = sysPriceFor(s, size); return num(s.mrpPct) > 0 && p > 0 ? Math.round(p * (1 + num(s.mrpPct) / 100)) : 0; };
+export const companyPriceFor = (s: CostSheet, size: string) => { const z = (s.sizes || []).find(x => sk(x.size) === sk(size)); return num(z ? z.companyPrice : s.companyPrice) || (z ? 0 : num(s.companyPrice)); };
+export const companyMrpFor = (s: CostSheet, size: string) => { const z = (s.sizes || []).find(x => sk(x.size) === sk(size)); return num(z ? z.companyMrp : s.companyMrp) || (z ? 0 : num(s.companyMrp)); };
+/** older average-based helpers (kept for the value reports) */
 export const sysPrice = (s: CostSheet) => num(s.pricePct) > 0 && totalCost(s) > 0 ? Math.round(totalCost(s) * (1 + num(s.pricePct) / 100)) : 0;
-/** System MRP = System Price + MRP %, rounded to nearest rupee */
 export const sysMrp = (s: CostSheet) => num(s.mrpPct) > 0 && sysPrice(s) > 0 ? Math.round(sysPrice(s) * (1 + num(s.mrpPct) / 100)) : 0;
 /** profit % of a selling value over costing */
 export const marginPct = (value: number, cost: number) => cost > 0 && value > 0 ? ((value - cost) / cost) * 100 : 0;
+/** discount a dealer gets between MRP and our price, as % of MRP */
+export const dealerPct = (price: number, mrp: number) => mrp > 0 && price > 0 ? ((mrp - price) / mrp) * 100 : 0;
+
+/** warnings for one sheet: loss, thin margin, price not fixed, cloth-rate drift from the latest Cutting */
+export function sheetWarnings(s: CostSheet, latestRate?: number): string[] {
+  const w: string[] = []; const min = num(s.minMarginPct) > 0 ? num(s.minMarginPct) : DEFAULT_MIN_MARGIN;
+  const loss: string[] = [], thin: string[] = [], none: string[] = [];
+  sheetSizes(s).forEach(z => {
+    const c = totalCostFor(s, z.size), cp = companyPriceFor(s, z.size);
+    if (!(cp > 0)) { none.push(z.size); return; }
+    if (cp < c) loss.push(z.size); else if (marginPct(cp, c) < min) thin.push(z.size);
+  });
+  if (loss.length) w.push(`நஷ்டம்: ${loss.join(', ')} (Company Price < Costing)`);
+  if (thin.length) w.push(`லாபம் ${min}%-க்குக் கீழ்: ${thin.join(', ')}`);
+  if (none.length) w.push(`Company Price இல்லை: ${none.join(', ')}`);
+  if (latestRate && num(s.clothRate) > 0 && Math.abs(latestRate - num(s.clothRate)) >= 0.5) w.push(`Cutting-ல் கடைசி Cloth Rate ₹${latestRate} • Sheet ₹${num(s.clothRate)}`);
+  return w;
+}
 
 export type ValueStage = 'Cloth' | 'Cutting' | 'Stitching' | 'QC Check' | 'Packing' | 'Ready';
 const ORDER: CostStage[] = ['Cutting', 'Stitching', 'QC Check', 'Packing', 'Overhead'];
