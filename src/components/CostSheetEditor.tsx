@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { fetchAll } from '../lib/supabase';
 import { fmtDate, money, num, parseModelLabel } from '../lib/helpers';
-import { COST_STAGES, SAMPLE_LINES, clothCost, cutToPack, totalCost, loadCostSheets, saveCostSheet, deleteCostSheet, modelKey, stageSum, type CostLine, type CostSheet } from '../lib/costSheets';
+import { COST_STAGES, SAMPLE_LINES, clothCost, cutToPack, totalCost, loadCostSheets, saveCostSheet, deleteCostSheet, modelKey, stageSum, sysPrice, sysMrp, marginPct, type CostLine, type CostSheet } from '../lib/costSheets';
 import { askDelete } from '../lib/deleteGuard';
 import { costSheetImpact } from '../lib/impact';
 import { Field, Modal, notify, styles } from './ui';
@@ -18,6 +18,10 @@ export default function CostSheetEditor() {
   const [consumption, setConsumption] = useState('');
   const [clothRate, setClothRate] = useState('');
   const [lines, setLines] = useState<CostLine[]>(SAMPLE_LINES.map(l => ({ ...l })));
+  const [pricePct, setPricePct] = useState('');
+  const [companyPrice, setCompanyPrice] = useState('');
+  const [mrpPct, setMrpPct] = useState('');
+  const [companyMrp, setCompanyMrp] = useState('');
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<CostSheet | null>(null);
   const [newName, setNewName] = useState('');
@@ -44,12 +48,13 @@ export default function CostSheetEditor() {
     });
   }, []);
 
-  const current: CostSheet = { model, consumption: num(consumption), clothRate: num(clothRate), lines };
+  const current: CostSheet = { model, consumption: num(consumption), clothRate: num(clothRate), lines, pricePct: num(pricePct), companyPrice: num(companyPrice), mrpPct: num(mrpPct), companyMrp: num(companyMrp) };
   const edit = (m: string) => {
     const s = sheets[modelKey(m)];
     setModel(m);
-    if (s) { setConsumption(String(s.consumption)); setClothRate(String(s.clothRate)); setLines(s.lines.map(l => ({ ...l }))); }
-    else { setConsumption(''); setClothRate(''); setLines(SAMPLE_LINES.map(l => ({ ...l }))); }
+    const nz = (v: any) => (num(v) > 0 ? String(v) : '');
+    if (s) { setConsumption(String(s.consumption)); setClothRate(String(s.clothRate)); setLines(s.lines.map(l => ({ ...l }))); setPricePct(nz(s.pricePct)); setCompanyPrice(nz(s.companyPrice)); setMrpPct(nz(s.mrpPct)); setCompanyMrp(nz(s.companyMrp)); }
+    else { setConsumption(''); setClothRate(''); setLines(SAMPLE_LINES.map(l => ({ ...l }))); setPricePct(''); setCompanyPrice(''); setMrpPct(''); setCompanyMrp(''); }
   };
   const setLine = (i: number, patch: Partial<CostLine>) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
 
@@ -60,6 +65,7 @@ export default function CostSheetEditor() {
     if (!(num(clothRate) > 0)) return notify('Cloth Rate தேவை.', 'err');
     if (lines.some(l => !l.name.trim())) return notify('எல்லா வரிக்கும் பெயர் தேவை.', 'err');
     if (lines.some(l => num(l.rate) < 0)) return notify('Rate எதிர்மறையாக இருக்க முடியாது.', 'err');
+    if ([pricePct, companyPrice, mrpPct, companyMrp].some(v => num(v) < 0)) return notify('Price / MRP எதிர்மறையாக இருக்க முடியாது.', 'err');
     setBusy(true);
     try { await saveCostSheet({ ...current, lines: lines.map(l => ({ ...l, rate: num(l.rate) })) }); await reload(); notify('Cost Sheet சேமிக்கப்பட்டது. Report-களில் Value தானாக வரும்.', 'ok'); }
     catch (e: any) { notify('சேமிக்க முடியவில்லை: ' + (e?.message || e), 'err'); }
@@ -76,8 +82,8 @@ export default function CostSheetEditor() {
   const sortedSheets = (Object.values(sheets) as CostSheet[]).sort((a, b) => a.model.localeCompare(b.model));
   const listDoc: ShareDoc = {
     title: 'Cost Sheets', subtitle: `${sortedSheets.length} Models`,
-    headers: ['S.No', 'Model', 'Cloth ₹', 'Cut to Pack ₹', 'Costing ₹', 'தேதி'],
-    rows: sortedSheets.map((x, i) => [i + 1, x.model, money(clothCost(x)), money(cutToPack(x)), money(totalCost(x)), x.updated ? fmtDate(dOf(x.updated)) : '-'])
+    headers: ['S.No', 'Model', 'Cloth ₹', 'Cut to Pack ₹', 'Costing ₹', 'System Price', 'Company Price', 'System MRP', 'Company MRP', 'தேதி'],
+    rows: sortedSheets.map((x, i) => [i + 1, x.model, money(clothCost(x)), money(cutToPack(x)), money(totalCost(x)), sysPrice(x) || '-', num(x.companyPrice) || '-', sysMrp(x) || '-', num(x.companyMrp) || '-', x.updated ? fmtDate(dOf(x.updated)) : '-'])
   };
   const viewDoc = (v: CostSheet): ShareDoc => {
     const rows: (string | number)[][] = []; let n = 0;
@@ -90,7 +96,7 @@ export default function CostSheetEditor() {
       title: `${v.model} — Cost Sheet`,
       subtitle: `Consumption ${v.consumption} m/Pc × ₹ ${money(v.clothRate)} = Cloth ₹ ${money(clothCost(v))}${v.updated ? ` • ${fmtDate(dOf(v.updated))}` : ''}`,
       headers: ['S.No', 'Stage', 'Item', 'Rate ₹'], rows,
-      footer: [`Cut to Pack: ₹ ${money(cutToPack(v))}`, `மொத்த Costing: ₹ ${money(totalCost(v))}`]
+      footer: [`Cut to Pack: ₹ ${money(cutToPack(v))}`, `மொத்த Costing: ₹ ${money(totalCost(v))}`, `System Price: ₹ ${sysPrice(v) || '-'} (${num(v.pricePct)}%) • Company Price: ₹ ${num(v.companyPrice) || '-'}`, `System MRP: ₹ ${sysMrp(v) || '-'} (${num(v.mrpPct)}%) • Company MRP: ₹ ${num(v.companyMrp) || '-'}`]
     };
   };
   return (
@@ -140,6 +146,53 @@ export default function CostSheetEditor() {
         <div>Cut to Pack: <b>₹ {money(cutToPack(current))}</b></div>
         <div style={{ color: '#059669' }}>Costing: <b>₹ {money(totalCost(current))}</b></div>
       </div>
+      {(() => {
+        const cost = totalCost(current), sp = sysPrice(current), sm = sysMrp(current), cp = num(companyPrice), cm = num(companyMrp);
+        const diff = (sys: number, comp: number) => sys > 0 && comp > 0 ? comp - sys : null;
+        const dTxt = (d: number | null) => d === null ? '—' : `${d > 0 ? '+' : ''}₹ ${money(d)}`;
+        const dCol = (d: number | null) => d === null || d === 0 ? '#64748b' : d > 0 ? '#059669' : '#dc2626';
+        const pd = diff(sp, cp), md = diff(sm, cm);
+        const tile = (bg: string): CSSProperties => ({ background: bg, borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 4 });
+        return (
+          <div style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 14, background: '#fff' }}>
+            <div style={{ fontWeight: 'bold', marginBottom: 8 }}>💰 Price & MRP நிர்ணயம் <span style={{ fontWeight: 'normal', fontSize: 12, color: '#64748b' }}>(Costing ₹ {money(cost)} அடிப்படை • பைசா நீக்கி முழு ரூபாய்க்கு Round off)</span></div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, alignItems: 'start' }}>
+              <div style={tile('#eff6ff')}>
+                <Field label="Price %"><input type="number" min="0" step="any" value={pricePct} onChange={e => setPricePct(e.target.value)} style={styles.input} placeholder="எ.கா. 30" /></Field>
+              </div>
+              <div style={tile('#f1f5f9')}>
+                <span style={{ fontSize: 12, color: '#475569' }}>System Price (கணினி)</span>
+                <b style={{ fontSize: 18 }}>{sp > 0 ? `₹ ${money(sp)}` : '—'}</b>
+                {sp > 0 && <span style={{ fontSize: 11, color: '#64748b' }}>லாபம் {marginPct(sp, cost).toFixed(1)}%</span>}
+              </div>
+              <div style={tile('#fefce8')}>
+                <Field label="Company Price (நிறுவனம் நிர்ணயம்)"><input type="number" min="0" step="any" value={companyPrice} onChange={e => setCompanyPrice(e.target.value)} style={styles.input} /></Field>
+                {cp > 0 && <span style={{ fontSize: 11, color: '#64748b' }}>லாபம் {marginPct(cp, cost).toFixed(1)}%</span>}
+                {sp > 0 && <button type="button" style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 11 }} onClick={() => setCompanyPrice(String(sp))}>← System Price எடு</button>}
+              </div>
+              <div style={tile('#f8fafc')}>
+                <span style={{ fontSize: 12, color: '#475569' }}>வித்தியாசம் (Company − System)</span>
+                <b style={{ fontSize: 16, color: dCol(pd) }}>{dTxt(pd)}</b>
+              </div>
+              <div style={tile('#eff6ff')}>
+                <Field label="MRP %"><input type="number" min="0" step="any" value={mrpPct} onChange={e => setMrpPct(e.target.value)} style={styles.input} placeholder="எ.கா. 40" /></Field>
+              </div>
+              <div style={tile('#f1f5f9')}>
+                <span style={{ fontSize: 12, color: '#475569' }}>System MRP (Price + %)</span>
+                <b style={{ fontSize: 18 }}>{sm > 0 ? `₹ ${money(sm)}` : '—'}</b>
+              </div>
+              <div style={tile('#fefce8')}>
+                <Field label="Company MRP (நிறுவனம் நிர்ணயம்)"><input type="number" min="0" step="any" value={companyMrp} onChange={e => setCompanyMrp(e.target.value)} style={styles.input} /></Field>
+                {sm > 0 && <button type="button" style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 11 }} onClick={() => setCompanyMrp(String(sm))}>← System MRP எடு</button>}
+              </div>
+              <div style={tile('#f8fafc')}>
+                <span style={{ fontSize: 12, color: '#475569' }}>வித்தியாசம் (Company − System)</span>
+                <b style={{ fontSize: 16, color: dCol(md) }}>{dTxt(md)}</b>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       <button type="button" disabled={busy} onClick={save} style={styles.primaryBtn}>{busy ? 'சேமிக்கிறது…' : '💾 Cost Sheet சேமி'}</button>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
@@ -147,12 +200,12 @@ export default function CostSheetEditor() {
         <ShareBar doc={listDoc} />
       </div>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-        <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['S.No', 'Model', 'Cloth', 'Cut to Pack', 'Costing', 'தேதி', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+        <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['S.No', 'Model', 'Cloth', 'Cut to Pack', 'Costing', 'System Price', 'Company Price', 'System MRP', 'Company MRP', 'தேதி', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
         <tbody>
-          {Object.values(sheets).length === 0 && <tr><td style={styles.td} colSpan={7}>இன்னும் எதுவும் இல்லை.</td></tr>}
+          {Object.values(sheets).length === 0 && <tr><td style={styles.td} colSpan={11}>இன்னும் எதுவும் இல்லை.</td></tr>}
           {sortedSheets.map((s, idx) => (
             <tr key={s.model} style={{ borderBottom: '1px solid #e2e8f0' }}>
-              <td style={styles.td}>{idx + 1}</td><td style={styles.td}><b>{s.model}</b></td><td style={styles.td}>₹ {money(clothCost(s))}</td><td style={styles.td}>₹ {money(cutToPack(s))}</td><td style={styles.td}><b>₹ {money(totalCost(s))}</b></td><td style={styles.td}>{s.updated ? fmtDate(dOf(s.updated)) : '-'}</td>
+              <td style={styles.td}>{idx + 1}</td><td style={styles.td}><b>{s.model}</b></td><td style={styles.td}>₹ {money(clothCost(s))}</td><td style={styles.td}>₹ {money(cutToPack(s))}</td><td style={styles.td}><b>₹ {money(totalCost(s))}</b></td><td style={styles.td}>{sysPrice(s) ? `₹ ${money(sysPrice(s))}` : '-'}</td><td style={styles.td}>{num(s.companyPrice) ? `₹ ${money(num(s.companyPrice))}` : '-'}</td><td style={styles.td}>{sysMrp(s) ? `₹ ${money(sysMrp(s))}` : '-'}</td><td style={styles.td}>{num(s.companyMrp) ? `₹ ${money(num(s.companyMrp))}` : '-'}</td><td style={styles.td}>{s.updated ? fmtDate(dOf(s.updated)) : '-'}</td>
               <td style={styles.td}><button type="button" title="பார்க்க" style={styles.secondaryBtn} onClick={() => setView(s)}>👁️</button> <button type="button" title="திருத்த" style={styles.secondaryBtn} onClick={() => { edit(s.model); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>✏️</button> <button type="button" style={styles.dangerBtn} onClick={() => del(s.model)}>🗑️</button></td>
             </tr>
           ))}
@@ -175,7 +228,9 @@ export default function CostSheetEditor() {
             })}
             <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', padding: 10, borderRadius: 8, fontSize: 14 }}>
               Cut to Pack: <b>₹ {money(cutToPack(view))}</b><br />
-              <span style={{ color: '#059669' }}>மொத்த Costing: <b>₹ {money(totalCost(view))}</b></span>
+              <span style={{ color: '#059669' }}>மொத்த Costing: <b>₹ {money(totalCost(view))}</b></span><br />
+              System Price: <b>{sysPrice(view) ? `₹ ${money(sysPrice(view))}` : '-'}</b> • Company Price: <b>{num(view.companyPrice) ? `₹ ${money(num(view.companyPrice))}` : '-'}</b><br />
+              System MRP: <b>{sysMrp(view) ? `₹ ${money(sysMrp(view))}` : '-'}</b> • Company MRP: <b>{num(view.companyMrp) ? `₹ ${money(num(view.companyMrp))}` : '-'}</b>
               {view.updated && <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>கடைசி மாற்றம்: {fmtDate(dOf(view.updated))}</div>}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
