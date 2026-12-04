@@ -303,7 +303,8 @@ function EditPanel({ c, name, photo, onClose, onSaved }: { c: any; name: string;
           <b style={{ fontSize: 13 }}>📷 இந்த Batch-ன் Photo</b>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
             {(batchFile || photo) ? <img src={batchFile ? preview(batchFile) : photo} alt="batch" style={{ width: 90, height: 115, objectFit: 'cover', objectPosition: 'center top', borderRadius: 8, border: '1px solid #cbd5e1' }} /> : <div style={{ width: 90, height: 115, background: '#e2e8f0', color: '#64748b', fontSize: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8 }}>No Photo</div>}
-            <label style={{ ...styles.secondaryBtn, display: 'inline-block' }}>{photo || batchFile ? '📷 Photo மாற்று' : '📷 Photo சேர்'}<input type="file" accept="image/*" aria-label="Batch photo" style={{ display: 'none' }} onChange={e => { setBatchFile(e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} /></label>
+            <label style={{ ...styles.secondaryBtn, display: 'inline-block' }}>📷 Photo எடு<input type="file" accept="image/*" capture="environment" aria-label="Camera photo" style={{ display: 'none' }} onChange={e => { setBatchFile(e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} /></label>
+            <label style={{ ...styles.secondaryBtn, display: 'inline-block' }}>🖼️ {photo || batchFile ? 'Gallery-ல் மாற்று' : 'Gallery'}<input type="file" accept="image/*" aria-label="Batch photo" style={{ display: 'none' }} onChange={e => { setBatchFile(e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} /></label>
           </div>
         </div>
 

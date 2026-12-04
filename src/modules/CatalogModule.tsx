@@ -99,7 +99,7 @@ function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; 
 
 
 interface ColorLine { color: string; godown: number; showroom: number }
-interface GarmentCard { model: string; design: string; image: string; colorCount: number; colors: Map<string, ColorLine>; batches: Set<string>; names: Set<string>; material: string; fit: string; sizes: string; price: number; mrp: number; photos: string[]; swatches: Swatch[]; rates: { size: string; price: number; mrp: number }[]; sizeStock: Map<string, { godown: number; showroom: number }>; nameSizes: Map<string, SizeMap>; batchInfo: Map<string, { name: string; sizes: SizeMap; photo: string }>; hideMain: boolean }
+interface GarmentCard { model: string; design: string; image: string; colorCount: number; colors: Map<string, ColorLine>; batches: Set<string>; names: Set<string>; material: string; fit: string; sizes: string; price: number; mrp: number; photos: string[]; swatches: Swatch[]; rates: { size: string; price: number; mrp: number }[]; sizeStock: Map<string, { godown: number; showroom: number }>; nameSizes: Map<string, SizeMap>; batchInfo: Map<string, { name: string; sizes: SizeMap; photo: string }>; designImg: boolean; hideMain: boolean }
 
 /** Salesman "menu card": one card per Model + Design with photo, colors and live stock. */
 function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly = false, hideMrp = false }: { hideStockQty: boolean; canEdit: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean; hideMrp?: boolean }) {
@@ -188,7 +188,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           const c = String(col || '-').trim() || '-';
           const key = `${m}|${d}`.toLowerCase();
           let card = map.get(key);
-          if (!card) { const info = dm(m, d); card = { model: m, design: d, image: '', colorCount: 0, colors: new Map(), batches: new Set<string>(), names: new Set<string>(), material: info?.material || '', fit: info?.fit || '', sizes: info?.sizes || '', price: info?.price || 0, mrp: info?.mrp || 0, photos: (info?.photos || []).filter(Boolean), swatches: info?.swatches || [], rates: Object.entries(info?.rates || {}).map(([size, r]) => ({ size, price: Number(r.price || 0), mrp: Number(r.mrp || 0) })), sizeStock: new Map(), nameSizes: new Map(), batchInfo: new Map(), hideMain: !!info?.hideMain }; map.set(key, card); }
+          if (!card) { const info = dm(m, d); card = { model: m, design: d, image: '', colorCount: 0, colors: new Map(), batches: new Set<string>(), names: new Set<string>(), material: info?.material || '', fit: info?.fit || '', sizes: info?.sizes || '', price: info?.price || 0, mrp: info?.mrp || 0, photos: (info?.photos || []).filter(Boolean), swatches: info?.swatches || [], rates: Object.entries(info?.rates || {}).map(([size, r]) => ({ size, price: Number(r.price || 0), mrp: Number(r.mrp || 0) })), sizeStock: new Map(), nameSizes: new Map(), batchInfo: new Map(), designImg: false, hideMain: !!info?.hideMain }; map.set(key, card); }
           if (batch) { card.batches.add(batch); if (nameFor(bnames, batch)) card.names.add(nameFor(bnames, batch)); }
           const ck = c.toLowerCase();
           const line = card.colors.get(ck) || { color: c, godown: 0, showroom: 0 };
@@ -222,10 +222,12 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         const list = Array.from(map.values());
         list.forEach(card => {
           card.colorCount = countOf(card.model, card.design);
-          if (card.batchInfo.size > 0) { // each batch has its own photo – the main picture is the first batch photo (never a design-wide one)
+          if (card.batchInfo.size > 0) { // the main picture is the first BATCH photo; only when no batch has one, the design's photo is shown (marked "Design Photo")
             const first = Array.from(card.batchInfo.values()).find(b => b.photo);
-            card.image = first ? first.photo : '';
-            return;
+            if (first) { card.image = first.photo; return; }
+            // Existing (opening) stock without its own photo stays EMPTY – it is never shown with another design's picture
+            if ([...card.batchInfo.keys()].every(b => catOf(cats, b) === 'Existing Stock')) { card.image = ''; return; }
+            card.designImg = true;
           }
           for (const line of card.colors.values()) {
             const img = photoOf(card.model, card.design, line.color);
@@ -394,7 +396,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                       {(mrpOnly || (!cartKind && !hideMrp)) && <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>}
                       {cartKind && <td style={{ padding: '4px 6px' }}>
                         {(() => { const free = Math.max(0, st.godown - (reserved.get(`${card.model}|${card.design}|${sz}`) || 0) - inCartQty(cart, card.model, card.design, sz, catF === 'ALL' ? '' : catF)); return (
-                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={free < st.godown ? `Cart-ல் ஏற்கனவே ${st.godown - free} Pcs உள்ளது` : ''} placeholder={free <= 0 ? 'Cart' : '0'} value={(qtyIn[`${card.model}|${card.design}`] || {})[sz] || ''}
+                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={st.godown <= 0 ? 'Stock இல்லை' : free < st.godown ? `Cart-ல் ஏற்கனவே ${st.godown - free} Pcs உள்ளது` : ''} placeholder={free <= 0 ? (st.godown > 0 ? 'Cart' : '—') : '0'} value={(qtyIn[`${card.model}|${card.design}`] || {})[sz] || ''}
                           onChange={e => { const v = e.target.value; const k = `${card.model}|${card.design}`; setQtyIn(p => ({ ...p, [k]: { ...(p[k] || {}), [sz]: v === '' ? '' : String(Math.min(free, Math.max(0, Math.floor(Number(v) || 0)))) } })); }}
                           style={{ ...styles.tblInput, width: 70, textAlign: 'center', border: '2px solid #5eead4' }} />); })()}
                       </td>}
@@ -417,10 +419,16 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                   <div style={{ flex: 1, minWidth: 0, fontSize: 12 }}>
                     <div><b style={{ color: '#6d28d9' }}>{bi.name || code}</b>{bi.name && <span style={{ color: '#64748b' }}> • {code}</span>}</div>
                     <div style={{ color: '#334155' }}>{Object.keys(bi.sizes).filter(k => !fSize || k === fSize).sort(sortSizes).map(k => `${k === NO_SIZE ? 'Pcs' : k} ${bi.sizes[k]}`).join(' • ')}</div>
-                    <label style={{ display: 'inline-block', marginTop: 3, fontSize: 11, fontWeight: 700, color: '#0369a1', cursor: batchBusy === code ? 'wait' : 'pointer' }}>
-                      {batchBusy === code ? '⏳ ஏற்றுகிறது...' : bi.photo ? '📷 Photo மாற்று' : '📷 Photo சேர்'}
-                      <input type="file" accept="image/*" disabled={batchBusy === code} aria-label={`Photo ${code}`} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
-                    </label>
+                    <div style={{ display: 'flex', gap: 10, marginTop: 3, flexWrap: 'wrap' }}>
+                      <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', cursor: batchBusy === code ? 'wait' : 'pointer' }}>
+                        {batchBusy === code ? '⏳ ஏற்றுகிறது...' : '📷 Photo எடு'}
+                        <input type="file" accept="image/*" capture="environment" disabled={batchBusy === code} aria-label={`Camera photo ${code}`} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
+                      </label>
+                      <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', cursor: batchBusy === code ? 'wait' : 'pointer' }}>
+                        🖼️ {bi.photo ? 'Gallery-ல் மாற்று' : 'Gallery'}
+                        <input type="file" accept="image/*" disabled={batchBusy === code} aria-label={`Photo ${code}`} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
+                      </label>
+                    </div>
                   </div>
                 </div>
               ))}
