@@ -51,6 +51,7 @@ export default function ProductionModule({ user }: { user?: any }) {
   useEffect(() => { loadCostSheets().then(setSheets).catch(() => undefined); loadClothPerPc().then(setClothPc).catch(() => undefined); loadDesignMaster().then(setDesigns).catch(() => undefined); }, []);
   const [tab, setTab] = useState<string>('Cutting');
   const [busyId, setBusyId] = useState<any>(null);
+  const [cutCodes, setCutCodes] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     setError('');
@@ -59,6 +60,7 @@ export default function ProductionModule({ user }: { user?: any }) {
       rows.sort((a, b) => num(b.id) - num(a.id));
       setWip(rows);
       setMeta(await loadBatchMeta(rows));
+      fetchAll('pommys_cutting_batches', 'batch_code').then(r => setCutCodes(new Set(r.map((x: any) => String(x.batch_code))))).catch(() => undefined);
       loadBatchNames().then(setNames).catch(() => undefined);
       loadSizeLedger().then(setLedger).catch(() => undefined);
       loadCutSizes().then(setCutSizes).catch(() => undefined);
@@ -274,7 +276,7 @@ export default function ProductionModule({ user }: { user?: any }) {
                               {busyId === batch.id ? '...' : `Move to ${next} ➡️`}
                             </button>
                           ) : <span style={{ fontSize: '12px', color: '#64748b' }}>—</span>}
-                          {user && <RowActions user={user} table="pommys_production_wip" row={batch} label={`WIP ${batch.batch_code}`} fields={['model_name', 'total_pieces', 'current_status']} labels={{ model_name: 'Model Name (Local Name இங்கே அல்ல — Local Name-க்கு ✏️ பயன்படுத்தவும்)', total_pieces: 'Total Pcs', current_status: 'Stage' }} onDone={load} />}
+                          {user && !cutCodes.has(baseBatchCode(batch.batch_code)) && <RowActions user={user} table="pommys_production_wip" row={batch} label={`WIP ${batch.batch_code}`} fields={['model_name', 'total_pieces', 'current_status']} labels={{ model_name: 'Model Name (Local Name இங்கே அல்ல — Local Name-க்கு ✏️ பயன்படுத்தவும்)', total_pieces: 'Total Pcs', current_status: 'Stage' }} onDone={load} />}
                         </td>
                       )}
                     </tr>

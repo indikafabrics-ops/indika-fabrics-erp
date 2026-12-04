@@ -1,19 +1,42 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { supabase, fetchAll, errMsg } from '../lib/supabase';
-import { fmtDate, num, r3 } from '../lib/helpers';
-import { loadBatchNames, saveBatchNames, nameFor } from '../lib/batchNames';
+import { supabase, fetchAll, errMsg, adjustFabric } from '../lib/supabase';
+import { useMasters } from '../lib/useMasters';
+import { confirmDeleteRow } from '../lib/deleteGuard';
+import { safeDeleteRow } from '../lib/recycle';
+import { isAdmin } from '../lib/approvals';
+import { fmtDate, num, r3, baseBatchCode } from '../lib/helpers';
+import { loadBatchNames, saveBatchNames, deleteBatchName, nameFor } from '../lib/batchNames';
 import { uploadBatchPhoto, uploadPhoto } from '../lib/image';
 import { loadModelPhotos } from '../lib/batchMeta';
 import { logAction } from '../lib/audit';
 import ShareBar from './ShareBar';
-import { EmptyRow, Loading, TableWrap, notify, styles } from './ui';
+import { EmptyRow, Loading, SelectNew, TableWrap, notify, styles } from './ui';
 
 const asArr = (v: any): any[] => { if (Array.isArray(v)) return v; try { const p = JSON.parse(String(v || '[]')); return Array.isArray(p) ? p : []; } catch { return []; } };
 const overlay = { position: 'fixed' as const, inset: 0, background: 'rgba(15,23,42,0.75)', zIndex: 1500, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: 14 };
 const sheet = { background: 'white', borderRadius: 12, width: '100%', maxWidth: 960, maxHeight: '94vh', overflow: 'auto', padding: 16 };
 
 /** ✂️ Cutting history – every cutting batch with 👁️ View and ✏️ Edit (Local Name, Fit / Material / Price, fabric rate, photos) */
-export default function CuttingHistory({ refreshKey = 0 }: { refreshKey?: number }) {
+/** why the structure (fabric / meters / sizes / pieces / model) of a batch can no longer be changed – [] = still free */
+export async function startedReasons(code: string): Promise<string[]> {
+  try {
+    const like = `${code}%`;
+    const q = (t: string, cols: string): any => (supabase.from(t) as any).select(cols).like('batch_code', like);
+    const [tl, wip, rs, tr] = await Promise.all([q('pommys_tailor_ledger', 'batch_code'), q('pommys_production_wip', 'batch_code,current_status'), q('pommys_ready_stock', 'batch_code'), q('pommys_showroom_transfers', 'batch_code')]);
+    if (tl.error || wip.error || rs.error || tr.error) return ['சரிபார்க்க முடியவில்லை — பின்னர் முயலவும்'];
+    const mine = (rows: any[] | null) => (rows || []).filter(r => baseBatchCode(String(r.batch_code)) === code);
+    const out: string[] = [];
+    if (mine(tl.data).length) out.push(`Tailor Ledger-ல் ${mine(tl.data).length} பதிவு (Tailor-க்குக் கொடுக்கப்பட்டுள்ளது)`);
+    const w = mine(wip.data);
+    if (w.some((x: any) => x.current_status !== 'Cutting' || String(x.batch_code) !== code) || w.length > 1) out.push('Production-ல் Cutting நிலையைத் தாண்டிவிட்டது / பிரிக்கப்பட்டுள்ளது');
+    if (mine(rs.data).length) out.push('Ready Stock-ல் பதிவு உள்ளது');
+    if (mine(tr.data).length) out.push('Showroom Transfer உள்ளது');
+    return out;
+  } catch { return ['சரிபார்க்க முடியவில்லை — பின்னர் முயலவும்']; }
+}
+
+export default function CuttingHistory({ refreshKey = 0, user }: { refreshKey?: number; user?: any }) {
+  const admin = isAdmin(user);
   const [rows, setRows] = useState<any[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [photoOf, setPhotoOf] = useState<(c: string) => string>(() => () => '');
@@ -34,6 +57,26 @@ export default function CuttingHistory({ refreshKey = 0 }: { refreshKey?: number
   useEffect(() => { load(); }, [load, refreshKey, tick]);
 
   const shown = useMemo(() => { const t = q.trim().toLowerCase(); return rows.filter(c => !t || `${c.batch_code} ${nameFor(names, c.batch_code)} ${c.product_model}`.toLowerCase().includes(t)); }, [rows, names, q]);
+  const del = async (c: any) => {
+    const code = String(c.batch_code);
+    const why = await startedReasons(code);
+    if (why.length) return notify(`${code} நீக்க முடியாது:\n• ${why.join('\n• ')}`, 'err');
+    const lines = await confirmDeleteRow('pommys_cutting_batches', c, `Cutting Batch ${code}`, true);
+    if (!lines) return;
+    const returned: { id: any; m: number }[] = [];
+    try {
+      for (const f of asArr(c.selected_fabrics_json)) { const m = num(f.issueMeters); if (f.stockId && m > 0) { await adjustFabric(f.stockId, m); returned.push({ id: f.stockId, m }); } }
+      await safeDeleteRow('pommys_cutting_batches', c, `Cutting Batch ${code} (${c.product_model || '-'})`, lines);
+      await supabase.from('pommys_production_wip').delete().eq('batch_code', code);
+      await supabase.from('pommys_exceptions_stock').delete().eq('ref_code', code).eq('stock_type', 'END_BIT');
+      try { await deleteBatchName(code); } catch { /* optional */ }
+      logAction(`Cutting Batch ${code} நீக்கம் — Fabric ${returned.reduce((a, x) => a + x.m, 0)} M Stock-க்குத் திரும்பியது`);
+      notify(`✅ ${code} நீக்கப்பட்டது. Fabric Stock-க்குத் திரும்பியது. (♻️ Recycle Bin-ல் நகல் உள்ளது)`, 'ok'); setTick(t => t + 1);
+    } catch (e: any) {
+      for (const r of returned) { try { await adjustFabric(r.id, -r.m); } catch { /* best effort */ } }
+      notify('நீக்க முடியவில்லை (எதுவும் மாற்றப்படவில்லை): ' + errMsg(e), 'err');
+    }
+  };
   const fabM = (c: any) => r3(asArr(c.selected_fabrics_json).reduce((a, f) => a + num(f.issueMeters), 0));
 
   return (
@@ -61,7 +104,8 @@ export default function CuttingHistory({ refreshKey = 0 }: { refreshKey?: number
                   <td style={styles.td}>{r3(num(c.end_bit_meters))}</td>
                   <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>
                     <button type="button" onClick={() => setView(c)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>👁️ View</button>{' '}
-                    <button type="button" onClick={() => setEdit(c)} style={{ ...styles.primaryBtn, padding: '4px 10px', fontSize: 12 }}>✏️ Edit</button>
+                    {admin && <button type="button" onClick={() => setEdit(c)} style={{ ...styles.primaryBtn, padding: '4px 10px', fontSize: 12 }}>✏️ Edit</button>}{' '}
+                    {admin && <button type="button" onClick={() => del(c)} style={{ ...styles.dangerBtn, padding: '4px 10px', fontSize: 12 }}>🗑️</button>}
                   </td>
                 </tr>
               );
@@ -70,13 +114,13 @@ export default function CuttingHistory({ refreshKey = 0 }: { refreshKey?: number
         </TableWrap>
       )}
       {shown.length > 80 && <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>முதல் 80 மட்டும் — தேடலைப் பயன்படுத்தவும் ({shown.length} Batch).</div>}
-      {view && <ViewPanel c={view} name={nameFor(names, view.batch_code)} photo={photoOf(String(view.batch_code))} onClose={() => setView(null)} onEdit={() => { setEdit(view); setView(null); }} />}
+      {view && <ViewPanel c={view} name={nameFor(names, view.batch_code)} photo={photoOf(String(view.batch_code))} onClose={() => setView(null)} onEdit={admin ? () => { setEdit(view); setView(null); } : undefined} />}
       {edit && <EditPanel c={edit} name={nameFor(names, edit.batch_code)} photo={photoOf(String(edit.batch_code))} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); setTick(t => t + 1); }} />}
     </div>
   );
 }
 
-function ViewPanel({ c, name, photo, onClose, onEdit }: { c: any; name: string; photo: string; onClose: () => void; onEdit: () => void }) {
+function ViewPanel({ c, name, photo, onClose, onEdit }: { c: any; name: string; photo: string; onClose: () => void; onEdit?: () => void }) {
   const fabs = asArr(c.selected_fabrics_json); const szs = asArr(c.size_pieces_json);
   const tot = r3(fabs.reduce((a, f) => a + num(f.issueMeters), 0));
   const doc = {
@@ -90,7 +134,7 @@ function ViewPanel({ c, name, photo, onClose, onEdit }: { c: any; name: string; 
       <div onClick={e => e.stopPropagation()} style={sheet}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
           <div><h3 style={{ margin: 0 }}>✂️ {c.batch_code}{name && <span style={{ color: '#6d28d9' }}> — {name}</span>}</h3><div style={{ fontSize: 13, color: '#475569' }}>{c.product_model || '-'} • {fmtDate(String(c.created_at || '').slice(0, 10)) || '-'} • {num(c.total_pieces)} Pcs</div></div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><ShareBar compact doc={doc} /><button type="button" onClick={onEdit} style={{ ...styles.primaryBtn, padding: '7px 12px', fontSize: 12 }}>✏️ Edit</button><button type="button" onClick={onClose} style={styles.secondaryBtn}>✕ Close</button></div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><ShareBar compact doc={doc} />{onEdit && <button type="button" onClick={onEdit} style={{ ...styles.primaryBtn, padding: '7px 12px', fontSize: 12 }}>✏️ Edit</button>}<button type="button" onClick={onClose} style={styles.secondaryBtn}>✕ Close</button></div>
         </div>
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-start' }}>
           {photo ? <img src={photo} alt={c.batch_code} style={{ width: 200, maxWidth: '100%', borderRadius: 10, objectFit: 'cover' }} /> : <div style={{ width: 200, height: 260, background: '#e2e8f0', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 10 }}>No Photo</div>}
@@ -116,57 +160,145 @@ function ViewPanel({ c, name, photo, onClose, onEdit }: { c: any; name: string; 
   );
 }
 
+interface FabLine { stockId: string; issueMeters: string; rate: string; file: File | null; base: any | null }
+interface SizeLine { size: string; pieces: string; consumption: string; price: string; mrp: string }
+
 function EditPanel({ c, name, photo, onClose, onSaved }: { c: any; name: string; photo: string; onClose: () => void; onSaved: () => void }) {
+  const masters = useMasters();
+  const code = String(c.batch_code);
   const fabs0 = asArr(c.selected_fabrics_json);
+  const szs0 = asArr(c.size_pieces_json);
+  const [model, setModel] = useState(String(c.product_model || ''));
   const [local, setLocal] = useState(name);
   const [fit, setFit] = useState(String(fabs0[0]?.fit || ''));
   const [material, setMaterial] = useState(String(fabs0[0]?.material || ''));
   const [price, setPrice] = useState(num(fabs0[0]?.price) > 0 ? String(num(fabs0[0].price)) : '');
   const [mrp, setMrp] = useState(num(fabs0[0]?.mrp) > 0 ? String(num(fabs0[0].mrp)) : '');
   const [endBit, setEndBit] = useState(String(num(c.end_bit_meters) || ''));
-  const [rates, setRates] = useState<string[]>(fabs0.map(f => (num(f.rate) > 0 ? String(num(f.rate)) : '')));
-  const [colorFiles, setColorFiles] = useState<(File | null)[]>(fabs0.map(() => null));
+  const [fabs, setFabs] = useState<FabLine[]>(fabs0.map(f => ({ stockId: String(f.stockId), issueMeters: String(num(f.issueMeters)), rate: num(f.rate) > 0 ? String(num(f.rate)) : '', file: null, base: f })));
+  const [sizes, setSizes] = useState<SizeLine[]>(szs0.map(z => ({ size: String(z.size || ''), pieces: String(num(z.pieces)), consumption: num(z.consumption) > 0 ? String(num(z.consumption)) : '', price: num(z.price) > 0 ? String(num(z.price)) : '', mrp: num(z.mrp) > 0 ? String(num(z.mrp)) : '' })));
   const [batchFile, setBatchFile] = useState<File | null>(null);
+  const [stock, setStock] = useState<any[]>([]);
+  const [why, setWhy] = useState<string[] | null>(null); // null = still checking
   const [busy, setBusy] = useState(false);
   const preview = (f: File | null) => (f ? URL.createObjectURL(f) : '');
+  const locked = why === null || why.length > 0;
+
+  useEffect(() => {
+    startedReasons(code).then(setWhy);
+    fetchAll('pommys_fabric_stock', '*').then(setStock).catch(() => setStock([]));
+  }, [code]);
+
+  const oldM = (id: string) => fabs0.filter(f => String(f.stockId) === id).reduce((a, f) => a + num(f.issueMeters), 0);
+  const stockOf = (id: string) => stock.find(s => String(s.id) === id);
+  const availOf = (id: string) => (stockOf(id) ? num(stockOf(id).available_meters) + oldM(id) : 0);
+  const totalPcs = sizes.reduce((a, z) => a + (num(z.pieces) > 0 ? Math.floor(num(z.pieces)) : 0), 0);
+  const totalM = fabs.reduce((a, f) => a + (f.stockId ? num(f.issueMeters) : 0), 0);
+  const upF = (i: number, p: Partial<FabLine>) => setFabs(prev => prev.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const upS = (i: number, p: Partial<SizeLine>) => setSizes(prev => prev.map((x, j) => (j === i ? { ...x, ...p } : x)));
 
   const save = async () => {
-    if (busy) return;
+    if (busy || why === null) return;
+    const valid = fabs.filter(f => f.stockId && num(f.issueMeters) > 0);
+    const useSizes = sizes.filter(z => num(z.pieces) > 0);
+    if (!locked) {
+      if (!model.trim()) return notify('Model தேவை.', 'err');
+      if (valid.length === 0) return notify('குறைந்தது ஒரு Fabric வரி (Meters உடன்) தேவை.', 'err');
+      if (new Set(valid.map(f => f.stockId)).size !== valid.length) return notify('ஒரே Fabric Stock இரண்டு வரிகளில் உள்ளது — ஒரே வரியாக்கவும்.', 'err');
+      if (useSizes.length === 0) return notify('குறைந்தது ஒரு Size (Pieces உடன்) தேவை.', 'err');
+      if (useSizes.some(z => !z.size.trim())) return notify('Pieces உள்ள ஒவ்வொரு வரிக்கும் Size தேவை.', 'err');
+      if (new Set(useSizes.map(z => z.size.trim().toLowerCase())).size !== useSizes.length) return notify('ஒரே Size இரண்டு வரிகளில் உள்ளது.', 'err');
+      for (const f of valid) if (num(f.issueMeters) > availOf(f.stockId) + 0.0001) return notify(`${stockOf(f.stockId)?.item_name || 'Fabric'}: கிடைக்கும் ${r3(availOf(f.stockId))} M மட்டுமே (இந்த Batch-ல் ஏற்கனவே எடுத்தது சேர்த்து).`, 'err');
+    }
     setBusy(true);
+    const applied: { id: string; d: number }[] = [];
     try {
-      const fabs: any[] = [];
-      for (let i = 0; i < fabs0.length; i++) {
-        const f = { ...fabs0[i], fit: fit.trim(), material: material.trim(), price: num(price), mrp: num(mrp) };
-        if (num(rates[i]) > 0) f.rate = num(rates[i]); else delete f.rate;
-        if (colorFiles[i]) f.color_image = await uploadPhoto(colorFiles[i] as File, 'models');
-        fabs.push(f);
+      // 1) fabric lines (structure) – unchanged when locked
+      let fabJson: any[] = [];
+      const own = (f: any) => ({ ...f, fit: fit.trim(), material: material.trim(), price: num(price), mrp: num(mrp) });
+      if (locked) {
+        for (let i = 0; i < fabs0.length; i++) {
+          const f = own(fabs0[i]); const l = fabs[i];
+          if (num(l.rate) > 0) f.rate = num(l.rate); else delete f.rate;
+          if (l.file) f.color_image = await uploadPhoto(l.file, 'models');
+          fabJson.push(f);
+        }
+      } else {
+        for (const l of valid) {
+          const s = stockOf(l.stockId);
+          const b = l.base || { model_image: fabs0[0]?.model_image || '', color_image: '', colors_count: fabs0[0]?.colors_count || 0 };
+          const f: any = own({ ...b, stockId: s?.id ?? l.stockId, issueMeters: num(l.issueMeters), item_name: s?.item_name ?? b.item_name, design_no: s?.design_no || '-', color: s?.color || '-' });
+          if (!l.base) f.material = material.trim() || s?.item_name || '';
+          if (num(l.rate) > 0) f.rate = num(l.rate); else if (num(s?.rate_per_meter) > 0 && !l.base) f.rate = num(s.rate_per_meter); else delete f.rate;
+          if (l.file) f.color_image = await uploadPhoto(l.file, 'models');
+          fabJson.push(f);
+        }
+        // 2) stock: what was taken before goes back, the new meters are taken
+        const ids = Array.from(new Set([...fabs0.map(f => String(f.stockId)), ...fabJson.map(f => String(f.stockId))]));
+        for (const id of ids) {
+          const d = oldM(id) - fabJson.filter(f => String(f.stockId) === id).reduce((a, f) => a + num(f.issueMeters), 0); // + = back to stock
+          if (Math.abs(d) > 0.0001) { await adjustFabric(id, r3(d)); applied.push({ id, d: r3(d) }); }
+        }
       }
-      const { error } = await supabase.from('pommys_cutting_batches').update({ selected_fabrics_json: fabs, end_bit_meters: num(endBit) }).eq('batch_code', c.batch_code);
+      // 3) the batch row
+      const patch: any = { selected_fabrics_json: fabJson, end_bit_meters: num(endBit) };
+      if (!locked) {
+        patch.product_model = model.trim();
+        patch.size_pieces_json = useSizes.map(z => ({ size: z.size.trim(), pieces: Math.floor(num(z.pieces)), consumption: num(z.consumption), price: num(z.price), mrp: num(z.mrp) }));
+        patch.total_pieces = totalPcs;
+      } else {
+        patch.size_pieces_json = szs0.map((z, i) => ({ ...z, consumption: sizes[i] ? num(sizes[i].consumption) : num(z.consumption), price: sizes[i] ? num(sizes[i].price) : num(z.price), mrp: sizes[i] ? num(sizes[i].mrp) : num(z.mrp) }));
+      }
+      const { error } = await supabase.from('pommys_cutting_batches').update(patch).eq('batch_code', code);
       if (error) throw error;
-      if (batchFile) await uploadBatchPhoto(String(c.batch_code), batchFile);
-      if (local.trim() !== name) await saveBatchNames({ [c.batch_code]: local.trim() });
-      logAction(`Cutting ${c.batch_code} திருத்தம் (Local Name / Fit / Material / Price / Rate / Photo)`);
+      if (!locked) {
+        const { error: we } = await supabase.from('pommys_production_wip').update({ model_name: model.trim(), total_pieces: totalPcs }).eq('batch_code', code).eq('current_status', 'Cutting');
+        if (we) throw we;
+      }
+      // end bit log
+      try {
+        const eb = num(endBit);
+        const { data: ex } = await supabase.from('pommys_exceptions_stock').select('id').eq('ref_code', code).eq('stock_type', 'END_BIT');
+        if (ex && ex.length) await supabase.from('pommys_exceptions_stock').update({ qty: eb, model_or_item: model.trim() }).eq('ref_code', code).eq('stock_type', 'END_BIT');
+        else if (eb > 0) await supabase.from('pommys_exceptions_stock').insert([{ stock_type: 'END_BIT', ref_code: code, model_or_item: model.trim(), color: '-', qty: eb, unit: 'Mtr', remarks: 'Cutting End Bit' }]);
+      } catch { /* the batch row also holds the end bit */ }
+      if (batchFile) await uploadBatchPhoto(code, batchFile);
+      if (local.trim() !== name) await saveBatchNames({ [code]: local.trim() });
+      logAction(`Cutting ${code} திருத்தம்${locked ? '' : ` — ${totalPcs} Pcs, Fabric ${r3(totalM)} M`}`);
       notify('சேமிக்கப்பட்டது.', 'ok'); onSaved();
-    } catch (e: any) { notify('சேமிக்க முடியவில்லை: ' + errMsg(e), 'err'); } finally { setBusy(false); }
+    } catch (e: any) {
+      for (const a of applied) { try { await adjustFabric(a.id, -a.d); } catch { logAction('⚠️ Rollback முழுமையடையவில்லை — Fabric Stock-ஐச் சரிபார்க்கவும்'); } }
+      notify('சேமிக்க முடியவில்லை (எதுவும் மாற்றப்படவில்லை): ' + errMsg(e), 'err');
+    } finally { setBusy(false); }
   };
 
   const L = (t: string) => <label style={styles.label}>{t}</label>;
+  const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, alignItems: 'end' } as const;
   return (
     <div onClick={onClose} style={overlay}>
       <div onClick={e => e.stopPropagation()} style={sheet}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', marginBottom: 12 }}>
-          <h3 style={{ margin: 0 }}>✏️ Edit — {c.batch_code} <span style={{ fontSize: 12, color: '#64748b' }}>({c.product_model || '-'} • {num(c.total_pieces)} Pcs)</span></h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>✏️ Edit — {code} <span style={{ fontSize: 12, color: '#64748b' }}>({c.product_model || '-'} • {num(c.total_pieces)} Pcs)</span></h3>
           <button type="button" onClick={onClose} style={styles.secondaryBtn}>✕ Close</button>
         </div>
-        <div style={{ fontSize: 12, color: '#b45309', marginBottom: 10 }}>Meters, Pieces, Size, Fabric Stock இங்கே மாறாது (Stock கணக்கு பாதுகாப்பு). மற்றவற்றைத் திருத்தலாம்.</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
-          <div>{L('Local Name')}<input value={local} onChange={e => setLocal(e.target.value)} style={styles.input} /></div>
-          <div>{L('Fit')}<input value={fit} onChange={e => setFit(e.target.value)} style={styles.input} /></div>
-          <div>{L('Material')}<input value={material} onChange={e => setMaterial(e.target.value)} style={styles.input} /></div>
+        {why === null && <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>⏳ Batch நிலை சரிபார்க்கப்படுகிறது...</div>}
+        {why !== null && why.length > 0 && (
+          <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 8, padding: '8px 12px', marginBottom: 10, fontSize: 12, color: '#92400e' }}>
+            🔒 Fabric / Meters / Size / Pieces / Model இனி மாற்ற முடியாது:
+            {why.map(w => <div key={w}>• {w}</div>)}
+            <div style={{ marginTop: 4 }}>Local Name, Fit, Material, Price, Rate, Photo, End Bit, Standard M/Pc மட்டும் திருத்தலாம்.</div>
+          </div>
+        )}
+        <div style={grid}>
+          <div>{L('Model')}<SelectNew value={model} onChange={setModel} options={masters.models} placeholder="-- Model --" newLabel="+ New Model" disabled={locked} /></div>
+          <div>{L('Local Name')}<SelectNew value={local} onChange={setLocal} options={masters.localNames} placeholder="-- Local Name --" newLabel="+ New Local Name" /></div>
+          <div>{L('Fit')}<SelectNew value={fit} onChange={setFit} options={masters.fits} placeholder="-- Fit --" newLabel="+ New Fit" /></div>
+          <div>{L('Material')}<SelectNew value={material} onChange={setMaterial} options={masters.materials} placeholder="-- Material --" newLabel="+ New Material" /></div>
           <div>{L('Selling Price ₹')}<input type="number" min="0" step="any" value={price} onChange={e => setPrice(e.target.value)} style={styles.input} /></div>
           <div>{L('MRP ₹')}<input type="number" min="0" step="any" value={mrp} onChange={e => setMrp(e.target.value)} style={styles.input} /></div>
           <div>{L('End Bit (Meters)')}<input type="number" min="0" step="any" value={endBit} onChange={e => setEndBit(e.target.value)} style={styles.input} /></div>
         </div>
+
         <div style={{ marginTop: 14 }}>
           <b style={{ fontSize: 13 }}>📷 இந்த Batch-ன் Photo</b>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
@@ -174,20 +306,55 @@ function EditPanel({ c, name, photo, onClose, onSaved }: { c: any; name: string;
             <label style={{ ...styles.secondaryBtn, display: 'inline-block' }}>{photo || batchFile ? '📷 Photo மாற்று' : '📷 Photo சேர்'}<input type="file" accept="image/*" aria-label="Batch photo" style={{ display: 'none' }} onChange={e => { setBatchFile(e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} /></label>
           </div>
         </div>
+
         <div style={{ marginTop: 14 }}>
-          <b style={{ fontSize: 13 }}>🧵 Fabric வாரி — Rate & Colour Photo</b>
-          {fabs0.map((f, i) => (
-            <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px dashed #e2e8f0', paddingTop: 8, marginTop: 8 }}>
-              <div style={{ flex: '1 1 220px', fontSize: 13 }}><b>{f.item_name || '-'}</b><div style={{ color: '#64748b' }}>{f.design_no || '-'} • {f.color || '-'} • {r3(num(f.issueMeters))} M</div></div>
-              <div><input type="number" min="0" step="any" aria-label={`Fabric rate ${i + 1}`} placeholder="Rate ₹/M" value={rates[i]} onChange={e => setRates(p => p.map((x, j) => (j === i ? e.target.value : x)))} style={{ ...styles.input, width: 110 }} /></div>
-              {(colorFiles[i] || f.color_image) ? <img src={colorFiles[i] ? preview(colorFiles[i]) : f.color_image} alt="colour" style={{ width: 40, height: 50, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1' }} /> : <span style={{ fontSize: 10, color: '#94a3b8' }}>No Photo</span>}
-              <label style={{ ...styles.secondaryBtn, display: 'inline-block', fontSize: 12 }}>📷 Colour Photo<input type="file" accept="image/*" aria-label={`Colour photo ${i + 1}`} style={{ display: 'none' }} onChange={e => { const file = e.target.files && e.target.files[0] ? e.target.files[0] : null; setColorFiles(p => p.map((x, j) => (j === i ? file : x))); e.target.value = ''; }} /></label>
+          <b style={{ fontSize: 13 }}>🧵 Fabric வாரி — தேர்வு, Meters, Rate, Colour Photo</b>
+          {fabs.map((l, i) => {
+            const s = stockOf(l.stockId); const over = !locked && l.stockId && num(l.issueMeters) > availOf(l.stockId) + 0.0001;
+            const img = l.file ? preview(l.file) : l.base?.color_image || '';
+            return (
+              <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px dashed #e2e8f0', paddingTop: 8, marginTop: 8 }}>
+                {locked || !stock.length
+                  ? <div style={{ flex: '2 1 240px', fontSize: 13 }}><b>{l.base?.item_name || s?.item_name || '-'}</b><div style={{ color: '#64748b' }}>{l.base?.design_no || '-'} • {l.base?.color || '-'}</div></div>
+                  : <select value={l.stockId} onChange={e => upF(i, { stockId: e.target.value, ...(l.base && String(l.base.stockId) === e.target.value ? {} : { base: null }) })} style={{ ...styles.input, flex: '2 1 240px' }}>
+                      <option value="">-- Fabric / Design --</option>
+                      {stock.filter(st => String(st.id) === l.stockId || (num(st.available_meters) > 0.01 && !fabs.some((x, j) => j !== i && x.stockId === String(st.id)))).map(st => (
+                        <option key={st.id} value={String(st.id)}>{st.item_name || 'Fabric'} | {st.design_no || '-'}{st.color && st.color !== '-' ? ` (${st.color})` : ''} — Avail {r3(num(st.available_meters) + oldM(String(st.id)))} M</option>
+                      ))}
+                    </select>}
+                <input type="number" min="0" step="any" aria-label={`Issue meters ${i + 1}`} placeholder="Meters" disabled={locked} value={l.issueMeters} onChange={e => upF(i, { issueMeters: e.target.value })} style={{ ...styles.input, flex: '1 1 100px', borderColor: over ? '#ef4444' : '#cbd5e1', background: over ? '#fef2f2' : locked ? '#f1f5f9' : 'white' }} />
+                <input type="number" min="0" step="any" aria-label={`Fabric rate ${i + 1}`} placeholder="Rate ₹/M" value={l.rate} onChange={e => upF(i, { rate: e.target.value })} style={{ ...styles.input, flex: '1 1 90px' }} />
+                {img ? <img src={img} alt="colour" style={{ width: 36, height: 46, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1' }} /> : <span style={{ fontSize: 10, color: '#94a3b8' }}>No Photo</span>}
+                <label style={{ ...styles.secondaryBtn, display: 'inline-block', fontSize: 12 }}>📷<input type="file" accept="image/*" aria-label={`Colour photo ${i + 1}`} style={{ display: 'none' }} onChange={e => { upF(i, { file: e.target.files && e.target.files[0] ? e.target.files[0] : null }); e.target.value = ''; }} /></label>
+                {!locked && fabs.length > 1 && <button type="button" onClick={() => setFabs(p => p.filter((_, j) => j !== i))} style={styles.dangerBtn}>X</button>}
+              </div>
+            );
+          })}
+          {!locked && <button type="button" onClick={() => setFabs(p => [...p, { stockId: '', issueMeters: '', rate: '', file: null, base: null }])} style={{ ...styles.secondaryBtn, marginTop: 8 }}>+ Add Another Fabric</button>}
+          <div style={{ marginTop: 6, fontSize: 13, fontWeight: 'bold' }}>மொத்தம் Fabric: {r3(totalM)} M{!locked && Math.abs(totalM - fabs0.reduce((a, f) => a + num(f.issueMeters), 0)) > 0.0001 ? <span style={{ color: '#b45309', fontWeight: 600 }}> (முன்பு {r3(fabs0.reduce((a, f) => a + num(f.issueMeters), 0))} M — வித்தியாசம் Fabric Stock-ல் சரி செய்யப்படும்)</span> : null}</div>
+        </div>
+
+        <div style={{ marginTop: 14 }}>
+          <b style={{ fontSize: 13 }}>📏 Size & Pieces</b>
+          {sizes.map((z, i) => (
+            <div key={i} style={{ ...grid, marginTop: 8 }}>
+              <SelectNew value={z.size} onChange={v => upS(i, { size: v })} options={masters.sizes} placeholder="-- Size --" newLabel="+ Other Size" disabled={locked} />
+              <input type="number" min="0" step="1" placeholder="Pieces" disabled={locked} value={z.pieces} onChange={e => upS(i, { pieces: e.target.value })} style={{ ...styles.input, background: locked ? '#f1f5f9' : 'white' }} />
+              <input type="number" min="0" step="any" placeholder="Size Rate ₹" value={z.price} onChange={e => upS(i, { price: e.target.value })} style={styles.input} />
+              <input type="number" min="0" step="any" placeholder="Size MRP ₹" value={z.mrp} onChange={e => upS(i, { mrp: e.target.value })} style={styles.input} />
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input type="number" min="0" step="any" placeholder="Standard Mtr/Pc" value={z.consumption} onChange={e => upS(i, { consumption: e.target.value })} style={styles.input} />
+                {!locked && sizes.length > 1 && <button type="button" onClick={() => setSizes(p => p.filter((_, j) => j !== i))} style={styles.dangerBtn}>X</button>}
+              </div>
             </div>
           ))}
+          {!locked && <button type="button" onClick={() => setSizes(p => [...p, { size: '', pieces: '', consumption: '', price: '', mrp: '' }])} style={{ ...styles.secondaryBtn, marginTop: 8 }}>+ Add Size</button>}
+          <div style={{ marginTop: 6, fontSize: 13, fontWeight: 'bold' }}>மொத்தம் Pieces: {totalPcs}{!locked && totalPcs !== num(c.total_pieces) ? <span style={{ color: '#b45309', fontWeight: 600 }}> (முன்பு {num(c.total_pieces)})</span> : null}</div>
         </div>
+
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
           <button type="button" onClick={onClose} style={styles.secondaryBtn}>Cancel</button>
-          <button type="button" disabled={busy} onClick={save} style={styles.successBtn}>{busy ? 'Saving...' : '💾 Save'}</button>
+          <button type="button" disabled={busy || why === null} onClick={save} style={styles.successBtn}>{busy ? 'Saving...' : '💾 Save'}</button>
         </div>
       </div>
     </div>

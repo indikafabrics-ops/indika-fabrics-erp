@@ -315,7 +315,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
     switch (key) {
       case 'dashboard': return <DashboardHome onNavigate={select} allowedMenus={allowedMenus} />;
       case 'grn': return <GRNModule />;
-      case 'cutting': return <CuttingModule />;
+      case 'cutting': return <CuttingModule user={user} />;
       case 'production': return <ProductionModule user={user} />;
       case 'storeroom': return <StoreRoomModule user={user} />;
       case 'readystock': return <ReadyStockModule user={user} canDelete={role === 'ADMIN' || role === 'OFFICE'} />;

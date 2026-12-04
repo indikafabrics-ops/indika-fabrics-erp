@@ -33,7 +33,7 @@ async function makeNextBatchCode(): Promise<string> {
 const emptyFabricRow = () => ({ stockId: '', issueMeters: '', rate: '', photoFile: null as File | null });
 const emptySizeRow = () => ({ size: '', pieces: '', consumption: '', price: '', mrp: '' });
 
-export default function CuttingModule() {
+export default function CuttingModule({ user }: { user?: any }) {
   const masters = useMasters();
   const [stockList, setStockList] = useState<any[]>([]);
   const [fabricRows, setFabricRows] = useState<any[]>([emptyFabricRow()]);
@@ -372,7 +372,7 @@ export default function CuttingModule() {
           <button type="button" onClick={handleSave} disabled={saving} style={styles.successBtn}>{saving ? 'Saving...' : '💾 Save Batch & Send to WIP'}</button>
         </div>
       </div>
-      <CuttingHistory refreshKey={formKey} />
+      <CuttingHistory refreshKey={formKey} user={user} />
     </div>
   );
 }
