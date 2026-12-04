@@ -22,7 +22,10 @@ const rng = (vals: number[], f: (n: number) => string = n => `₹ ${money(n)}`) 
   const a = Math.min(...v), b = Math.max(...v); return a === b ? f(a) : `${f(a)} – ${f(b)}`;
 };
 const SEG = ['#2563eb', '#f59e0b', '#10b981', '#8b5cf6', '#ec4899', '#64748b'];
-const box: CSSProperties = { border: '1px solid #cbd5e1', borderRadius: 10, padding: 14, background: '#fff' };
+const box: CSSProperties = { border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, background: '#fff', boxShadow: '0 1px 2px rgba(15,23,42,0.05)' };
+const secT: CSSProperties = { fontWeight: 700, fontSize: 15, color: '#0f172a', marginBottom: 12, paddingBottom: 8, borderBottom: '2px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' };
+const subT: CSSProperties = { fontWeight: 400, fontSize: 12, color: '#64748b' };
+const gH = (bg: string): CSSProperties => ({ ...styles.thSub, background: bg, textAlign: 'center', borderBottom: '1px solid rgba(255,255,255,0.25)' });
 
 interface CutInfo { sizes: Record<string, string[]>; rate: Record<string, { rate: number; code: string }> }
 interface FLine { name: string; stage: CostStage; rate: string; sr: Record<string, string>; open?: boolean; fresh?: boolean }
@@ -59,6 +62,7 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
   const [delta, setDelta] = useState('5');
   const [otherSize, setOtherSize] = useState('');
   const [newName, setNewName] = useState(''); const [newStage, setNewStage] = useState<CostStage>('Stitching'); const [newRate, setNewRate] = useState('');
+  const [openSt, setOpenSt] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const snap = (m = model, c = clothRate, z = sizes, l = lines, p = pricePct, q = mrpPct, mm = minMargin, d = dealerPct) => JSON.stringify([m, c, z, l.map(x => ({ ...x, open: undefined, fresh: undefined })), p, q, mm, d]);
   const [base] = useState(() => snap());
@@ -73,16 +77,22 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
     };
   }, [model, clothRate, sizes, lines, pricePct, mrpPct, dealerPct, minMargin]);
 
+  const inp: CSSProperties = { ...styles.input, padding: '6px 10px', fontSize: 14, height: 34, boxSizing: 'border-box' };
+  const ctd: CSSProperties = { ...styles.td, padding: '6px 8px' };
+  const cth: CSSProperties = { ...styles.thSub, padding: '7px 8px', fontSize: 12 };
+  const availSizes = Array.from(new Set(masters.sizes)).filter(z => !sizes.some(x => x.size === z)).sort(sortSizes);
+  const PRESETS: [string, string[]][] = [['S – XL', ['S', 'M', 'L', 'XL']], ['S – XXL', ['S', 'M', 'L', 'XL', 'XXL']], ['M – 3XL', ['M', 'L', 'XL', 'XXL', '3XL']], ['Free', ['Free']]];
+  const setPreset = (list: string[]) => setSizes(list.map(z => sizes.find(x => x.size === z) || { size: z, cons: '', cp: '', cm: '' }).sort((a, b) => sortSizes(a.size, b.size)));
   const minM = num(minMargin) > 0 ? num(minMargin) : DEFAULT_MIN_MARGIN;
   const pSize = sizes.some(z => z.size === preview) ? preview : (sizes[0]?.size || '');
   const upSize = (size: string, patch: Partial<FSize>) => setSizes(p => p.map(z => z.size === size ? { ...z, ...patch } : z));
   const toggleSize = (sz: string) => setSizes(p => p.some(z => z.size === sz) ? p.filter(z => z.size !== sz) : [...p, { size: sz, cons: '', cp: '', cm: '' }].sort((a, b) => sortSizes(a.size, b.size)));
   const addOther = () => { const v = otherSize.trim(); if (!v) return; if (!sizes.some(z => z.size.toUpperCase() === v.toUpperCase())) toggleSize(v); setOtherSize(''); };
   const setLine = (i: number, patch: Partial<FLine>) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...patch } : l));
-  const addLineTo = (st: CostStage) => setLines(ls => [...ls, { name: '', stage: st, rate: '0', sr: {}, fresh: true }]);
+  const addLineTo = (st: CostStage) => { setOpenSt(o => ({ ...o, [st]: true })); setLines(ls => [...ls, { name: '', stage: st, rate: '0', sr: {}, fresh: true }]); };
   const addLine = () => {
     if (!newName.trim()) return notify('வரியின் பெயர் தேவை (எ.கா. Zip).', 'err');
-    setLines(ls => [...ls, { name: newName.trim(), stage: newStage, rate: String(num(newRate)), sr: {} }]); setNewName(''); setNewRate('');
+    setOpenSt(o => ({ ...o, [newStage]: true })); setLines(ls => [...ls, { name: newName.trim(), stage: newStage, rate: String(num(newRate)), sr: {} }]); setNewName(''); setNewRate('');
   };
   const dirty = snap() !== base;
   const close = () => { if (dirty && !window.confirm('மாற்றங்கள் சேமிக்கப்படவில்லை. மூடவா?')) return; onClose(); };
@@ -108,7 +118,7 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
     finally { setBusy(false); }
   };
 
-  const numIn = (v: string, f: (x: string) => void, ph = '', w?: number) => <input type="number" min="0" step="any" value={v} placeholder={ph} onChange={e => f(e.target.value)} style={{ ...styles.input, ...(w ? { width: w } : {}) }} />;
+  const numIn = (v: string, f: (x: string) => void, ph = '', w?: number) => <input type="number" min="0" step="any" value={v} placeholder={ph} onChange={e => f(e.target.value)} style={{ ...inp, ...(w ? { width: w } : {}) }} />;
   const nz = (n: number) => (n > 0 ? `₹ ${money(n)}` : '—');
 
   // ----- insights for the preview size
@@ -122,6 +132,15 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
   const maxStep = Math.max(1, ...steps.map(s => s.v));
   const sellBase = iCp > 0 ? iCp : iSp;
   const dl = num(delta), extraCost = pSize ? consFor(cur, pSize) * dl : 0;
+  const dPctN = num(dealerPct) || DEF_DEALER_PCT;
+  const kpi = (t: string, v: string, sub: string, fg: string, bg: string, note?: string) => (
+    <div style={{ background: bg, border: `1px solid ${fg}33`, borderLeft: `4px solid ${fg}`, borderRadius: 10, padding: '10px 14px' }}>
+      <div style={{ fontSize: 12, color: fg, fontWeight: 700 }}>{t}</div>
+      {note && <div style={{ fontSize: 10, color: '#64748b' }}>{note}</div>}
+      <div style={{ fontSize: 24, fontWeight: 800, color: '#0f172a', margin: '2px 0' }}>{v}</div>
+      <div style={{ fontSize: 12, color: '#334155' }}>{sub}</div>
+    </div>
+  );
   const warns = sheetWarnings(cur, cut.rate[modelKey(model)]?.rate);
 
   return (
@@ -133,37 +152,44 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
         </div>
 
         {/* 1. basics */}
-        <div style={{ ...box, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, alignItems: 'end' }}>
+        <div style={box}>
+        <div style={secT}><span>① 🏷️ Model & Cloth</span></div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, alignItems: 'end' }}>
           <Field label="Model">
-            <input list="cost-models" value={model} disabled={editing} onChange={e => setModel(e.target.value)} style={styles.input} placeholder="Model பெயர்" />
+            <input list="cost-models" value={model} disabled={editing} onChange={e => setModel(e.target.value)} style={inp} placeholder="Model பெயர்" />
             <datalist id="cost-models">{models.map(m => <option key={m} value={m} />)}</datalist>
           </Field>
           <Field label="Cloth Rate / Meter (₹)">{numIn(clothRate, setClothRate)}</Field>
           <Field label={`குறைந்தபட்ச லாப % (எச்சரிக்கைக்கு, இயல்பு ${DEFAULT_MIN_MARGIN})`}>{numIn(minMargin, setMinMargin, String(DEFAULT_MIN_MARGIN))}</Field>
           {clash && <div style={{ fontSize: 12, color: '#b45309' }}>ℹ️ இந்த Model-க்கு Cost Sheet ஏற்கனவே உள்ளது. <button type="button" style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 11 }} onClick={loadExisting}>அதை ஏற்று</button></div>}
         </div>
+        </div>
         {init.legacy && <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 8, padding: '8px 12px', fontSize: 13 }}>ℹ️ இது பழைய ஒற்றை-Consumption Cost Sheet. இப்போது அந்த மதிப்பு எல்லா Size-க்கும் நிரப்பப்பட்டுள்ளது. ஒவ்வொரு Size-க்கும் சரியான Consumption-ஐ மாற்றி சேமிக்கவும்.</div>}
 
         {/* 2. sizes + consumption */}
         <div style={box}>
-          <div style={{ fontWeight: 'bold', marginBottom: 8 }}>📏 Size வாரி Consumption (Meter / Pc)</div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
-            {Array.from(new Set([...masters.sizes, ...sizes.map(z => z.size)])).sort(sortSizes).map(sz => {
-              const on = sizes.some(z => z.size === sz);
-              return <button key={sz} type="button" onClick={() => toggleSize(sz)} style={{ ...styles.secondaryBtn, padding: '4px 12px', background: on ? '#1e293b' : 'transparent', color: on ? 'white' : '#475569' }}>{on ? '✓ ' : ''}{sz}</button>;
-            })}
-            <input value={otherSize} onChange={e => setOtherSize(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addOther(); } }} placeholder="+ வேறு Size" style={{ ...styles.input, width: 120 }} />
+          <div style={secT}><span>② 📏 Size வாரி Consumption (Meter / Pc)</span><span style={subT}>{sizes.length} Size</span></div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+            <select value="" onChange={e => { if (e.target.value) toggleSize(e.target.value); }} style={{ ...inp, width: 190 }}>
+              <option value="">+ Size தேர்வு செய்…</option>
+              {availSizes.map(z => <option key={z} value={z}>{z}</option>)}
+            </select>
+            <input value={otherSize} onChange={e => setOtherSize(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addOther(); } }} placeholder="வேறு Size பெயர்" style={{ ...inp, width: 140 }} />
             <button type="button" style={styles.secondaryBtn} onClick={addOther}>சேர்</button>
+            <span style={{ width: 1, height: 22, background: '#cbd5e1' }} />
+            <span style={subT}>விரைவு:</span>
+            {PRESETS.map(([lbl, list]) => <button key={lbl} type="button" style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }} onClick={() => setPreset(list)}>{lbl}</button>)}
           </div>
-          {sizes.length === 0 ? <div style={{ fontSize: 13, color: '#dc2626' }}>மேலே Size-களைத் தேர்ந்தெடுக்கவும்.</div> : (
+          {sizes.length === 0 ? <div style={{ fontSize: 13, color: '#dc2626' }}>மேலே உள்ள பட்டியலில் இருந்து Size தேர்ந்தெடுக்கவும்.</div> : (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 460 }}>
-                <thead><tr style={{ background: '#1e293b', color: 'white' }}><th style={styles.thSub}>Size</th><th style={styles.thSub}>Consumption (M / Pc)</th><th style={styles.thSub}>Cloth ₹ / Pc</th></tr></thead>
-                <tbody>{sizes.map(z => (
-                  <tr key={z.size} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                    <td style={styles.td}><b>{z.size}</b></td>
-                    <td style={styles.td}>{numIn(z.cons, v => upSize(z.size, { cons: v }), 'எ.கா. 3.65', 140)}</td>
-                    <td style={styles.td}>₹ {money(clothCostFor(cur, z.size))}</td>
+                <thead><tr style={{ background: '#1e293b', color: 'white' }}><th style={cth}>Size</th><th style={cth}>Consumption (M / Pc)</th><th style={cth}>Cloth ₹ / Pc</th><th style={cth} /></tr></thead>
+                <tbody>{sizes.map((z, zi) => (
+                  <tr key={z.size} style={{ borderBottom: '1px solid #e2e8f0', background: zi % 2 ? '#f8fafc' : 'transparent' }}>
+                    <td style={ctd}><b>{z.size}</b></td>
+                    <td style={ctd}>{numIn(z.cons, v => upSize(z.size, { cons: v }), 'எ.கா. 3.65', 140)}</td>
+                    <td style={ctd}>₹ {money(clothCostFor(cur, z.size))}</td>
+                    <td style={ctd}><button type="button" title="இந்த Size-ஐ நீக்கு" style={{ ...styles.dangerBtn, padding: '3px 8px' }} onClick={() => toggleSize(z.size)}>✕</button></td>
                   </tr>))}</tbody>
               </table>
               {sizes.length > 1 && <button type="button" style={{ ...styles.secondaryBtn, marginTop: 8, fontSize: 12 }} onClick={() => setSizes(p => p.map(z => ({ ...z, cons: p[0].cons })))}>முதல் Size-ன் Consumption-ஐ எல்லா Size-க்கும் நகலெடு</button>}
@@ -171,135 +197,165 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
           )}
         </div>
 
-        {/* price & MRP per size (placed right after sizes so it is easy to reach) */}
+        {sizes.length > 0 && (
+          <div style={box}>
+            <div style={secT}>
+              <span>③ 📊 பகுப்பாய்வு</span>
+              <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={subT}>Size:</span>
+                {sizes.map(z => <button key={z.size} type="button" onClick={() => setPreview(z.size)} style={{ ...styles.secondaryBtn, padding: '3px 12px', background: pSize === z.size ? '#1e293b' : 'transparent', color: pSize === z.size ? 'white' : '#475569' }}>{z.size}</button>)}
+              </span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
+              {kpi('Costing', iCost > 0 ? `₹ ${money(iCost)}` : '—', `Cloth ₹ ${money(iCloth)} • Cut to Pack ₹ ${money(iCost - iCloth)}`, '#475569', '#f8fafc')}
+              {kpi('Company Price', nz(iCp), iCp > 0 ? `லாபம் ₹ ${money(iCp - iCost)} • ${marginPct(iCp, iCost).toFixed(1)}%` : 'இன்னும் நிர்ணயிக்கவில்லை', '#047857', '#ecfdf5', 'Dealer தள்ளுபடி இல்லாமல்')}
+              {kpi(`Dealer Price (−${dPctN}%)`, nz(iDp), iDp > 0 ? `லாபம் ₹ ${money(iDp - iCost)} • ${marginPct(iDp, iCost).toFixed(1)}%` : '—', '#0e7490', '#ecfeff', 'Dealer தள்ளுபடிக்குப் பிறகு')}
+              {kpi('MRP (சொந்த Outlet Retail)', nz(iCm || iSm), iCp > 0 && (iCm || iSm) > 0 ? `Mark Down ${markDownPct(iCp, iCm || iSm).toFixed(1)}% • Outlet-ல் ₹ ${money((iCm || iSm) - iCp)} கூடுதல்` : '—', '#be185d', '#fdf2f8', iCm > 0 ? 'Company MRP' : 'System MRP')}
+            </div>
+            <div style={{ fontSize: 12, color: '#64748b', margin: '8px 2px 0' }}>
+              கணினி கணக்கு: System Price <b>{nz(iSp)}</b>{iSp > 0 ? ` (லாபம் ₹ ${money(iSp - iCost)} • ${marginPct(iSp, iCost).toFixed(1)}%)` : ''} • System MRP <b>{nz(iSm)}</b> • லாப % = (விலை − Costing) ÷ Costing
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 18, marginTop: 16 }}>
+              <div>
+                <div style={{ fontSize: 12, color: '#475569', marginBottom: 4, fontWeight: 600 }}>பணம் எங்கே போகிறது</div>
+                <div style={{ display: 'flex', height: 22, borderRadius: 6, overflow: 'hidden', background: '#e2e8f0' }}>
+                  {segs.map((g, i) => <div key={g.n} title={`${g.n} ₹ ${money(g.v)}`} style={{ width: `${iCost > 0 ? g.v / iCost * 100 : 0}%`, background: SEG[i % SEG.length] }} />)}
+                </div>
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, marginTop: 6 }}>
+                  {segs.map((g, i) => <span key={g.n}><span style={{ display: 'inline-block', width: 10, height: 10, background: SEG[i % SEG.length], borderRadius: 2, marginRight: 4 }} />{g.n} ₹ {money(g.v)} ({iCost > 0 ? (g.v / iCost * 100).toFixed(0) : 0}%)</span>)}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 12, color: '#475569', marginBottom: 4, fontWeight: 600 }}>Price படிக்கட்டு</div>
+                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 140 }}>
+                  {steps.map(st => (
+                    <div key={st.n} style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'stretch', height: '100%' }}>
+                      <div style={{ textAlign: 'center', fontSize: 11, fontWeight: 'bold' }}>{st.v > 0 ? `₹ ${money(st.v)}` : '—'}</div>
+                      <div style={{ height: `${st.v > 0 ? Math.max(6, st.v / maxStep * 80) : 2}px`, background: st.c, borderRadius: '4px 4px 0 0', opacity: st.v > 0 ? 1 : 0.25 }} />
+                      <div style={{ textAlign: 'center', fontSize: 10, color: '#475569', borderTop: '1px solid #cbd5e1', paddingTop: 2 }}>{st.n}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ marginTop: 14, background: '#f1f5f9', borderRadius: 8, padding: 10, fontSize: 13, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <b>🔮 என்ன ஆனால்:</b> துணி விலை Meter-க்கு
+              <input type="number" step="any" value={delta} onChange={e => setDelta(e.target.value)} style={{ ...inp, width: 70 }} /> ₹ ஏறினால்
+              <span>Costing <b>{dl >= 0 ? '+' : ''}₹ {money(extraCost)}</b> → ₹ {money(iCost + extraCost)}</span>
+              {iCp > 0 && iCost > 0 && <span>• Company Price லாபம் <b>{marginPct(iCp, iCost).toFixed(1)}% → {((iCp - iCost - extraCost) / (iCost + extraCost) * 100).toFixed(1)}%</b></span>}
+              {iDp > 0 && iCost > 0 && <span>• Dealer Price லாபம் <b>{marginPct(iDp, iCost).toFixed(1)}% → {((iDp - iCost - extraCost) / (iCost + extraCost) * 100).toFixed(1)}%</b></span>}
+            </div>
+            {warns.length > 0 && <div style={{ marginTop: 10, background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 8, padding: '8px 12px', fontSize: 13 }}>{warns.map((w, i) => <div key={i}>⚠️ {w}</div>)}</div>}
+          </div>
+        )}
+
         <div style={box}>
-          <div style={{ fontWeight: 'bold', marginBottom: 8 }}>💰 Price & MRP நிர்ணயம் <span style={{ fontWeight: 'normal', fontSize: 12, color: '#64748b' }}>(பைசா நீக்கி முழு ரூபாய்க்கு Round off)</span></div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, marginBottom: 10 }}>
+          <div style={secT}><span>④ 💰 Price & MRP நிர்ணயம்</span><span style={subT}>பைசா நீக்கி முழு ரூபாய்க்கு Round off</span></div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginBottom: 10 }}>
             <Field label="Price % (Costing மீது)">{numIn(pricePct, setPricePct, String(DEF_PRICE_PCT))}</Field>
             <Field label="Dealer Discount % (Company Price-ல் இருந்து)">{numIn(dealerPct, setDealerPct, String(DEF_DEALER_PCT))}</Field>
-            <Field label="MRP % (System Price மீது — சொந்த Outlet Retail-க்கு மட்டும்)">{numIn(mrpPct, setMrpPct, String(DEF_MRP_PCT))}</Field>
+            <Field label="MRP % (System Price மீது)">{numIn(mrpPct, setMrpPct, String(DEF_MRP_PCT))}</Field>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
             <button type="button" style={{ ...styles.secondaryBtn, fontSize: 12 }} onClick={() => setSizes(p => p.map(z => ({ ...z, cp: sysPriceFor(cur, z.size) > 0 ? String(sysPriceFor(cur, z.size)) : z.cp })))}>System Price → Company Price (எல்லா Size)</button>
             <button type="button" style={{ ...styles.secondaryBtn, fontSize: 12 }} onClick={() => setSizes(p => p.map(z => ({ ...z, cm: sysMrpFor(cur, z.size) > 0 ? String(sysMrpFor(cur, z.size)) : z.cm })))}>System MRP → Company MRP (எல்லா Size)</button>
           </div>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 980 }}>
-              <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Size', 'Costing', `System Price (+${pricePct || DEF_PRICE_PCT}%)`, 'Company Price', 'லாபம் %', 'வித்தியாசம்', `Dealer Price (−${dealerPct || DEF_DEALER_PCT}%)`, 'Dealer-ல் லாபம் %', `System MRP (+${mrpPct || DEF_MRP_PCT}%)`, 'Company MRP', 'Mark Down %'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
-              <tbody>{sizes.map(z => {
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1080 }}>
+              <thead>
+                <tr><th rowSpan={2} style={cth}>Size</th><th rowSpan={2} style={cth}>Costing</th>
+                  <th colSpan={3} style={gH('#2563eb')}>Price</th><th colSpan={2} style={gH('#047857')}>லாபம் (Dealer தள்ளுபடி இல்லாமல்)</th><th colSpan={3} style={gH('#0e7490')}>Dealer (−{dPctN}%)</th><th colSpan={3} style={gH('#be185d')}>MRP — சொந்த Outlet Retail</th></tr>
+                <tr style={{ background: '#1e293b', color: 'white' }}>{['System (+' + (num(pricePct) || DEF_PRICE_PCT) + '%)', 'Company', 'வித்தியாசம்', '₹ / Pc', '%', 'Dealer Price', 'லாபம் ₹', 'லாபம் %', 'System (+' + (num(mrpPct) || DEF_MRP_PCT) + '%)', 'Company', 'Mark Down %'].map(h => <th key={h} style={{ ...cth, fontSize: 11 }}>{h}</th>)}</tr>
+              </thead>
+              <tbody>{sizes.map((z, zi) => {
                 const c = totalCostFor(cur, z.size), sp = sysPriceFor(cur, z.size), sm = sysMrpFor(cur, z.size), cp = num(z.cp), cm = num(z.cm), dp = dealerPriceFor(cur, z.size);
-                const mp = marginPct(cp, c), dm = marginPct(dp, c), bg = (cp > 0 && cp < c) || (dp > 0 && dp < c) ? '#fee2e2' : cp > 0 && (mp < minM || dm < minM) ? '#fef3c7' : 'transparent';
+                const mp = marginPct(cp, c), dm = marginPct(dp, c), bg = (cp > 0 && cp < c) || (dp > 0 && dp < c) ? '#fee2e2' : cp > 0 && (mp < minM || dm < minM) ? '#fef3c7' : zi % 2 ? '#f8fafc' : 'transparent';
                 const diff = sp > 0 && cp > 0 ? cp - sp : null;
                 return (
                   <tr key={z.size} style={{ borderBottom: '1px solid #e2e8f0', background: bg }}>
-                    <td style={styles.td}><b>{z.size}</b></td>
-                    <td style={styles.td}>₹ {money(c)}</td>
-                    <td style={styles.td}>{nz(sp)}</td>
-                    <td style={styles.td}>{numIn(z.cp, v => upSize(z.size, { cp: v }), '', 100)}</td>
-                    <td style={styles.td}>{cp > 0 ? `${mp.toFixed(1)}%` : '—'}</td>
-                    <td style={{ ...styles.td, color: diff === null || diff === 0 ? '#64748b' : diff > 0 ? '#059669' : '#dc2626', fontWeight: 'bold' }}>{diff === null ? '—' : `${diff > 0 ? '+' : ''}₹ ${money(diff)}`}</td>
-                    <td style={styles.td}><b>{nz(dp)}</b></td>
-                    <td style={styles.td}>{dp > 0 ? `${dm.toFixed(1)}%` : '—'}</td>
-                    <td style={styles.td}>{nz(sm)}</td>
-                    <td style={styles.td}>{numIn(z.cm, v => upSize(z.size, { cm: v }), '', 100)}</td>
-                    <td style={styles.td}>{cp > 0 && cm > 0 ? `${markDownPct(cp, cm).toFixed(1)}%` : '—'}</td>
+                    <td style={ctd}><b>{z.size}</b></td>
+                    <td style={ctd}>₹ {money(c)}</td>
+                    <td style={ctd}>{nz(sp)}</td>
+                    <td style={ctd}>{numIn(z.cp, v => upSize(z.size, { cp: v }), '', 96)}</td>
+                    <td style={{ ...ctd, color: diff === null || diff === 0 ? '#64748b' : diff > 0 ? '#059669' : '#dc2626', fontWeight: 'bold' }}>{diff === null ? '—' : `${diff > 0 ? '+' : ''}₹ ${money(diff)}`}</td>
+                    <td style={ctd}>{cp > 0 ? `₹ ${money(cp - c)}` : '—'}</td>
+                    <td style={ctd}><b>{cp > 0 ? `${mp.toFixed(1)}%` : '—'}</b></td>
+                    <td style={ctd}><b>{nz(dp)}</b></td>
+                    <td style={ctd}>{dp > 0 ? `₹ ${money(dp - c)}` : '—'}</td>
+                    <td style={ctd}><b>{dp > 0 ? `${dm.toFixed(1)}%` : '—'}</b></td>
+                    <td style={ctd}>{nz(sm)}</td>
+                    <td style={ctd}>{numIn(z.cm, v => upSize(z.size, { cm: v }), '', 96)}</td>
+                    <td style={ctd}>{cp > 0 && cm > 0 ? `${markDownPct(cp, cm).toFixed(1)}%` : '—'}</td>
                   </tr>
                 );
               })}</tbody>
             </table>
           </div>
           <div style={{ marginTop: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#475569', lineHeight: 1.7 }}>
-            <b>விளக்கம்:</b> <b>System Price</b> = Costing + Price % (கணினி கணக்கு). <b>Company Price</b> = நிறுவனம் நிர்ணயிக்கும் விலை. <b>Dealer Price</b> = Company Price − Dealer Discount %. <b>Dealer-ல் லாபம்</b> = Dealer Price, Costing-ஐ விட எத்தனை % அதிகம். <b>MRP</b> = எங்கள் சொந்த Outlet-ல் Retail Customer-க்கு மட்டும். <b>Mark Down %</b> = Company Price, MRP-ஐ விட எத்தனை % குறைவு. சிவப்பு = நஷ்டம்; மஞ்சள் = லாபம் குறைவு.
+            <b>விளக்கம்:</b> <b>System</b> = கணினி கணக்கு. <b>Company</b> = நிறுவனம் நிர்ணயிக்கும் விலை. <b>லாபம்</b> = விலை − Costing (Dealer தள்ளுபடி இல்லாமல், Company Price மீது). <b>Dealer Price</b> = Company Price − Dealer %; அதன் <b>லாபம்</b> தனியாக. <b>MRP</b> = எங்கள் சொந்த Outlet-ல் Retail Customer-க்கு மட்டும். <b>Mark Down %</b> = Company Price, MRP-ஐ விட எத்தனை % குறைவு. சிவப்பு = நஷ்டம்; மஞ்சள் = லாபம் குறைவு.
           </div>
         </div>
 
         {/* 3. cut to pack */}
         <div style={box}>
-          <div style={{ fontWeight: 'bold', marginBottom: 8 }}>🧵 Cut to Pack வரிகள் <span style={{ fontWeight: 'normal', fontSize: 12, color: '#64748b' }}>(₹ / Pc — எல்லா Size-க்கும் பொது; 📏 அழுத்தி ஒரு Size-க்கு மட்டும் மாற்று rate கொடுக்கலாம்)</span></div>
+          <div style={secT}><span>⑤ 🧵 Cut to Pack வரிகள்</span><span style={subT}>₹ / Pc — எல்லா Size-க்கும் பொது; 📏 அழுத்தி ஒரு Size-க்கு மட்டும் மாற்று rate</span></div>
           <div style={{ border: '2px dashed #93c5fd', background: '#eff6ff', borderRadius: 8, padding: 10, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, alignItems: 'end', marginBottom: 10 }}>
-            <Field label="➕ புதிய வரி (எ.கா. Zip, Hook)"><input list="cost-line-names" value={newName} onChange={e => setNewName(e.target.value)} style={styles.input} placeholder="Zip" /><datalist id="cost-line-names">{Array.from(new Set([...SAMPLE_LINES.map(l => l.name), ...Object.values(sheets).flatMap(sh => sh.lines.map(l => l.name))])).map(n => <option key={n} value={n} />)}</datalist></Field>
-            <Field label="Stage"><select value={newStage} onChange={e => setNewStage(e.target.value as CostStage)} style={styles.input}>{COST_STAGES.map(st => <option key={st}>{st}</option>)}</select></Field>
+            <Field label="➕ புதிய வரி (எ.கா. Zip, Hook)"><input list="cost-line-names" value={newName} onChange={e => setNewName(e.target.value)} style={inp} placeholder="Zip" /><datalist id="cost-line-names">{Array.from(new Set([...SAMPLE_LINES.map(l => l.name), ...Object.values(sheets).flatMap(sh => sh.lines.map(l => l.name))])).map(n => <option key={n} value={n} />)}</datalist></Field>
+            <Field label="Stage"><select value={newStage} onChange={e => setNewStage(e.target.value as CostStage)} style={inp}>{COST_STAGES.map(st => <option key={st}>{st}</option>)}</select></Field>
             <Field label="₹ / Pc">{numIn(newRate, setNewRate)}</Field>
             <button type="button" style={styles.primaryBtn} onClick={addLine}>+ சேர்</button>
           </div>
           {COST_STAGES.map(st => {
             const idxs = lines.map((l, i) => ({ l, i })).filter(x => x.l.stage === st);
+            const isOpen = !!openSt[st];
             return (
-              <div key={st} style={{ marginBottom: 10 }}>
-                <div style={{ background: '#e2e8f0', padding: '5px 10px', borderRadius: 6, fontWeight: 'bold', fontSize: 13, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <span>{st}</span>
-                  <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>{pSize ? `${pSize}: ₹ ${money(stageSumFor(cur, st, pSize))}` : ''}<button type="button" style={{ ...styles.primaryBtn, padding: '3px 10px', fontSize: 12 }} onClick={() => addLineTo(st)}>+ வரி</button></span>
+              <div key={st} style={{ border: '1px solid #e2e8f0', borderRadius: 8, marginBottom: 8, overflow: 'hidden' }}>
+                <div onClick={() => setOpenSt(o => ({ ...o, [st]: !o[st] }))} style={{ cursor: 'pointer', background: isOpen ? '#e2e8f0' : '#f1f5f9', padding: '7px 12px', fontSize: 13, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span><b>{isOpen ? '▾' : '▸'} {st}</b> <span style={subT}>• {idxs.length} வரி</span></span>
+                  <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                    <b>{pSize ? `${pSize}: ₹ ${money(stageSumFor(cur, st, pSize))}` : ''}</b>
+                    <button type="button" style={{ ...styles.primaryBtn, padding: '3px 10px', fontSize: 12 }} onClick={e => { e.stopPropagation(); addLineTo(st); }}>+ வரி</button>
+                  </span>
                 </div>
-                {idxs.length === 0 && <div style={{ fontSize: 12, color: '#94a3b8', padding: '6px 10px' }}>இந்த Stage-ல் வரி இல்லை — "+ வரி" அழுத்தவும்.</div>}
-                {idxs.map(({ l, i }) => {
-                  const hasOv = Object.values(l.sr).some(v => String(v) !== '');
-                  return (
-                    <div key={i} style={{ borderBottom: '1px solid #f1f5f9', padding: '4px 0', background: l.fresh ? '#f0fdf4' : 'transparent' }}>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <input value={l.name} autoFocus={!!l.fresh} placeholder="வரியின் பெயர்" onChange={e => setLine(i, { name: e.target.value })} style={{ ...styles.input, flex: 1, minWidth: 120 }} />
-                        <select value={l.stage} onChange={e => setLine(i, { stage: e.target.value as CostStage })} style={{ ...styles.input, width: 110 }}>{COST_STAGES.map(x => <option key={x}>{x}</option>)}</select>
-                        <input type="number" min="0" step="any" value={l.rate} onChange={e => setLine(i, { rate: e.target.value })} style={{ ...styles.input, width: 90 }} />
-                        <button type="button" title="Size வாரி மாற்று rate" style={{ ...styles.secondaryBtn, padding: '6px 9px', background: hasOv ? '#fef3c7' : 'transparent' }} onClick={() => setLine(i, { open: !l.open })}>📏</button>
-                        <button type="button" style={styles.dangerBtn} onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button>
-                      </div>
-                      {l.open && sizes.length > 0 && (
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '6px 0 2px 4px' }}>
-                          {sizes.map(z => (
-                            <label key={z.size} style={{ fontSize: 12, color: '#475569', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                              {z.size}
-                              <input type="number" min="0" step="any" value={l.sr[z.size] ?? ''} placeholder={l.rate || '0'} onChange={e => setLine(i, { sr: { ...l.sr, [z.size]: e.target.value } })} style={{ ...styles.input, width: 80 }} />
-                            </label>
-                          ))}
+                {isOpen && (
+                  <div style={{ padding: '4px 10px 8px' }}>
+                    {idxs.length === 0 && <div style={{ fontSize: 12, color: '#94a3b8', padding: '6px 2px' }}>இந்த Stage-ல் வரி இல்லை — "+ வரி" அழுத்தவும்.</div>}
+                    {idxs.map(({ l, i }) => {
+                      const hasOv = Object.values(l.sr).some(v => String(v) !== '');
+                      return (
+                        <div key={i} style={{ borderBottom: '1px solid #f1f5f9', padding: '4px 0', background: l.fresh ? '#f0fdf4' : 'transparent' }}>
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                            <input value={l.name} autoFocus={!!l.fresh} placeholder="வரியின் பெயர்" onChange={e => setLine(i, { name: e.target.value })} style={{ ...inp, flex: 1, minWidth: 120 }} />
+                            <select value={l.stage} onChange={e => setLine(i, { stage: e.target.value as CostStage })} style={{ ...inp, width: 104 }}>{COST_STAGES.map(x => <option key={x}>{x}</option>)}</select>
+                            <input type="number" min="0" step="any" value={l.rate} onChange={e => setLine(i, { rate: e.target.value })} style={{ ...inp, width: 80 }} />
+                            <button type="button" title="Size வாரி மாற்று rate" style={{ ...styles.secondaryBtn, padding: '4px 8px', background: hasOv ? '#fef3c7' : 'transparent' }} onClick={() => setLine(i, { open: !l.open })}>📏</button>
+                            <button type="button" style={{ ...styles.dangerBtn, padding: '4px 8px' }} onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button>
+                          </div>
+                          {l.open && sizes.length > 0 && (
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '6px 0 2px 4px' }}>
+                              {sizes.map(z => (
+                                <label key={z.size} style={{ fontSize: 12, color: '#475569', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                  {z.size}
+                                  <input type="number" min="0" step="any" value={l.sr[z.size] ?? ''} placeholder={l.rate || '0'} onChange={e => setLine(i, { sr: { ...l.sr, [z.size]: e.target.value } })} style={{ ...inp, width: 76 }} />
+                                </label>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" style={styles.secondaryBtn} onClick={() => setOpenSt(Object.fromEntries(COST_STAGES.map(x => [x, !COST_STAGES.every(y => openSt[y])])))}>{COST_STAGES.every(y => openSt[y]) ? 'எல்லாவற்றையும் மூடு' : 'எல்லாவற்றையும் விரி'}</button>
             <button type="button" style={styles.secondaryBtn} onClick={() => setLines(SAMPLE_LINES.map((l: CostLine) => ({ name: l.name, stage: l.stage, rate: String(l.rate), sr: {} })))}>Sample Format-ஐ மீண்டும் நிரப்பு</button>
           </div>
         </div>
-
-        {/* 5. insights */}
-        {sizes.length > 0 && (
-          <div style={box}>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
-              <b>📊 பகுப்பாய்வு — Size:</b>
-              {sizes.map(z => <button key={z.size} type="button" onClick={() => setPreview(z.size)} style={{ ...styles.secondaryBtn, padding: '3px 12px', background: pSize === z.size ? '#1e293b' : 'transparent', color: pSize === z.size ? 'white' : '#475569' }}>{z.size}</button>)}
-            </div>
-            <div style={{ fontSize: 12, color: '#475569', marginBottom: 4 }}>பணம் எங்கே போகிறது (Costing ₹ {money(iCost)})</div>
-            <div style={{ display: 'flex', height: 22, borderRadius: 6, overflow: 'hidden', background: '#e2e8f0' }}>
-              {segs.map((g, i) => <div key={g.n} title={`${g.n} ₹ ${money(g.v)}`} style={{ width: `${iCost > 0 ? g.v / iCost * 100 : 0}%`, background: SEG[i % SEG.length] }} />)}
-            </div>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, marginTop: 6 }}>
-              {segs.map((g, i) => <span key={g.n}><span style={{ display: 'inline-block', width: 10, height: 10, background: SEG[i % SEG.length], borderRadius: 2, marginRight: 4 }} />{g.n} ₹ {money(g.v)} ({iCost > 0 ? (g.v / iCost * 100).toFixed(0) : 0}%)</span>)}
-            </div>
-
-            <div style={{ fontSize: 12, color: '#475569', margin: '14px 0 4px' }}>Price படிக்கட்டு</div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, height: 150 }}>
-              {steps.map(s => (
-                <div key={s.n} style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'stretch', height: '100%' }}>
-                  <div style={{ textAlign: 'center', fontSize: 12, fontWeight: 'bold' }}>{s.v > 0 ? `₹ ${money(s.v)}` : '—'}</div>
-                  {s.n !== 'Costing' && s.v > 0 && <div style={{ textAlign: 'center', fontSize: 10, color: '#64748b' }}>{s.n.includes('MRP') ? `Mark Down ${markDownPct(s.n === 'System MRP' ? iSp : iCp, s.v).toFixed(0)}%` : `லாபம் ${marginPct(s.v, iCost).toFixed(0)}%`}</div>}
-                  <div style={{ height: `${s.v > 0 ? Math.max(6, s.v / maxStep * 80) : 2}px`, background: s.c, borderRadius: '4px 4px 0 0', opacity: s.v > 0 ? 1 : 0.25 }} />
-                  <div style={{ textAlign: 'center', fontSize: 11, color: '#475569', borderTop: '1px solid #cbd5e1', paddingTop: 2 }}>{s.n}</div>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ marginTop: 14, background: '#f1f5f9', borderRadius: 8, padding: 10, fontSize: 13, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-              <b>🔮 என்ன ஆனால்:</b> துணி விலை Meter-க்கு
-              <input type="number" step="any" value={delta} onChange={e => setDelta(e.target.value)} style={{ ...styles.input, width: 70 }} /> ₹ ஏறினால்
-              <span>Costing <b>{dl >= 0 ? '+' : ''}₹ {money(extraCost)}</b> → ₹ {money(iCost + extraCost)}</span>
-              {sellBase > 0 && iCost > 0 && <span>• {iCp > 0 ? 'Company Price' : 'System Price'} லாபம் <b>{marginPct(sellBase, iCost).toFixed(1)}% → {(iCost + extraCost > 0 ? (sellBase - (iCost + extraCost)) / (iCost + extraCost) * 100 : 0).toFixed(1)}%</b></span>}
-            </div>
-
-            {warns.length > 0 && <div style={{ marginTop: 10, background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 8, padding: '8px 12px', fontSize: 13 }}>{warns.map((w, i) => <div key={i}>⚠️ {w}</div>)}</div>}
-          </div>
-        )}
 
         {/* sticky save bar */}
         <div style={{ position: 'sticky', bottom: 0, background: '#0f172a', color: 'white', borderRadius: 10, padding: '10px 14px', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -375,10 +431,10 @@ function PricePanel({ rows, picked, onSaved }: { rows: CostSheet[]; picked: stri
         <button type="button" style={styles.secondaryBtn} onClick={() => copySys('cm')}>System → Company MRP</button>
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1040 }}>
-          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Model', 'Size', 'Costing', 'System Price', 'Company Price', 'லாபம் %', 'Dealer Price', 'Dealer-ல் லாபம் %', 'System MRP', 'Company MRP', 'Mark Down %'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1200 }}>
+          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Model', 'Size', 'Costing', 'System Price', 'Company Price', 'லாபம் ₹', 'லாபம் %', 'Dealer Price', 'Dealer லாபம் ₹', 'Dealer லாபம் %', 'System MRP', 'Company MRP', 'Mark Down %'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
           <tbody>
-            {rows.length === 0 && <tr><td style={styles.td} colSpan={11}>Cost Sheet இல்லை.</td></tr>}
+            {rows.length === 0 && <tr><td style={styles.td} colSpan={13}>Cost Sheet இல்லை.</td></tr>}
             {rows.flatMap(s => sheetSizes(s).map((z, zi) => {
               const c = totalCostFor(s, z.size), sp = sysPriceFor(s, z.size), sm = sysMrpFor(s, z.size), ed = editable(s);
               const cp = num(val(s, z.size, 'cp')), cm = num(val(s, z.size, 'cm')), dp = cp > 0 ? Math.round(cp * (1 - dealerPctOf(s) / 100)) : 0;
@@ -391,9 +447,11 @@ function PricePanel({ rows, picked, onSaved }: { rows: CostSheet[]; picked: stri
                   <td style={styles.td}>₹ {money(c)}</td>
                   <td style={styles.td}>{nzv(sp)}</td>
                   <td style={styles.td}>{ed ? small(val(s, z.size, 'cp'), v => setDraft(x => ({ ...x, [key(s, z.size, 'cp')]: v })), 90) : nzv(cp)}</td>
-                  <td style={styles.td}>{cp > 0 ? `${marginPct(cp, c).toFixed(1)}%` : '—'}</td>
+                  <td style={styles.td}>{cp > 0 ? `₹ ${money(cp - c)}` : '—'}</td>
+                  <td style={styles.td}><b>{cp > 0 ? `${marginPct(cp, c).toFixed(1)}%` : '—'}</b></td>
                   <td style={styles.td}><b>{nzv(dp)}</b></td>
-                  <td style={styles.td}>{dp > 0 ? `${marginPct(dp, c).toFixed(1)}%` : '—'}</td>
+                  <td style={styles.td}>{dp > 0 ? `₹ ${money(dp - c)}` : '—'}</td>
+                  <td style={styles.td}><b>{dp > 0 ? `${marginPct(dp, c).toFixed(1)}%` : '—'}</b></td>
                   <td style={styles.td}>{nzv(sm)}</td>
                   <td style={styles.td}>{ed ? small(val(s, z.size, 'cm'), v => setDraft(x => ({ ...x, [key(s, z.size, 'cm')]: v })), 90) : nzv(cm)}</td>
                   <td style={styles.td}>{cp > 0 && cm > 0 ? `${markDownPct(cp, cm).toFixed(1)}%` : '—'}</td>
@@ -507,6 +565,11 @@ export default function CostSheetEditor() {
       )}
       {warnCount > 0 && <div style={{ background: '#fff7ed', border: '1px solid #fdba74', borderRadius: 8, padding: '8px 14px', fontSize: 13 }}>⚠️ {warnCount} Model-ல் எச்சரிக்கை உள்ளது (நஷ்டம் / குறைந்த லாபம் / Price இல்லை / Cloth Rate மாற்றம்). பட்டியலில் விவரம் பாருங்கள்.</div>}
 
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+        {([['Cost Sheet உள்ள Model', all.length, '#2563eb'], ['Company Price நிர்ணயித்தவை', all.filter(x => sheetSizes(x).some(z => companyPriceFor(x, z.size) > 0)).length, '#047857'], ['Costing போடாத Model', missing.length, '#b45309'], ['எச்சரிக்கை உள்ளவை', warnCount, '#dc2626']] as [string, number, string][]).map(([t, n, c]) => (
+          <div key={t} style={{ background: '#fff', border: '1px solid #e2e8f0', borderLeft: `4px solid ${c}`, borderRadius: 10, padding: '8px 12px' }}><div style={{ fontSize: 11, color: '#64748b' }}>{t}</div><div style={{ fontSize: 22, fontWeight: 800, color: c }}>{n}</div></div>
+        ))}
+      </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button type="button" style={styles.primaryBtn} onClick={() => setForm('')}>➕ புதிய Cost Sheet</button>
