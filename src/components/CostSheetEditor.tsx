@@ -17,15 +17,18 @@ import type { ShareDoc } from '../lib/share';
 /** saved time is UTC; show the local (IST) calendar day */
 const dOf = (iso?: string) => { const d = new Date(String(iso || '')); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-CA'); };
 const asArr = (v: any): any[] => { if (Array.isArray(v)) return v; try { const j = typeof v === 'string' ? JSON.parse(v) : null; return Array.isArray(j) ? j : []; } catch { return []; } };
-const rng = (vals: number[], f: (n: number) => string = n => `₹ ${money(n)}`) => {
+const rng = (vals: number[], f: (n: number) => string = n => ri(n)) => {
   const v = vals.filter(x => x > 0); if (!v.length) return '-';
-  const a = Math.min(...v), b = Math.max(...v); return a === b ? f(a) : `${f(a)} – ${f(b)}`;
+  const a = Math.min(...v), b = Math.max(...v); return a === b ? f(a) : `${f(a)}–${f(b)}`;
 };
+const ri = (n: number) => (n > 0 ? n.toLocaleString('en-IN', { maximumFractionDigits: 0 }) : '—');
+const rm = (n: number) => (n > 0 ? money(n) : '—');
 const SEG = ['#2563eb', '#f59e0b', '#10b981', '#8b5cf6', '#ec4899', '#64748b'];
-const box: CSSProperties = { border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, background: '#fff', boxShadow: '0 1px 2px rgba(15,23,42,0.05)' };
-const secT: CSSProperties = { fontWeight: 700, fontSize: 15, color: '#0f172a', marginBottom: 12, paddingBottom: 8, borderBottom: '2px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' };
+const box: CSSProperties = { border: '1px solid #e2e8f0', borderRadius: 12, padding: 14, background: '#fff', boxShadow: '0 1px 2px rgba(15,23,42,0.05)' };
+const secT: CSSProperties = { fontWeight: 700, fontSize: 15, color: '#0f172a', marginBottom: 10, paddingBottom: 6, borderBottom: '2px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' };
 const subT: CSSProperties = { fontWeight: 400, fontSize: 12, color: '#64748b' };
-const gH = (bg: string): CSSProperties => ({ ...styles.thSub, background: bg, textAlign: 'center', borderBottom: '1px solid rgba(255,255,255,0.25)' });
+const ph: CSSProperties = { background: '#1e293b', color: 'white', padding: '6px 6px', fontSize: 12, fontWeight: 600, textAlign: 'right', whiteSpace: 'nowrap', border: '1px solid rgba(255,255,255,0.12)' };
+const gH = (bg: string): CSSProperties => ({ ...ph, background: bg, textAlign: 'center' });
 
 interface CutInfo { sizes: Record<string, string[]>; rate: Record<string, { rate: number; code: string }> }
 interface FLine { name: string; stage: CostStage; rate: string; sr: Record<string, string>; open?: boolean; fresh?: boolean }
@@ -33,6 +36,10 @@ interface FSize { size: string; cons: string; cp: string; cm: string }
 
 const sheetToForm = (s: CostSheet | undefined, cut: string[]) => {
   const lines: FLine[] = (s ? s.lines : SAMPLE_LINES).map(l => ({ name: l.name, stage: l.stage, rate: String(l.rate), sr: Object.fromEntries(Object.entries(l.sizeRates || {}).map(([k, v]) => [k, String(v)])) }));
+  const added: string[] = [];
+  if (s) SAMPLE_LINES.filter(d => d.stage === 'Overhead' && ['Factory Expense', 'Office Expenses', 'Miscellaneous'].includes(d.name)).forEach(d => {
+    if (!lines.some(l => l.name.trim().toLowerCase().replace(/s$/, '').replace(/ expenses?$/, '') === d.name.toLowerCase().replace(/s$/, '').replace(/ expenses?$/, '') )) { lines.push({ name: d.name, stage: 'Overhead', rate: String(d.rate), sr: {} }); added.push(d.name); }
+  });
   let sizes: FSize[] = [];
   let legacy = false;
   if (s && s.sizes && s.sizes.length) sizes = s.sizes.map(z => ({ size: z.size, cons: String(z.consumption || ''), cp: num(z.companyPrice) > 0 ? String(z.companyPrice) : '', cm: num(z.companyMrp) > 0 ? String(z.companyMrp) : '' }));
@@ -42,7 +49,7 @@ const sheetToForm = (s: CostSheet | undefined, cut: string[]) => {
     sizes = ks.map(k => ({ size: k, cons: String(s.consumption || ''), cp: num(s.companyPrice) > 0 ? String(s.companyPrice) : '', cm: num(s.companyMrp) > 0 ? String(s.companyMrp) : '' }));
   } else sizes = cut.map(k => ({ size: k, cons: '', cp: '', cm: '' }));
   sizes.sort((a, b) => sortSizes(a.size, b.size));
-  return { lines, sizes, legacy };
+  return { lines, sizes, legacy, added };
 };
 
 function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { initialModel: string; sheets: Record<string, CostSheet>; models: string[]; cut: CutInfo; onClose: () => void; onSaved: () => void }) {
@@ -145,7 +152,7 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.75)', zIndex: 1500, display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 10, overflowY: 'auto' }}>
-      <div style={{ background: '#f8fafc', borderRadius: 12, width: '100%', maxWidth: 1180, display: 'flex', flexDirection: 'column', gap: 14, padding: 16, marginBottom: 80, position: 'relative' }}>
+      <div style={{ background: '#f8fafc', borderRadius: 12, width: '100%', maxWidth: 1360, display: 'flex', flexDirection: 'column', gap: 10, padding: 14, marginBottom: 80, position: 'relative' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <h3 style={{ margin: 0 }}>{editing ? `✏️ ${existing?.model} — Cost Sheet` : '➕ புதிய Cost Sheet'}</h3>
           <button type="button" style={styles.secondaryBtn} onClick={close}>✕ மூடு</button>
@@ -164,6 +171,7 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
           {clash && <div style={{ fontSize: 12, color: '#b45309' }}>ℹ️ இந்த Model-க்கு Cost Sheet ஏற்கனவே உள்ளது. <button type="button" style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 11 }} onClick={loadExisting}>அதை ஏற்று</button></div>}
         </div>
         </div>
+        {init.added.length > 0 && <div style={{ background: '#e0f2fe', border: '1px solid #7dd3fc', borderRadius: 8, padding: '8px 12px', fontSize: 13 }}>ℹ️ Overhead-ல் {init.added.join(', ')} இயல்பாகச் சேர்க்கப்பட்டுள்ளது (10 / 5 / 2). தேவையான மதிப்பை மாற்றிச் சேமிக்கவும்; வேண்டாத வரியை ✕ அழுத்தி நீக்கலாம்.</div>}
         {init.legacy && <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 8, padding: '8px 12px', fontSize: 13 }}>ℹ️ இது பழைய ஒற்றை-Consumption Cost Sheet. இப்போது அந்த மதிப்பு எல்லா Size-க்கும் நிரப்பப்பட்டுள்ளது. ஒவ்வொரு Size-க்கும் சரியான Consumption-ஐ மாற்றி சேமிக்கவும்.</div>}
 
         {/* 2. sizes + consumption */}
@@ -263,31 +271,34 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
             <button type="button" style={{ ...styles.secondaryBtn, fontSize: 12 }} onClick={() => setSizes(p => p.map(z => ({ ...z, cm: sysMrpFor(cur, z.size) > 0 ? String(sysMrpFor(cur, z.size)) : z.cm })))}>System MRP → Company MRP (எல்லா Size)</button>
           </div>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1080 }}>
+            <table style={{ width: '100%', minWidth: 940, borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>
+              <colgroup><col style={{ width: '6%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '9%' }} /><col style={{ width: '7%' }} /><col style={{ width: '8%' }} /><col style={{ width: '6.5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '8%' }} /><col style={{ width: '6.5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6.5%' }} /></colgroup>
               <thead>
-                <tr><th rowSpan={2} style={cth}>Size</th><th rowSpan={2} style={cth}>Costing</th>
-                  <th colSpan={3} style={gH('#2563eb')}>Price</th><th colSpan={2} style={gH('#047857')}>லாபம் (Dealer தள்ளுபடி இல்லாமல்)</th><th colSpan={3} style={gH('#0e7490')}>Dealer (−{dPctN}%)</th><th colSpan={3} style={gH('#be185d')}>MRP — சொந்த Outlet Retail</th></tr>
-                <tr style={{ background: '#1e293b', color: 'white' }}>{['System (+' + (num(pricePct) || DEF_PRICE_PCT) + '%)', 'Company', 'வித்தியாசம்', '₹ / Pc', '%', 'Dealer Price', 'லாபம் ₹', 'லாபம் %', 'System (+' + (num(mrpPct) || DEF_MRP_PCT) + '%)', 'Company', 'Mark Down %'].map(h => <th key={h} style={{ ...cth, fontSize: 11 }}>{h}</th>)}</tr>
+                <tr><th rowSpan={2} style={{ ...ph, textAlign: 'left' }}>Size</th><th rowSpan={2} style={ph}>Costing ₹</th>
+                  <th colSpan={3} style={gH('#2563eb')}>Price ₹</th><th colSpan={2} style={gH('#047857')}>லாபம் (Dealer இல்லாமல்)</th><th colSpan={3} style={gH('#0e7490')}>Dealer (−{dPctN}%)</th><th colSpan={3} style={gH('#be185d')}>MRP ₹ (Outlet Retail)</th></tr>
+                <tr>{['System +' + (num(pricePct) || DEF_PRICE_PCT) + '%', 'Company', '± வித்.', '₹ / Pc', '%', 'Price ₹', 'லாபம் ₹', 'லாபம் %', 'System +' + (num(mrpPct) || DEF_MRP_PCT) + '%', 'Company', 'Mark Down'].map(h => <th key={h} style={{ ...ph, fontSize: 11 }}>{h}</th>)}</tr>
               </thead>
               <tbody>{sizes.map((z, zi) => {
                 const c = totalCostFor(cur, z.size), sp = sysPriceFor(cur, z.size), sm = sysMrpFor(cur, z.size), cp = num(z.cp), cm = num(z.cm), dp = dealerPriceFor(cur, z.size);
                 const mp = marginPct(cp, c), dm = marginPct(dp, c), bg = (cp > 0 && cp < c) || (dp > 0 && dp < c) ? '#fee2e2' : cp > 0 && (mp < minM || dm < minM) ? '#fef3c7' : zi % 2 ? '#f8fafc' : 'transparent';
                 const diff = sp > 0 && cp > 0 ? cp - sp : null;
+                const pd: CSSProperties = { padding: '5px 6px', textAlign: 'right', whiteSpace: 'nowrap', borderBottom: '1px solid #e2e8f0' };
+                const pin = (v: string, f: (x: string) => void) => <input type="number" min="0" step="any" value={v} onChange={e => f(e.target.value)} style={{ ...inp, width: '100%', height: 28, padding: '2px 6px', fontSize: 12.5, textAlign: 'right' }} />;
                 return (
-                  <tr key={z.size} style={{ borderBottom: '1px solid #e2e8f0', background: bg }}>
-                    <td style={ctd}><b>{z.size}</b></td>
-                    <td style={ctd}>₹ {money(c)}</td>
-                    <td style={ctd}>{nz(sp)}</td>
-                    <td style={ctd}>{numIn(z.cp, v => upSize(z.size, { cp: v }), '', 96)}</td>
-                    <td style={{ ...ctd, color: diff === null || diff === 0 ? '#64748b' : diff > 0 ? '#059669' : '#dc2626', fontWeight: 'bold' }}>{diff === null ? '—' : `${diff > 0 ? '+' : ''}₹ ${money(diff)}`}</td>
-                    <td style={ctd}>{cp > 0 ? `₹ ${money(cp - c)}` : '—'}</td>
-                    <td style={ctd}><b>{cp > 0 ? `${mp.toFixed(1)}%` : '—'}</b></td>
-                    <td style={ctd}><b>{nz(dp)}</b></td>
-                    <td style={ctd}>{dp > 0 ? `₹ ${money(dp - c)}` : '—'}</td>
-                    <td style={ctd}><b>{dp > 0 ? `${dm.toFixed(1)}%` : '—'}</b></td>
-                    <td style={ctd}>{nz(sm)}</td>
-                    <td style={ctd}>{numIn(z.cm, v => upSize(z.size, { cm: v }), '', 96)}</td>
-                    <td style={ctd}>{cp > 0 && cm > 0 ? `${markDownPct(cp, cm).toFixed(1)}%` : '—'}</td>
+                  <tr key={z.size} style={{ background: bg }}>
+                    <td style={{ ...pd, textAlign: 'left', fontWeight: 700 }}>{z.size}</td>
+                    <td style={pd}>{rm(c)}</td>
+                    <td style={pd}>{ri(sp)}</td>
+                    <td style={pd}>{pin(z.cp, v => upSize(z.size, { cp: v }))}</td>
+                    <td style={{ ...pd, color: diff === null || diff === 0 ? '#64748b' : diff > 0 ? '#059669' : '#dc2626', fontWeight: 700 }}>{diff === null ? '—' : `${diff > 0 ? '+' : ''}${diff}`}</td>
+                    <td style={pd}>{cp > 0 ? money(cp - c) : '—'}</td>
+                    <td style={{ ...pd, fontWeight: 700 }}>{cp > 0 ? `${mp.toFixed(1)}%` : '—'}</td>
+                    <td style={{ ...pd, fontWeight: 700 }}>{ri(dp)}</td>
+                    <td style={pd}>{dp > 0 ? money(dp - c) : '—'}</td>
+                    <td style={{ ...pd, fontWeight: 700 }}>{dp > 0 ? `${dm.toFixed(1)}%` : '—'}</td>
+                    <td style={pd}>{ri(sm)}</td>
+                    <td style={pd}>{pin(z.cm, v => upSize(z.size, { cm: v }))}</td>
+                    <td style={pd}>{cp > 0 && cm > 0 ? `${markDownPct(cp, cm).toFixed(1)}%` : '—'}</td>
                   </tr>
                 );
               })}</tbody>
@@ -300,13 +311,8 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
 
         {/* 3. cut to pack */}
         <div style={box}>
-          <div style={secT}><span>⑤ 🧵 Cut to Pack வரிகள்</span><span style={subT}>₹ / Pc — எல்லா Size-க்கும் பொது; 📏 அழுத்தி ஒரு Size-க்கு மட்டும் மாற்று rate</span></div>
-          <div style={{ border: '2px dashed #93c5fd', background: '#eff6ff', borderRadius: 8, padding: 10, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, alignItems: 'end', marginBottom: 10 }}>
-            <Field label="➕ புதிய வரி (எ.கா. Zip, Hook)"><input list="cost-line-names" value={newName} onChange={e => setNewName(e.target.value)} style={inp} placeholder="Zip" /><datalist id="cost-line-names">{Array.from(new Set([...SAMPLE_LINES.map(l => l.name), ...Object.values(sheets).flatMap(sh => sh.lines.map(l => l.name))])).map(n => <option key={n} value={n} />)}</datalist></Field>
-            <Field label="Stage"><select value={newStage} onChange={e => setNewStage(e.target.value as CostStage)} style={inp}>{COST_STAGES.map(st => <option key={st}>{st}</option>)}</select></Field>
-            <Field label="₹ / Pc">{numIn(newRate, setNewRate)}</Field>
-            <button type="button" style={styles.primaryBtn} onClick={addLine}>+ சேர்</button>
-          </div>
+          <div style={secT}><span>⑤ 🧵 Cut to Pack வரிகள்</span><span style={subT}>₹ / Pc — எல்லா Size-க்கும் பொது • 📏 = ஒரு Size-க்கு மட்டும் மாற்று rate • புதிய வரிக்கு அந்த Stage-ன் "+ வரி"</span></div>
+          <datalist id="cost-line-names">{Array.from(new Set([...SAMPLE_LINES.map(l => l.name), ...Object.values(sheets).flatMap(sh => sh.lines.map(l => l.name))])).map(n => <option key={n} value={n} />)}</datalist>
           {COST_STAGES.map(st => {
             const idxs = lines.map((l, i) => ({ l, i })).filter(x => x.l.stage === st);
             const isOpen = !!openSt[st];
@@ -327,8 +333,7 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
                       return (
                         <div key={i} style={{ borderBottom: '1px solid #f1f5f9', padding: '4px 0', background: l.fresh ? '#f0fdf4' : 'transparent' }}>
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                            <input value={l.name} autoFocus={!!l.fresh} placeholder="வரியின் பெயர்" onChange={e => setLine(i, { name: e.target.value })} style={{ ...inp, flex: 1, minWidth: 120 }} />
-                            <select value={l.stage} onChange={e => setLine(i, { stage: e.target.value as CostStage })} style={{ ...inp, width: 104 }}>{COST_STAGES.map(x => <option key={x}>{x}</option>)}</select>
+                            <input list="cost-line-names" value={l.name} autoFocus={!!l.fresh} placeholder="வரியின் பெயர்" onChange={e => setLine(i, { name: e.target.value })} style={{ ...inp, flex: 1, minWidth: 120 }} />
                             <input type="number" min="0" step="any" value={l.rate} onChange={e => setLine(i, { rate: e.target.value })} style={{ ...inp, width: 80 }} />
                             <button type="button" title="Size வாரி மாற்று rate" style={{ ...styles.secondaryBtn, padding: '4px 8px', background: hasOv ? '#fef3c7' : 'transparent' }} onClick={() => setLine(i, { open: !l.open })}>📏</button>
                             <button type="button" style={{ ...styles.dangerBtn, padding: '4px 8px' }} onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button>
@@ -431,30 +436,36 @@ function PricePanel({ rows, picked, onSaved }: { rows: CostSheet[]; picked: stri
         <button type="button" style={styles.secondaryBtn} onClick={() => copySys('cm')}>System → Company MRP</button>
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1200 }}>
-          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Model', 'Size', 'Costing', 'System Price', 'Company Price', 'லாபம் ₹', 'லாபம் %', 'Dealer Price', 'Dealer லாபம் ₹', 'Dealer லாபம் %', 'System MRP', 'Company MRP', 'Mark Down %'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+        <table style={{ width: '100%', minWidth: 980, borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>
+          <colgroup><col style={{ width: '14%' }} /><col style={{ width: '5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '6.5%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '6%' }} /><col style={{ width: '6.5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '6%' }} /><col style={{ width: '6.5%' }} /><col style={{ width: '8.5%' }} /><col style={{ width: '6%' }} /></colgroup>
+          <thead>
+            <tr><th rowSpan={2} style={{ ...ph, textAlign: 'left' }}>Model</th><th rowSpan={2} style={{ ...ph, textAlign: 'left' }}>Size</th><th rowSpan={2} style={ph}>Costing ₹</th><th colSpan={2} style={gH('#2563eb')}>Price ₹</th><th colSpan={2} style={gH('#047857')}>லாபம் (Dealer இல்லாமல்)</th><th colSpan={3} style={gH('#0e7490')}>Dealer</th><th colSpan={3} style={gH('#be185d')}>MRP ₹ (Outlet Retail)</th></tr>
+            <tr>{['System', 'Company', '₹ / Pc', '%', 'Price ₹', 'லாபம் ₹', 'லாபம் %', 'System', 'Company', 'Mark Down'].map(h => <th key={h} style={{ ...ph, fontSize: 11 }}>{h}</th>)}</tr>
+          </thead>
           <tbody>
-            {rows.length === 0 && <tr><td style={styles.td} colSpan={13}>Cost Sheet இல்லை.</td></tr>}
-            {rows.flatMap(s => sheetSizes(s).map((z, zi) => {
+            {rows.length === 0 && <tr><td style={{ padding: 10 }} colSpan={13}>Cost Sheet இல்லை.</td></tr>}
+            {rows.flatMap((s, si) => sheetSizes(s).map((z, zi) => {
               const c = totalCostFor(s, z.size), sp = sysPriceFor(s, z.size), sm = sysMrpFor(s, z.size), ed = editable(s);
               const cp = num(val(s, z.size, 'cp')), cm = num(val(s, z.size, 'cm')), dp = cp > 0 ? Math.round(cp * (1 - dealerPctOf(s) / 100)) : 0;
               const min = num(s.minMarginPct) > 0 ? num(s.minMarginPct) : DEFAULT_MIN_MARGIN;
               const bad = (cp > 0 && cp < c) || (dp > 0 && dp < c), thin = cp > 0 && (marginPct(cp, c) < min || marginPct(dp, c) < min);
+              const pd: CSSProperties = { padding: '5px 6px', textAlign: 'right', whiteSpace: 'nowrap', borderBottom: '1px solid #e2e8f0', borderTop: zi === 0 ? '2px solid #cbd5e1' : undefined };
+              const pin = (v: string, f: (x: string) => void) => <input type="number" min="0" step="any" value={v} onChange={e => f(e.target.value)} style={{ ...styles.input, width: '100%', height: 28, padding: '2px 6px', fontSize: 12.5, textAlign: 'right', boxSizing: 'border-box' }} />;
               return (
-                <tr key={s.model + z.size} style={{ borderBottom: '1px solid #e2e8f0', background: bad ? '#fee2e2' : thin ? '#fef3c7' : 'transparent' }}>
-                  <td style={styles.td}>{zi === 0 ? <b>{s.model}</b> : ''}</td>
-                  <td style={styles.td}>{z.size === 'ALL' ? <span style={{ color: '#b45309' }} title="பழைய ஒற்றை Consumption — ✏️ Edit செய்து Size வாரி அமைக்கவும்">ஒற்றை</span> : z.size}</td>
-                  <td style={styles.td}>₹ {money(c)}</td>
-                  <td style={styles.td}>{nzv(sp)}</td>
-                  <td style={styles.td}>{ed ? small(val(s, z.size, 'cp'), v => setDraft(x => ({ ...x, [key(s, z.size, 'cp')]: v })), 90) : nzv(cp)}</td>
-                  <td style={styles.td}>{cp > 0 ? `₹ ${money(cp - c)}` : '—'}</td>
-                  <td style={styles.td}><b>{cp > 0 ? `${marginPct(cp, c).toFixed(1)}%` : '—'}</b></td>
-                  <td style={styles.td}><b>{nzv(dp)}</b></td>
-                  <td style={styles.td}>{dp > 0 ? `₹ ${money(dp - c)}` : '—'}</td>
-                  <td style={styles.td}><b>{dp > 0 ? `${marginPct(dp, c).toFixed(1)}%` : '—'}</b></td>
-                  <td style={styles.td}>{nzv(sm)}</td>
-                  <td style={styles.td}>{ed ? small(val(s, z.size, 'cm'), v => setDraft(x => ({ ...x, [key(s, z.size, 'cm')]: v })), 90) : nzv(cm)}</td>
-                  <td style={styles.td}>{cp > 0 && cm > 0 ? `${markDownPct(cp, cm).toFixed(1)}%` : '—'}</td>
+                <tr key={s.model + z.size} style={{ background: bad ? '#fee2e2' : thin ? '#fef3c7' : si % 2 ? '#f8fafc' : 'transparent' }}>
+                  <td style={{ ...pd, textAlign: 'left', fontWeight: 700, whiteSpace: 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }} title={s.model}>{zi === 0 ? s.model : ''}</td>
+                  <td style={{ ...pd, textAlign: 'left' }}>{z.size === 'ALL' ? <span style={{ color: '#b45309' }} title="பழைய ஒற்றை Consumption — ✏️ Edit செய்து Size வாரி அமைக்கவும்">ஒற்றை</span> : z.size}</td>
+                  <td style={pd}>{rm(c)}</td>
+                  <td style={pd}>{ri(sp)}</td>
+                  <td style={pd}>{ed ? pin(val(s, z.size, 'cp'), v => setDraft(x => ({ ...x, [key(s, z.size, 'cp')]: v }))) : ri(cp)}</td>
+                  <td style={pd}>{cp > 0 ? money(cp - c) : '—'}</td>
+                  <td style={{ ...pd, fontWeight: 700 }}>{cp > 0 ? `${marginPct(cp, c).toFixed(1)}%` : '—'}</td>
+                  <td style={{ ...pd, fontWeight: 700 }}>{ri(dp)}</td>
+                  <td style={pd}>{dp > 0 ? money(dp - c) : '—'}</td>
+                  <td style={{ ...pd, fontWeight: 700 }}>{dp > 0 ? `${marginPct(dp, c).toFixed(1)}%` : '—'}</td>
+                  <td style={pd}>{ri(sm)}</td>
+                  <td style={pd}>{ed ? pin(val(s, z.size, 'cm'), v => setDraft(x => ({ ...x, [key(s, z.size, 'cm')]: v }))) : ri(cm)}</td>
+                  <td style={pd}>{cp > 0 && cm > 0 ? `${markDownPct(cp, cm).toFixed(1)}%` : '—'}</td>
                 </tr>
               );
             }))}
@@ -557,53 +568,54 @@ export default function CostSheetEditor() {
   const minOf = (s: CostSheet) => { const v = sheetSizes(s).map(z => marginPct(companyPriceFor(s, z.size), totalCostFor(s, z.size))).filter(x => x > 0); return v.length ? Math.min(...v) : 0; };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      {missing.length > 0 && (
-        <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '8px', padding: '10px 14px', fontSize: '13px' }}>
-          ⚠️ Costing போடாத Model: {missing.map(m => <button key={m} type="button" onClick={() => setForm(m)} style={{ ...styles.secondaryBtn, margin: '2px 4px', padding: '4px 10px' }}>{m}</button>)}
-        </div>
-      )}
-      {warnCount > 0 && <div style={{ background: '#fff7ed', border: '1px solid #fdba74', borderRadius: 8, padding: '8px 14px', fontSize: 13 }}>⚠️ {warnCount} Model-ல் எச்சரிக்கை உள்ளது (நஷ்டம் / குறைந்த லாபம் / Price இல்லை / Cloth Rate மாற்றம்). பட்டியலில் விவரம் பாருங்கள்.</div>}
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-        {([['Cost Sheet உள்ள Model', all.length, '#2563eb'], ['Company Price நிர்ணயித்தவை', all.filter(x => sheetSizes(x).some(z => companyPriceFor(x, z.size) > 0)).length, '#047857'], ['Costing போடாத Model', missing.length, '#b45309'], ['எச்சரிக்கை உள்ளவை', warnCount, '#dc2626']] as [string, number, string][]).map(([t, n, c]) => (
-          <div key={t} style={{ background: '#fff', border: '1px solid #e2e8f0', borderLeft: `4px solid ${c}`, borderRadius: 10, padding: '8px 12px' }}><div style={{ fontSize: 11, color: '#64748b' }}>{t}</div><div style={{ fontSize: 22, fontWeight: 800, color: c }}>{n}</div></div>
-        ))}
-      </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button type="button" style={styles.primaryBtn} onClick={() => setForm('')}>➕ புதிய Cost Sheet</button>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Model தேடு" style={{ ...styles.input, width: 190 }} />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Model தேடு" style={{ ...styles.input, width: 180, height: 38, padding: '6px 10px' }} />
           <button type="button" disabled={pick.length < 2} style={{ ...styles.secondaryBtn, opacity: pick.length < 2 ? 0.5 : 1 }} onClick={() => setCmp(true)}>⚖️ ஒப்பிடு ({pick.length}/3)</button>
         </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {([['Cost Sheet', all.length, '#2563eb'], ['Price நிர்ணயம்', all.filter(x => sheetSizes(x).some(z => companyPriceFor(x, z.size) > 0)).length, '#047857'], ['Costing இல்லை', missing.length, '#b45309'], ['⚠️ எச்சரிக்கை', warnCount, '#dc2626']] as [string, number, string][]).map(([t, n, c]) => (
+            <span key={t} style={{ background: '#fff', border: `1px solid ${c}55`, color: c, borderRadius: 999, padding: '4px 12px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>{t}: <b style={{ fontSize: 14 }}>{n}</b></span>
+          ))}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+        {missing.length > 0 ? (
+          <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 8, padding: '4px 10px', fontSize: 12, display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
+            <span>⚠️ Costing போடாத Model:</span>{missing.map(m => <button key={m} type="button" onClick={() => setForm(m)} style={{ ...styles.secondaryBtn, padding: '2px 9px', fontSize: 12 }}>{m}</button>)}
+          </div>
+        ) : <span />}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span style={{ fontSize: 12, color: '#64748b' }}>📋 Price List:</span><ShareBar compact doc={priceDoc} disabled={priceDoc.rows.length === 0} />
-          <span style={{ fontSize: 12, color: '#64748b' }}>🤝 Dealer List:</span><ShareBar compact doc={dealerDoc} disabled={dealerDoc.rows.length === 0} />
+          <span style={{ fontSize: 12, color: '#64748b' }}>📋 Price List</span><ShareBar compact doc={priceDoc} disabled={priceDoc.rows.length === 0} />
+          <span style={{ fontSize: 12, color: '#64748b' }}>🤝 Dealer List</span><ShareBar compact doc={dealerDoc} disabled={dealerDoc.rows.length === 0} />
         </div>
       </div>
 
       <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1200 }}>
-          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['', 'S.No', 'Model', 'Size', 'Costing', 'System Price', 'Company Price', 'Dealer Price', 'System MRP', 'Company MRP', 'எச்சரிக்கை', 'தேதி', ''].map((h, i) => <th key={i} style={styles.thSub}>{h}</th>)}</tr></thead>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>
+          <thead><tr>{[['', 'center'], ['#', 'center'], ['Model', 'left'], ['Size', 'left'], ['Costing ₹', 'right'], ['System ₹', 'right'], ['Company ₹', 'right'], ['Dealer ₹', 'right'], ['Sys MRP', 'right'], ['Co. MRP', 'right'], ['எச்சரிக்கை', 'left'], ['தேதி', 'center'], ['', 'center']].map(([h, al], i) => <th key={i} style={{ ...ph, textAlign: al as any }}>{h}</th>)}</tr></thead>
           <tbody>
-            {sorted.length === 0 && <tr><td style={styles.td} colSpan={13}>{all.length ? 'தேடலுக்கு பொருந்தும் Model இல்லை.' : 'இன்னும் Cost Sheet இல்லை — "➕ புதிய Cost Sheet" அழுத்தவும்.'}</td></tr>}
+            {sorted.length === 0 && <tr><td style={{ padding: 12 }} colSpan={13}>{all.length ? 'தேடலுக்கு பொருந்தும் Model இல்லை.' : 'இன்னும் Cost Sheet இல்லை — "➕ புதிய Cost Sheet" அழுத்தவும்.'}</td></tr>}
             {sorted.map((s, idx) => {
               const w = warnOf(s);
+              const td: CSSProperties = { padding: '6px 8px', borderBottom: '1px solid #e2e8f0', whiteSpace: 'nowrap', textAlign: 'right' };
               return (
-                <tr key={s.model} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                  <td style={styles.td}><input type="checkbox" checked={pick.includes(s.model)} onChange={() => togglePick(s.model)} title="ஒப்பிட" /></td>
-                  <td style={styles.td}>{idx + 1}</td>
-                  <td style={styles.td}><b>{s.model}</b></td>
-                  <td style={styles.td}>{s.sizes && s.sizes.length ? sizesOf(s).join(' ') : <span style={{ color: '#b45309' }} title="பழைய ஒற்றை Consumption — Edit செய்து Size வாரி மாற்றவும்">ஒற்றை</span>}</td>
-                  <td style={styles.td}><b>{rng(col(s, totalCostFor))}</b></td>
-                  <td style={styles.td}>{rng(col(s, sysPriceFor))}</td>
-                  <td style={styles.td}>{rng(col(s, companyPriceFor))}</td>
-                  <td style={styles.td}>{rng(col(s, dealerPriceFor))}</td>
-                  <td style={styles.td}>{rng(col(s, sysMrpFor))}</td>
-                  <td style={styles.td}>{rng(col(s, companyMrpFor))}</td>
-                  <td style={{ ...styles.td, fontSize: 11, color: '#b45309', maxWidth: 220 }}>{w.length ? w.map((x, i) => <div key={i}>⚠️ {x}</div>) : <span style={{ color: '#059669' }}>✓</span>}</td>
-                  <td style={styles.td}>{s.updated ? fmtDate(dOf(s.updated)) : '-'}</td>
-                  <td style={styles.td}><button type="button" title="பார்க்க" style={styles.secondaryBtn} onClick={() => setView(s)}>👁️</button> <button type="button" title="திருத்த" style={styles.secondaryBtn} onClick={() => setForm(s.model)}>✏️</button> <button type="button" style={styles.dangerBtn} onClick={() => del(s.model)}>🗑️</button></td>
+                <tr key={s.model} style={{ background: idx % 2 ? '#f8fafc' : 'transparent' }}>
+                  <td style={{ ...td, textAlign: 'center' }}><input type="checkbox" checked={pick.includes(s.model)} onChange={() => togglePick(s.model)} title="ஒப்பிட" /></td>
+                  <td style={{ ...td, textAlign: 'center' }}>{idx + 1}</td>
+                  <td style={{ ...td, textAlign: 'left', whiteSpace: 'normal', fontWeight: 700, minWidth: 150 }}>{s.model}</td>
+                  <td style={{ ...td, textAlign: 'left', maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis' }} title={sizesOf(s).join(' ')}>{s.sizes && s.sizes.length ? sizesOf(s).join(' ') : <span style={{ color: '#b45309' }} title="பழைய ஒற்றை Consumption — ✏️ Edit செய்து Size வாரி மாற்றவும்">ஒற்றை</span>}</td>
+                  <td style={{ ...td, fontWeight: 700 }}>{rng(col(s, totalCostFor), n => money(n))}</td>
+                  <td style={td}>{rng(col(s, sysPriceFor))}</td>
+                  <td style={td}>{rng(col(s, companyPriceFor))}</td>
+                  <td style={td}>{rng(col(s, dealerPriceFor))}</td>
+                  <td style={td}>{rng(col(s, sysMrpFor))}</td>
+                  <td style={td}>{rng(col(s, companyMrpFor))}</td>
+                  <td style={{ ...td, textAlign: 'left', fontSize: 11, color: '#b45309', maxWidth: 190, overflow: 'hidden', textOverflow: 'ellipsis' }} title={w.join('\n')}>{w.length ? `⚠️ ${w[0]}${w.length > 1 ? ` (+${w.length - 1})` : ''}` : <span style={{ color: '#059669' }}>✓</span>}</td>
+                  <td style={{ ...td, textAlign: 'center' }}>{s.updated ? fmtDate(dOf(s.updated)) : '-'}</td>
+                  <td style={{ ...td, textAlign: 'center' }}><span style={{ display: 'inline-flex', gap: 4 }}><button type="button" title="பார்க்க" style={{ ...styles.secondaryBtn, padding: '3px 7px' }} onClick={() => setView(s)}>👁️</button><button type="button" title="திருத்த" style={{ ...styles.secondaryBtn, padding: '3px 7px' }} onClick={() => setForm(s.model)}>✏️</button><button type="button" title="நீக்க" style={{ ...styles.dangerBtn, padding: '3px 7px' }} onClick={() => del(s.model)}>🗑️</button></span></td>
                 </tr>
               );
             })}
@@ -646,30 +658,36 @@ export default function CostSheetEditor() {
 
       {view && (
         <div onClick={() => setView(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.75)', zIndex: 1600, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: 14 }}>
-          <div onClick={e => e.stopPropagation()} style={{ background: 'white', borderRadius: 10, padding: 16, maxWidth: 860, width: '100%', maxHeight: '88vh', overflow: 'auto', textAlign: 'left' }}>
-            <h4 style={{ margin: '0 0 8px 0' }}>👁️ {view.model} — Cost Sheet</h4>
-            <div style={{ fontSize: 13, marginBottom: 8 }}>Cloth Rate: <b>₹ {money(view.clothRate)} / M</b>{view.updated && <span style={{ color: '#64748b' }}> • கடைசி மாற்றம்: {fmtDate(dOf(view.updated))}</span>}</div>
-            <div style={{ overflowX: 'auto', marginBottom: 10 }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
-                <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Size', 'M / Pc', 'Cloth', 'Cut to Pack', 'Costing', 'Sys Price', 'Co. Price', 'Dealer', 'Sys MRP', 'Co. MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
-                <tbody>{sheetSizes(view).map(z => (
-                  <tr key={z.size} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                    <td style={styles.td}><b>{z.size}</b></td><td style={styles.td}>{money(consFor(view, z.size))}</td><td style={styles.td}>₹ {money(clothCostFor(view, z.size))}</td><td style={styles.td}>₹ {money(cutToPackFor(view, z.size))}</td>
-                    <td style={styles.td}><b>₹ {money(totalCostFor(view, z.size))}</b></td><td style={styles.td}>{sysPriceFor(view, z.size) || '-'}</td><td style={styles.td}>{companyPriceFor(view, z.size) || '-'}</td><td style={styles.td}>{dealerPriceFor(view, z.size) || '-'}</td><td style={styles.td}>{sysMrpFor(view, z.size) || '-'}</td><td style={styles.td}>{companyMrpFor(view, z.size) || '-'}</td>
-                  </tr>))}</tbody>
-              </table>
+          <div onClick={e => e.stopPropagation()} style={{ background: 'white', borderRadius: 12, padding: 16, maxWidth: 1000, width: '100%', maxHeight: '90vh', overflow: 'auto', textAlign: 'left' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+              <h4 style={{ margin: 0 }}>👁️ {view.model} — Cost Sheet</h4>
+              <span style={{ fontSize: 12, color: '#64748b' }}>Cloth Rate <b style={{ color: '#0f172a' }}>₹ {money(view.clothRate)} / M</b>{view.updated && <> • கடைசி மாற்றம்: {fmtDate(dOf(view.updated))}</>}</span>
             </div>
-            {COST_STAGES.map(st => {
-              const ls = view.lines.filter(l => l.stage === st);
-              if (ls.length === 0) return null;
-              return (
-                <div key={st} style={{ marginBottom: 8 }}>
-                  <div style={{ background: '#e2e8f0', padding: '4px 8px', fontWeight: 'bold', fontSize: 13, display: 'flex', justifyContent: 'space-between' }}><span>{st}</span><span>₹ {money(ls.reduce((a, l) => a + lineRate(l), 0))}</span></div>
-                  {ls.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 8px', fontSize: 13, borderBottom: '1px solid #f1f5f9' }}><span>{l.name}{l.sizeRates && Object.keys(l.sizeRates).length > 0 && <span style={{ color: '#b45309', fontSize: 11 }}> (Size மாற்று: {Object.entries(l.sizeRates).map(([k, x]) => `${k} ₹${x}`).join(', ')})</span>}</span><span>₹ {money(num(l.rate))}</span></div>)}
-                </div>
-              );
-            })}
-            <div style={{ marginTop: 10 }}><ShareBar compact doc={viewDoc(view)} onClose={() => setView(null)} /></div>
+            <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: 12.5, fontVariantNumeric: 'tabular-nums', marginBottom: 12 }}>
+              <thead><tr>{['Size', 'M / Pc', 'Cloth ₹', 'Cut-Pack ₹', 'Costing ₹', 'Sys Price', 'Co. Price', 'Dealer', 'Sys MRP', 'Co. MRP'].map((h, i) => <th key={h} style={{ ...ph, textAlign: i === 0 ? 'left' : 'right' }}>{h}</th>)}</tr></thead>
+              <tbody>{sheetSizes(view).map((z, zi) => {
+                const pd: CSSProperties = { padding: '5px 6px', textAlign: 'right', whiteSpace: 'nowrap', borderBottom: '1px solid #e2e8f0', background: zi % 2 ? '#f8fafc' : 'transparent' };
+                return (
+                  <tr key={z.size}>
+                    <td style={{ ...pd, textAlign: 'left', fontWeight: 700 }}>{z.size}</td><td style={pd}>{money(consFor(view, z.size))}</td><td style={pd}>{money(clothCostFor(view, z.size))}</td><td style={pd}>{money(cutToPackFor(view, z.size))}</td>
+                    <td style={{ ...pd, fontWeight: 700 }}>{money(totalCostFor(view, z.size))}</td><td style={pd}>{ri(sysPriceFor(view, z.size))}</td><td style={pd}>{ri(companyPriceFor(view, z.size))}</td><td style={pd}>{ri(dealerPriceFor(view, z.size))}</td><td style={pd}>{ri(sysMrpFor(view, z.size))}</td><td style={pd}>{ri(companyMrpFor(view, z.size))}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
+              {COST_STAGES.map(st => {
+                const ls = view.lines.filter(l => l.stage === st);
+                if (ls.length === 0) return null;
+                return (
+                  <div key={st} style={{ border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+                    <div style={{ background: '#e2e8f0', padding: '4px 10px', fontWeight: 700, fontSize: 12.5, display: 'flex', justifyContent: 'space-between' }}><span>{st}</span><span>₹ {money(ls.reduce((a, l) => a + lineRate(l), 0))}</span></div>
+                    {ls.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '2px 10px', fontSize: 12, borderBottom: '1px solid #f1f5f9' }}><span>{l.name}{l.sizeRates && Object.keys(l.sizeRates).length > 0 && <span style={{ color: '#b45309', fontSize: 10.5 }}> ({Object.entries(l.sizeRates).map(([k, x]) => `${k} ₹${x}`).join(', ')})</span>}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{money(num(l.rate))}</span></div>)}
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ marginTop: 12 }}><ShareBar compact doc={viewDoc(view)} onClose={() => setView(null)} /></div>
           </div>
         </div>
       )}

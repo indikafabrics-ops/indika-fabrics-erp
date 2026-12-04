@@ -35,7 +35,8 @@ export const SAMPLE_LINES: CostLine[] = [
   ['Button & Kaja', 'Stitching', 7.5], ['Zip', 'Stitching', 0], ['Canvass', 'Stitching', 3], ['Lace', 'Stitching', 0], ['Piping', 'Stitching', 2], ['Plain Cloth', 'Stitching', 0], ['Elastic / Embroid', 'Stitching', 3],
   ['Trimming & Q.C', 'QC Check', 2], ['Ironing', 'QC Check', 3],
   ['Tag', 'Packing', 1], ['Tag Rope', 'Packing', 0.2], ['Cover', 'Packing', 1.5], ['Card', 'Packing', 1], ['Carton Box', 'Packing', 1], ['Packing Kistan', 'Packing', 0.5],
-  ['E.B & Rent', 'Overhead', 2], ['Labour Welfare', 'Overhead', 2], ['Freight', 'Overhead', 2]
+  ['E.B & Rent', 'Overhead', 2], ['Labour Welfare', 'Overhead', 2], ['Freight', 'Overhead', 2],
+  ['Factory Expense', 'Overhead', 10], ['Office Expenses', 'Overhead', 5], ['Miscellaneous', 'Overhead', 2]
 ].map(([name, stage, rate]) => ({ name: name as string, stage: stage as CostStage, rate: rate as number }));
 
 export async function loadCostSheets(): Promise<Record<string, CostSheet>> {
