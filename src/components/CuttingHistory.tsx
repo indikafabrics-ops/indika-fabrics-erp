@@ -24,15 +24,15 @@ export async function startedReasons(code: string): Promise<string[]> {
   try {
     const like = `${code}%`;
     const q = (t: string, cols: string): any => (supabase.from(t) as any).select(cols).like('batch_code', like);
-    const [tl, wip, rs, tr] = await Promise.all([q('pommys_tailor_ledger', 'batch_code'), q('pommys_production_wip', 'batch_code,current_status'), q('pommys_ready_stock', 'batch_code'), q('pommys_showroom_transfers', 'batch_code')]);
-    if (tl.error || wip.error || rs.error || tr.error) return [tr('சரிபார்க்க முடியவில்லை — பின்னர் முயலவும்', 'Could not verify — try again later')];
+    const [tl, wip, rs, trq] = await Promise.all([q('pommys_tailor_ledger', 'batch_code'), q('pommys_production_wip', 'batch_code,current_status'), q('pommys_ready_stock', 'batch_code'), q('pommys_showroom_transfers', 'batch_code')]);
+    if (tl.error || wip.error || rs.error || trq.error) return [tr('சரிபார்க்க முடியவில்லை — பின்னர் முயலவும்', 'Could not verify — try again later')];
     const mine = (rows: any[] | null) => (rows || []).filter(r => baseBatchCode(String(r.batch_code)) === code);
     const out: string[] = [];
     if (mine(tl.data).length) out.push(tr(`தையல்காரர் லெட்ஜரில் ${mine(tl.data).length} பதிவு (தையல்காரருக்குக் கொடுக்கப்பட்டுள்ளது)`, `${mine(tl.data).length} record(s) in the Tailor Ledger (issued to a tailor)`));
     const w = mine(wip.data);
     if (w.some((x: any) => x.current_status !== 'Cutting' || String(x.batch_code) !== code) || w.length > 1) out.push(tr('புரொடக்ஷனில் கட்டிங் நிலையைத் தாண்டிவிட்டது / பிரிக்கப்பட்டுள்ளது', 'Moved past the Cutting stage in Production / split'));
     if (mine(rs.data).length) out.push(tr('ரெடி ஸ்டாக்கில் பதிவு உள்ளது', 'Has a record in Ready Stock'));
-    if (mine(tr.data).length) out.push(tr('ஷோரூம் டிரான்ஸ்ஃபர் உள்ளது', 'Has a Showroom Transfer'));
+    if (mine(trq.data).length) out.push(tr('ஷோரூம் டிரான்ஸ்ஃபர் உள்ளது', 'Has a Showroom Transfer'));
     return out;
   } catch { return [tr('சரிபார்க்க முடியவில்லை — பின்னர் முயலவும்', 'Could not verify — try again later')]; }
 }

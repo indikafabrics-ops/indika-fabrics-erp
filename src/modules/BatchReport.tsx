@@ -62,7 +62,7 @@ const asArr = (v: any): any[] => { if (Array.isArray(v)) return v; try { const p
 export default function BatchReport() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [data, setData] = useState<{ cut: any[]; wip: any[]; tl: any[]; ready: any[]; tr: any[]; ex: any[]; tx: TailorStore | null; names: Record<string, string>; slips: PackingSlip[]; stock: any[]; sheets: Record<string, CostSheet>; dm: Record<string, DesignInfo> } | null>(null);
+  const [data, setData] = useState<{ cut: any[]; wip: any[]; tl: any[]; ready: any[]; trf: any[]; ex: any[]; tx: TailorStore | null; names: Record<string, string>; slips: PackingSlip[]; stock: any[]; sheets: Record<string, CostSheet>; dm: Record<string, DesignInfo> } | null>(null);
   const [q, setQ] = useState('');
   const [onlyDiff, setOnlyDiff] = useState(false);
   const [open, setOpen] = useState('');
@@ -74,7 +74,7 @@ export default function BatchReport() {
     setLoading(true); setError('');
     try {
       const safe = <T,>(p: Promise<T>, d: T) => p.catch(() => d);
-      const [cut, wip, tl, ready, tr, ex, tx, names, slips, stock, sheets, dm] = await Promise.all([
+      const [cut, wip, tl, ready, trf, ex, tx, names, slips, stock, sheets, dm] = await Promise.all([
         fetchAll('pommys_cutting_batches', '*', undefined, 'batch_code'),
         fetchAll('pommys_production_wip', '*'),
         safe(fetchAll('pommys_tailor_ledger', '*'), [] as any[]),
@@ -88,14 +88,14 @@ export default function BatchReport() {
         safe(loadCostSheets(), {} as Record<string, CostSheet>),
         safe(loadDesignMaster(), {} as Record<string, DesignInfo>)
       ]);
-      setData({ cut, wip, tl, ready, tr, ex, tx, names, slips, stock, sheets, dm });
+      setData({ cut, wip, tl, ready, trf, ex, tx, names, slips, stock, sheets, dm });
     } catch (e: any) { setError(tr('பேட்ச் அறிக்கையை ஏற்ற முடியவில்லை: ', 'Could not load Batch Report: ') + errMsg(e)); } finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
   const rows: Row[] = useMemo(() => {
     if (!data) return [];
-    const { cut, wip, tl, ready, tr, ex, tx, names, slips, stock, sheets, dm } = data;
+    const { cut, wip, tl, ready, trf, ex, tx, names, slips, stock, sheets, dm } = data;
     const rateOfStock = new Map<string, number>(stock.map((x: any) => [String(x.id), num(x.rate_per_meter)]));
     const lookup = designLookup(dm);
     const codes = new Set<string>();
@@ -133,7 +133,7 @@ export default function BatchReport() {
     wip.filter(w => w.current_status !== 'Ready Stock').forEach(w => { const r = get(w.batch_code); if (!r) return; const p = num(w.total_pieces); r.inProd += p; r.stages[w.current_status] = (r.stages[w.current_status] || 0) + p; });
     (slips || []).filter(sp => sp.kind === 'Bill' || sp.kind === 'Return').forEach(sp => sp.lines.forEach(l => { const r = get(l.batch); if (r) r.billed += sp.kind === 'Return' ? -num(l.qty) : num(l.qty); }));
     ready.forEach(x => { const r = get(x.batch_code); if (r) r.godown += num(x.ready_pieces); });
-    tr.forEach(t => { const r = get(t.batch_code); if (!r) return; const p = num(t.transferred_pieces); if (p > 0) { r.toShow += p; r.transfers.push({ date: String(t.transfer_date || '').slice(0, 10), shop: String(t.showroom_name || '-'), qty: p }); } else if (p < 0) r.soldBack += -p; });
+    trf.forEach(t => { const r = get(t.batch_code); if (!r) return; const p = num(t.transferred_pieces); if (p > 0) { r.toShow += p; r.transfers.push({ date: String(t.transfer_date || '').slice(0, 10), shop: String(t.showroom_name || '-'), qty: p }); } else if (p < 0) r.soldBack += -p; });
     ex.filter(e => e.stock_type === 'DAMAGE' && String(e.unit || 'Pcs') !== 'Mtr').forEach(e => { const r = get(String(e.ref_code || '')); if (r) r.damage += num(e.qty); });
     tl.forEach(e => {
       const r = get(e.batch_code); if (!r) return;

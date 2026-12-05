@@ -219,8 +219,8 @@ Old orders / bills will keep the old name; if a Customer Login is linked, also c
         await deleteSupplier(String(r.raw.name), imp.lines);
       } else if (tab === 'SHOWROOM') {
         const name = String(r.raw.showroom_name).trim();
-        const { data: tr } = await supabase.from('pommys_showroom_transfers').select('id').eq('showroom_name', name).limit(1);
-        if (tr && tr.length > 0) return notify(tr(`"${name}" ஷோரூமுக்கு ஸ்டாக் டிரான்ஸ்ஃபர் பதிவுகள் உள்ளன — நீக்க முடியாது.`, `"${name}" showroom has stock transfer records — cannot be deleted.`), 'err');
+        const { data: trRows } = await supabase.from('pommys_showroom_transfers').select('id').eq('showroom_name', name).limit(1);
+        if (trRows && trRows.length > 0) return notify(tr(`"${name}" ஷோரூமுக்கு ஸ்டாக் டிரான்ஸ்ஃபர் பதிவுகள் உள்ளன — நீக்க முடியாது.`, `"${name}" showroom has stock transfer records — cannot be deleted.`), 'err');
         const lines = await confirmDeleteRow('pommys_showrooms', r.raw, `Showroom "${name}"`, true);
         if (!lines) return;
         await safeDeleteRow('pommys_showrooms', r.raw, `Showroom: ${name}`, lines);

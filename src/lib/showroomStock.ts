@@ -137,13 +137,13 @@ export async function loadAllShowrooms(c: Ctx): Promise<ShopBuilt[]> {
 
 /** every showroom name for pickers: registered ERP showrooms + shops that came with a Busy stock upload + names used in old transfers (no duplicates) */
 export async function loadShowroomNames(): Promise<string[]> {
-  const [sr, ix, tr, sm] = await Promise.all([
+  const [sr, ix, trs, sm] = await Promise.all([
     fetchAll('pommys_showrooms', '*').catch(() => [] as any[]),
     loadIndex().catch(() => ({} as TradeIndex)),
     fetchAll('pommys_showroom_transfers', 'showroom_name').catch(() => [] as any[]),
     loadShopMap().catch(() => ({ map: {}, force: {} } as ShopMapFile))
   ]);
-  const erp = Array.from(new Set([...(sr as any[]).map(x => String(x.showroom_name || '').trim()), ...(tr as any[]).map(x => String(x.showroom_name || '').trim())].filter(Boolean)));
+  const erp = Array.from(new Set([...(sr as any[]).map(x => String(x.showroom_name || '').trim()), ...(trs as any[]).map(x => String(x.showroom_name || '').trim())].filter(Boolean)));
   const out = [...erp];
   const have = new Set(erp.map(norm));
   Object.keys(ix).forEach(shop => {
