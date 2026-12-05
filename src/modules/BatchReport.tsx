@@ -207,7 +207,7 @@ export default function BatchReport() {
         <StatCard label={tr('கட்டிங் பேட்ச்கள்', 'Cutting Batches')} value={shown.length} color="#2563eb" sub={`Cut ${pcs(sum(r => r.cut ?? 0))} Pcs`} />
         <StatCard label={tr('தையல்காரரிடம் நிலுவை', 'Pending with tailor')} value={pcs(sum(r => r.tPend))} color="#d97706" sub={tr('பீஸ் (கையில்)', 'Pcs (in hand)')} />
         <StatCard label={tr('கோடவுன் ரெடி', 'Godown Ready')} value={pcs(sum(r => r.godown))} color="#059669" sub={tr('பீஸ்', 'Pcs')} />
-        <StatCard label={tr('ஷோரூமுக்கு', 'To showroom')} value={pcs(sum(r => r.toShow))} color="#7c3aed" sub="Pcs Transfer" />
+        <StatCard label={tr('ஷோரூமுக்கு', 'To showroom')} value={pcs(sum(r => r.toShow))} color="#7c3aed" sub={tr('பீஸ் டிரான்ஸ்ஃபர்', 'Pcs Transfer')} />
         <StatCard label={tr('வித்தியாசம் உள்ள பேட்ச்', 'Batches with a difference')} value={diffCount} color={diffCount ? '#dc2626' : '#059669'} sub={diffCount ? tr('சரிபார்க்கவும்', 'Check') : tr('எல்லாம் சரி', 'All OK')} />
       </div>
 

@@ -423,7 +423,7 @@ export default function TailorModule({ user }: { user?: any }) {
           <ShareBar doc={{
             title: filterTailor ? `Tailor Statement — ${filterTailor}` : 'Tailor Ledger',
             subtitle: `${periodText}${filterUnit ? ` • ${filterUnit}` : ''}${fStatus ? ` • ${fStatus}` : ''}`,
-            headers: ['Date', 'Tailor / Unit', 'Unit', 'Batch', 'Local Name', 'Work', 'Size', 'Pieces', 'Rate', 'Amount ₹', 'Status'],
+            headers: [tr('தேதி', 'Date'), tr('தையல்காரர் / யூனிட்', 'Tailor / Unit'), tr('யூனிட்', 'Unit'), tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('வேலை', 'Work'), tr('சைஸ்', 'Size'), tr('பீஸ்', 'Pieces'), tr('ரேட்', 'Rate'), tr('தொகை ₹', 'Amount ₹'), tr('நிலை', 'Status')],
             rows: shown.map(en => [dateOf(en, xOf(en)) || '-', en.tailor_name, unitOfRow(xOf(en)), en.batch_code, bName(en.batch_code) || '-', xOf(en)?.work || '-', sizeLines(xOf(en)?.sizes).join(', ') || '-', num(en.pieces), num(en.rate_per_pc), money(amt(en)), en.status]),
             footer: [tr(`மொத்தம்: ${st.pcs} பீஸ் | ₹ ${money(st.amt)}`, `Total: ${st.pcs} Pcs | ₹ ${money(st.amt)}`), ...(shownWage.length ? [tr('Size வாரி கூலி:', 'Size-wise wages:'), ...swLines(shownWage)] : []), `Pending: ${st.pendPcs} Pcs / ₹ ${money(st.pendAmt)} | Received: ${st.recPcs} Pcs / ₹ ${money(st.recAmt)}`]
           }} />

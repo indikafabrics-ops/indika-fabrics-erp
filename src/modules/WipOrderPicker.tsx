@@ -146,7 +146,7 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
       <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         <input type="text" aria-label={tr('ஆன் புராசஸ் தேடல்', 'On Process Search')} placeholder={tr('🔍 மாடல் / டிசைன் தேடுக...', '🔍 Search Model / Design...')} value={q} onChange={e => { setQ(e.target.value); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: 260 }} />
         <span style={{ fontSize: 12, color: '#64748b' }}>{tr(`${shown.length} டிசைன்(கள்)`, `${shown.length} Design(s)`)}</span>
-        {vbtn('grid', '▦ Grid')}{vbtn('slide', '🎞️ Slide')}{vbtn('list', '☰ List')}
+        {vbtn('grid', tr('▦ கட்டம்', '▦ Grid'))}{vbtn('slide', tr('🎞️ ஸ்லைடு', '🎞️ Slide'))}{vbtn('list', tr('☰ பட்டியல்', '☰ List'))}
         {inCart > 0 && <button type="button" onClick={onOpenCart} style={{ ...styles.primaryBtn, background: '#0f766e' }}>{tr(`🛒 கார்ட் திற (${inCart} பீஸ் ஆன் புராசஸ்)`, `🛒 Open Cart (${inCart} Pcs On Process)`)}</button>}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, marginBottom: 10 }}>

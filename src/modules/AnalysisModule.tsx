@@ -214,7 +214,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
                 <h4 style={{ margin: '0 0 6px 0' }}>{tr(`✂️ பேட்ச் (${results.batches.length}) — கிளிக் செய்தால் முழு பயணம்`, `✂️ Batch (${results.batches.length}) — click for the full journey`)}</h4>
-                <TableWrap minWidth={560}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Batch', 'Local Name', 'Model', 'Pcs', 'Design / Color'].map(th)}</tr></thead>
+                <TableWrap minWidth={560}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{[tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('மாடல்', 'Model'), tr('பீஸ்', 'Pcs'), tr('டிசைன் / நிறம்', 'Design / Color')].map(th)}</tr></thead>
                   <tbody>{results.batches.length === 0 ? <EmptyRow cols={5} text={tr('பொருந்தும் பேட்ச் இல்லை.', 'No matching batch.')} /> : results.batches.slice(0, 60).map(c => (
                     <tr key={c.batch_code} onClick={() => setOpen(c.batch_code)} style={{ cursor: 'pointer', borderBottom: '1px solid #e2e8f0' }}>
                       <td style={{ ...styles.td, color: '#2563eb', fontWeight: 'bold' }}>{c.batch_code}</td><td style={{ ...styles.td, fontWeight: 'bold', color: '#6d28d9' }}>{nameFor(data.names, c.batch_code) || '-'}</td><td style={styles.td}>{c.product_model}</td><td style={styles.td}>{num(c.total_pieces)}</td>

@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import { installDateDisplay } from './lib/dateDisplay'
 import { startA11y } from './lib/a11y'
+import { startTableAlign } from './lib/tableAlign'
 import ErrorBoundary from './components/ErrorBoundary'
 import { notify } from './components/ui'
 import { tr } from './lib/i18n';
@@ -16,6 +17,7 @@ createRoot(document.getElementById('root')!).render(
 
 installDateDisplay()
 startA11y()
+startTableAlign()
 
 // a forgotten promise error must never be silent or show a raw browser error
 window.addEventListener('unhandledrejection', ev => {

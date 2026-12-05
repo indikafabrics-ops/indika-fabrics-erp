@@ -87,7 +87,7 @@ function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; 
               <div style={{ fontWeight: 'bold', color: '#0f172a' }}>Design: {d.design_no || '-'}</div>
               <div style={{ fontSize: '12px', color: '#475569' }}>Item: {d.item_name || '-'}{d.color && d.color !== '-' ? ` | Color: ${d.color}` : ''}</div>
               <div style={{ fontSize: '12px', marginTop: '4px', fontWeight: 'bold', color: d.available > 0.01 ? '#059669' : '#dc2626' }}>
-                {d.available > 0.01 ? (hideStockQty ? '✅ In Stock' : `✅ ${r3(d.available)} M available`) : '❌ Out of Stock'}
+                {d.available > 0.01 ? (hideStockQty ? tr('✅ ஸ்டாக் உள்ளது', '✅ In Stock') : tr(`✅ ${r3(d.available)} மீ உள்ளது`, `✅ ${r3(d.available)} M available`)) : tr('❌ ஸ்டாக் இல்லை', '❌ Out of Stock')}
               </div>
               {!hideCostRate && <div style={{ fontSize: '13px', color: '#0369a1', fontWeight: 'bold', marginTop: '6px' }}>Fabric Rate: ₹{d.rate_per_meter || 0}</div>}
             </div>
@@ -305,16 +305,16 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   const toggleSel = (c: GarmentCard) => setWaSel(prev => { const n = new Set(prev); const k = keyOf(c); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const buildMsg = (rate: boolean, mrp: boolean, meta: boolean): string => {
     const picked = cards.filter(c => waSel.has(keyOf(c)));
-    const out: string[] = ['🧵 *Pommys Collection*', ''];
+    const out: string[] = [tr('🧵 *பொம்மிஸ் கலெக்ஷன்*', '🧵 *Pommys Collection*'), ''];
     picked.forEach((c, i) => {
       const ln = c.name || Array.from(c.names)[0];
       out.push(`${i + 1}) *${c.model} — ${c.design}*${ln && !hideStockQty ? ` (${ln})` : ''}`);
-      if (meta) { const m = [c.material && `Material: ${c.material}`, c.fit && `Fit: ${c.fit}`].filter(Boolean).join(' | '); if (m) out.push(m); }
+      if (meta) { const m = [c.material && `${tr('மெட்டீரியல்', 'Material')}: ${c.material}`, c.fit && `${tr('ஃபிட்', 'Fit')}: ${c.fit}`].filter(Boolean).join(' | '); if (m) out.push(m); }
       const groups = new Map<string, string[]>();
       visSizes(c).forEach(sz => { const r = rateOf(c, sz); const k = `${r.price || 0}|${r.mrp || 0}`; groups.set(k, [...(groups.get(k) || []), sz]); });
       groups.forEach((szs, k) => {
         const [pr, mr] = k.split('|').map(Number);
-        const bits = [rate && !mrpOnly && pr > 0 ? `₹${pr}` : '', mrp && !hideMrp && mr > 0 ? `MRP ₹${mr}` : ''].filter(Boolean).join('  ');
+        const bits = [rate && !mrpOnly && pr > 0 ? `₹${pr}` : '', mrp && !hideMrp && mr > 0 ? `${tr('எம்ஆர்பி', 'MRP')} ₹${mr}` : ''].filter(Boolean).join('  ');
         if (bits) out.push(`${szs.join(', ')} : ${bits}`);
       });
       out.push('');
@@ -329,20 +329,20 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     const esc = (t: string) => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
     const body = shown.map(({ card, lines }) => `
       <div class="c">
-        ${card.image ? `<img src="${esc(card.image)}"/>` : '<div class="np">No Photo</div>'}
-        <b>${esc(card.model)}</b><br/>Design: ${esc(card.design)}${card.colorCount > 0 ? ` • ${card.colorCount} Colours` : ''}${!hideStockQty && card.batches.size ? `<br/>Batch: ${esc(Array.from(card.batches).join(', '))}${card.names.size ? ' (' + esc(Array.from(card.names).join(', ')) + ')' : ''}` : ''}${card.material ? `<br/>Material: ${esc(card.material)}` : ''}${card.fit ? ` • Fit: ${esc(card.fit)}` : ''}${card.sizes ? `<br/>Size: ${esc(card.sizes)}` : ''}${card.price > 0 ? `<br/><b>Price: ₹${card.price}${card.mrp > 0 ? ` • MRP ₹${card.mrp}` : ''}</b>` : ''}${card.rates.length ? `<br/>Size Rate: ${esc(card.rates.map(r => `${r.size} ₹${r.price || '-'}${r.mrp ? '/' + r.mrp : ''}`).join(', '))}` : ''}
-        <div class="cl">${lines.map(l => esc(l.color === '-' ? 'Stock' : l.color) + (hideStockQty ? '' : ` (${l.godown + l.showroom})`)).join(' • ')}</div>
+        ${card.image ? `<img src="${esc(card.image)}"/>` : `<div class="np">${tr('படம் இல்லை', 'No Photo')}</div>`}
+        <b>${esc(card.model)}</b><br/>${tr('டிசைன்', 'Design')}: ${esc(card.design)}${card.colorCount > 0 ? ` • ${card.colorCount} ${tr('நிறங்கள்', 'Colours')}` : ''}${!hideStockQty && card.batches.size ? `<br/>${tr('பேட்ச்', 'Batch')}: ${esc(Array.from(card.batches).join(', '))}${card.names.size ? ' (' + esc(Array.from(card.names).join(', ')) + ')' : ''}` : ''}${card.material ? `<br/>${tr('மெட்டீரியல்', 'Material')}: ${esc(card.material)}` : ''}${card.fit ? ` • ${tr('ஃபிட்', 'Fit')}: ${esc(card.fit)}` : ''}${card.sizes ? `<br/>${tr('சைஸ்', 'Size')}: ${esc(card.sizes)}` : ''}${card.price > 0 ? `<br/><b>${tr('விலை', 'Price')}: ₹${card.price}${card.mrp > 0 ? ` • ${tr('எம்ஆர்பி', 'MRP')} ₹${card.mrp}` : ''}</b>` : ''}${card.rates.length ? `<br/>${tr('சைஸ் ரேட்', 'Size Rate')}: ${esc(card.rates.map(r => `${r.size} ₹${r.price || '-'}${r.mrp ? '/' + r.mrp : ''}`).join(', '))}` : ''}
+        <div class="cl">${lines.map(l => esc(l.color === '-' ? tr('ஸ்டாக்', 'Stock') : l.color) + (hideStockQty ? '' : ` (${l.godown + l.showroom})`)).join(' • ')}</div>
       </div>`).join('');
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(`<html><head><meta charset="utf-8"><title>Pommys Catalog</title><style>
+    w.document.write(`<html><head><meta charset="utf-8"><title>${tr('பொம்மிஸ் கேட்டலாக்', 'Pommys Catalog')}</title><style>
       body{font-family:sans-serif;margin:14px} h2{margin:0 0 10px}
       .g{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
       .c{border:1px solid #ccc;border-radius:8px;padding:8px;page-break-inside:avoid;font-size:13px}
       .c img{width:100%;height:210px;object-fit:cover;border-radius:6px;margin-bottom:6px}
       .np{height:210px;background:#eee;display:flex;align-items:center;justify-content:center;color:#777;margin-bottom:6px}
       .cl{color:#555;margin-top:4px;font-size:12px}
-    </style></head><body><h2>Pommys Catalog – ${new Date().toLocaleDateString('en-IN')}</h2><div class="g">${body}</div>
+    </style></head><body><h2>${tr('பொம்மிஸ் கேட்டலாக்', 'Pommys Catalog')} – ${new Date().toLocaleDateString('en-IN')}</h2><div class="g">${body}</div>
     <script>window.onload=function(){setTimeout(function(){window.print()},600)}<\/script></body></html>`);
     w.document.close();
   };
@@ -389,7 +389,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                 <div style={{ aspectRatio: '3 / 4', background: '#e2e8f0', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontSize: '12px' }}>{tr(`படம் இல்லை`, `No Photo`)}</div>
               )}
               {badge && <span style={{ position: 'absolute', right: 8, top: 8, background: badge.bg, color: 'white', borderRadius: 6, padding: '3px 9px', fontWeight: 700, fontSize: 11 }}>{badge.t}</span>}
-              {card.colorCount > 1 && <span style={{ position: 'absolute', left: 8, top: 8, background: 'rgba(255,255,255,0.92)', color: '#334155', borderRadius: 6, padding: '3px 8px', fontWeight: 700, fontSize: 11 }}>{tr(`🎨 ${card.colorCount} நிறங்கள்`, `🎨 ${card.colorCount} Colours`)}</span>}
+              {card.colorCount > 1 && <span style={{ position: 'absolute', left: 8, top: 8, background: 'rgba(255,255,255,0.92)', color: '#334155', borderRadius: 6, padding: '3px 8px', fontWeight: 700, fontSize: 11 }}>{tr(`🎨 ${card.colorCount} நிறங்கள்`, `🎨 ${card.colorCount} ${tr('நிறங்கள்', 'Colours')}`)}</span>}
             </div>
           );
         })()}
@@ -442,7 +442,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                   return (
                     <tr key={sz} style={{ background: i % 2 ? '#f8fafc' : 'white', textAlign: 'center', borderTop: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '6px 10px', textAlign: 'left' }}><span style={{ display: 'inline-block', minWidth: 34, textAlign: 'center', background: '#eef2ff', color: '#3730a3', fontWeight: 700, borderRadius: 6, padding: '2px 8px' }}>{sz}</span></td>
-                      {hideStockQty && cartKind && <td style={{ padding: '6px 8px' }}><span style={{ fontSize: 11, fontWeight: 700, color: st.godown > 0 ? '#166534' : '#b91c1c' }}>{st.godown > 0 ? '✅ Available' : '— None'}</span></td>}
+                      {hideStockQty && cartKind && <td style={{ padding: '6px 8px' }}><span style={{ fontSize: 11, fontWeight: 700, color: st.godown > 0 ? '#166534' : '#b91c1c' }}>{st.godown > 0 ? tr('✅ உள்ளது', '✅ Available') : tr('— இல்லை', '— None')}</span></td>}
                       {!hideStockQty && <td style={{ padding: '6px 8px' }}><span style={{ display: 'inline-block', minWidth: 36, borderRadius: 999, padding: '2px 10px', fontWeight: 700, background: st.godown > 0 ? '#dcfce7' : '#fee2e2', color: st.godown > 0 ? '#166534' : '#b91c1c' }}>{st.godown}</span></td>}
                       {!mrpOnly && <td style={{ padding: '6px 8px', color: '#b91c1c', fontWeight: 800, fontSize: 15 }}>{r.price ? `₹${r.price}` : '-'}</td>}
                       {(mrpOnly || (!cartKind && !hideMrp)) && <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>}
@@ -461,7 +461,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         )}
         {!hideStockQty && card.batchInfo.size > 0 && (
           <details open={card.batchInfo.size <= 2} style={{ marginBottom: 8, border: '1px solid #e9d5ff', borderRadius: 8, background: '#faf5ff' }}>
-            <summary style={{ cursor: 'pointer', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: '#6d28d9' }}>📦 Batch வாரி {card.name ? 'Stock' : 'Photo / Stock'} ({card.batchInfo.size})</summary>
+            <summary style={{ cursor: 'pointer', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: '#6d28d9' }}>{tr('📦 பேட்ச் வாரி', '📦 By batch')} {card.name ? tr('ஸ்டாக்', 'Stock') : tr('படம் / ஸ்டாக்', 'Photo / Stock')} ({card.batchInfo.size})</summary>
             <div style={{ padding: '4px 8px 8px', display: 'flex', flexDirection: 'column', gap: 8 }}>
               {Array.from(card.batchInfo.entries()).map(([code, bi]) => (
                 <div key={code} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', borderTop: '1px dashed #e9d5ff', paddingTop: 6 }}>
@@ -583,7 +583,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         )}
 <span style={{ fontSize: '12px', color: '#64748b' }}>{tr(`${shown.length} கார்டு(கள்)`, `${shown.length} Card(s)`)}</span>
         <div style={{ display: 'flex', gap: '4px' }}>
-          {([['grid', '▦ Grid'], ['slide', '🎞️ Slide'], ['list', '☰ List']] as const).map(([k, l]) => (
+          {([['grid', tr('▦ கட்டம்', '▦ Grid')], ['slide', tr('🎞️ ஸ்லைடு', '🎞️ Slide')], ['list', tr('☰ பட்டியல்', '☰ List')]] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => { setView(k); setSlideIdx(0); setFilterOpen(k !== 'slide'); }} style={{ ...styles.secondaryBtn, padding: '6px 12px', background: view === k ? '#1e293b' : '#e2e8f0', color: view === k ? 'white' : '#475569' }}>{l}</button>
           ))}
         </div>
@@ -604,11 +604,11 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
       {filterOpen && (
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px', alignItems: 'center', padding: '10px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10 }}>
         <b style={{ fontSize: 12, color: '#475569' }}>{tr(`🔎 வடிகட்டி:`, `🔎 Filter:`)}</b>
-        {sel(fModel, v => { setFModel(v); setFDesign(''); }, 'Product (All)', allModels)}
-        {sel(fDesign, setFDesign, 'Design (All)', allDesigns)}
-        {sel(fMaterial, setFMaterial, 'Material (All)', allMaterials)}
-        {sel(fFit, setFFit, 'Fit (All)', allFits)}
-        {sel(fSize, setFSize, 'Size (All)', allSizes)}
+        {sel(fModel, v => { setFModel(v); setFDesign(''); }, tr('பொருள் (அனைத்தும்)', 'Product (All)'), allModels)}
+        {sel(fDesign, setFDesign, tr('டிசைன் (அனைத்தும்)', 'Design (All)'), allDesigns)}
+        {sel(fMaterial, setFMaterial, tr('மெட்டீரியல் (அனைத்தும்)', 'Material (All)'), allMaterials)}
+        {sel(fFit, setFFit, tr('ஃபிட் (அனைத்தும்)', 'Fit (All)'), allFits)}
+        {sel(fSize, setFSize, tr('சைஸ் (அனைத்தும்)', 'Size (All)'), allSizes)}
         {!mrpOnly && <select aria-label={tr('ரேட் வரிசை', 'Rate Sort')} value={sortRate} onChange={e => { setSortRate(e.target.value as '' | 'low' | 'high' | 'stock'); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '190px', background: sortRate ? '#eef2ff' : undefined }}>
           <option value="">{tr(`ரேட் வரிசை (இல்லை)`, `Rate sort (none)`)}</option>
           <option value="low">{tr(`ரேட்: குறைவு → அதிகம்`, `Rate: low → high`)}</option>
@@ -674,7 +674,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                       <td style={styles.td}>{card.image ? <img src={card.image} alt={card.design} loading="lazy" onClick={() => openZoom(card, 0)} style={{ width: 56, height: 56, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, cursor: 'zoom-in' }} /> : <span style={{ color: '#94a3b8', fontSize: 11 }}>{tr(`படம் இல்லை`, `No Photo`)}</span>}</td>
                       <td style={styles.td}><b>{card.model}</b><div style={{ fontSize: 12, color: '#475569' }}>{tr(`டிசைன்: ${card.design}`, `Design: ${card.design}`)}</div></td>
                       {!hideStockQty && <td style={{ ...styles.td, fontWeight: 'bold', color: '#6d28d9' }}>{Array.from(card.names).join(', ') || '-'}</td>}
-                      <td style={styles.td}>{lines.map(l => `${l.color === '-' ? 'Stock' : l.color}${hideStockQty ? '' : ` (${l.godown + l.showroom})`}`).join(', ')}</td>
+                      <td style={styles.td}>{lines.map(l => `${l.color === '-' ? tr('ஸ்டாக்', 'Stock') : l.color}${hideStockQty ? '' : ` (${l.godown + l.showroom})`}`).join(', ')}</td>
                       <td style={styles.td}>{visSizes(card).map(sz => <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b>{hideStockQty ? '' : `: ${(card.sizeStock.get(sz)?.godown || 0) + (card.sizeStock.get(sz)?.showroom || 0)}`}</div>)}</td>
                       <td style={styles.td}>{visSizes(card).map(sz => { const r = rateOf(card, sz); return <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b> {mrpOnly ? `MRP ₹${r.mrp || '-'}` : <>₹{r.price || '-'}{r.mrp && !hideMrp ? ` / ${r.mrp}` : ''}</>}</div>; })}</td>
                     </tr>

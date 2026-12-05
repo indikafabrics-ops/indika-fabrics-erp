@@ -305,10 +305,10 @@ function EditPanel({ c, name, photo, onClose, onSaved }: { c: any; name: string;
           </div>
         )}
         <div style={grid}>
-          <div>{L('Model')}<SelectNew value={model} onChange={setModel} options={masters.models} placeholder={tr('-- மாடல் --', '-- Model --')} newLabel="+ New Model" disabled={locked} /></div>
-          <div>{L('Local Name')}<SelectNew value={local} onChange={setLocal} options={masters.localNames} placeholder={tr('-- லோக்கல் பெயர் --', '-- Local Name --')} newLabel="+ New Local Name" /></div>
-          <div>{L('Fit')}<SelectNew value={fit} onChange={setFit} options={masters.fits} placeholder={tr('-- ஃபிட் --', '-- Fit --')} newLabel="+ New Fit" /></div>
-          <div>{L('Material')}<SelectNew value={material} onChange={setMaterial} options={masters.materials} placeholder={tr('-- மெட்டீரியல் --', '-- Material --')} newLabel="+ New Material" /></div>
+          <div>{L('Model')}<SelectNew value={model} onChange={setModel} options={masters.models} placeholder={tr('-- மாடல் --', '-- Model --')} newLabel={tr('+ புதிய மாடல்', '+ New Model')} disabled={locked} /></div>
+          <div>{L('Local Name')}<SelectNew value={local} onChange={setLocal} options={masters.localNames} placeholder={tr('-- லோக்கல் பெயர் --', '-- Local Name --')} newLabel={tr('+ புதிய லோக்கல் பெயர்', '+ New Local Name')} /></div>
+          <div>{L('Fit')}<SelectNew value={fit} onChange={setFit} options={masters.fits} placeholder={tr('-- ஃபிட் --', '-- Fit --')} newLabel={tr('+ புதிய ஃபிட்', '+ New Fit')} /></div>
+          <div>{L('Material')}<SelectNew value={material} onChange={setMaterial} options={masters.materials} placeholder={tr('-- மெட்டீரியல் --', '-- Material --')} newLabel={tr('+ புதிய மெட்டீரியல்', '+ New Material')} /></div>
           <div>{L('Selling Price ₹')}<input type="number" min="0" step="any" value={price} onChange={e => setPrice(e.target.value)} style={styles.input} /></div>
           <div>{L('MRP ₹')}<input type="number" min="0" step="any" value={mrp} onChange={e => setMrp(e.target.value)} style={styles.input} /></div>
           <div>{L('End Bit (Meters)')}<input type="number" min="0" step="any" value={endBit} onChange={e => setEndBit(e.target.value)} style={styles.input} /></div>
@@ -354,7 +354,7 @@ function EditPanel({ c, name, photo, onClose, onSaved }: { c: any; name: string;
           <b style={{ fontSize: 13 }}>{tr(`📏 சைஸ் & பீஸ்`, `📏 Size & Pieces`)}</b>
           {sizes.map((z, i) => (
             <div key={i} style={{ ...grid, marginTop: 8 }}>
-              <SelectNew value={z.size} onChange={v => upS(i, { size: v })} options={masters.sizes} placeholder={tr('-- சைஸ் --', '-- Size --')} newLabel="+ Other Size" disabled={locked} />
+              <SelectNew value={z.size} onChange={v => upS(i, { size: v })} options={masters.sizes} placeholder={tr('-- சைஸ் --', '-- Size --')} newLabel={tr('+ வேறு சைஸ்', '+ Other Size')} disabled={locked} />
               <input type="number" min="0" step="1" placeholder={tr('பீஸ்', 'Pieces')} disabled={locked} value={z.pieces} onChange={e => upS(i, { pieces: e.target.value })} style={{ ...styles.input, background: locked ? '#f1f5f9' : 'white' }} />
               <input type="number" min="0" step="any" placeholder={tr('சைஸ் ரேட் ₹', 'Size Rate ₹')} value={z.price} onChange={e => upS(i, { price: e.target.value })} style={styles.input} />
               <input type="number" min="0" step="any" placeholder={tr('சைஸ் எம்ஆர்பி ₹', 'Size MRP ₹')} value={z.mrp} onChange={e => upS(i, { mrp: e.target.value })} style={styles.input} />

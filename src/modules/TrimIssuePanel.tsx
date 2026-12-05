@@ -196,7 +196,7 @@ export default function TrimIssuePanel({ trims, user, onStockChanged }: { trims:
         </div>
         <div>
           <label style={styles.label}>{tr(`வேலை *`, `Work *`)}</label>
-          <SelectNew value={work} onChange={setWork} options={works} placeholder={tr('-- வேலை --', '-- Work --')} newLabel="+ New Work" />
+          <SelectNew value={work} onChange={setWork} options={works} placeholder={tr('-- வேலை --', '-- Work --')} newLabel={tr('+ புதிய வேலை', '+ New Work')} />
         </div>
         <div>
           <label style={styles.label}>{tr(`பேட்ச் (விருப்பம்)`, `Batch (optional)`)}</label>

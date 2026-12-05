@@ -490,7 +490,7 @@ function GRNForm({ masters }: { masters: Masters }) {
             onChange={handleSupplierChange}
             options={masters.supplierNames}
             placeholder={tr('-- சப்ளையர் தேர்வு --', '-- Select Supplier --')}
-            newLabel="+ Add New Party"
+            newLabel={tr('+ புதிய பார்ட்டி சேர்', '+ Add New Party')}
             style={doubtStyle('supplierName', styles.input)}
           />
         </div>
@@ -579,7 +579,7 @@ function GRNForm({ masters }: { masters: Masters }) {
                 )}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
-                {fld(tr('பொருள் *', 'Item *'), <SelectNew value={item.itemDetails} onChange={v => handleItemName(idx, v)} options={masters.itemNames} placeholder={tr('-- பொருள் --', '-- Item --')} newLabel="+ New Item" style={first ? doubtStyle('itemDetails', styles.input) : styles.input} />)}
+                {fld(tr('பொருள் *', 'Item *'), <SelectNew value={item.itemDetails} onChange={v => handleItemName(idx, v)} options={masters.itemNames} placeholder={tr('-- பொருள் --', '-- Item --')} newLabel={tr('+ புதிய பொருள்', '+ New Item')} style={first ? doubtStyle('itemDetails', styles.input) : styles.input} />)}
                 {!isRMG && fld(tr('தரம்', 'Quality'), tblSelect(item.quality, v => handleItemChange(idx, 'quality', v), masters.qualities, tr('-- தரம் --', '-- Quality --'), tr('+ புதிது', '+ New'), styles.input))}
                 {!isRMG && fld(tr('அகலம்', 'Width'), tblSelect(item.width, v => handleItemChange(idx, 'width', v), masters.widths, tr('-- அகலம் --', '-- Width --'), tr('+ புதிது', '+ New'), styles.input))}
                 {!isRMG && fld(tr('ஃபோல்ட்', 'Fold'), tblSelect(item.meterFold, v => handleItemChange(idx, 'meterFold', v), masters.folds, tr('-- ஃபோல்ட் --', '-- Fold --'), tr('+ புதிது', '+ New'), styles.input))}
@@ -976,7 +976,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
                   {f(tr('மாடல் / வகை *', 'Model / Variety *'), <SelectNew value={row.model} onChange={v => change(idx, 'model', v)} options={isFab ? masters.itemNames : masters.models} placeholder={tr('-- தேர்வு --', '-- Select --')} newLabel={tr('+ புதிது', '+ New')} style={styles.tblInput} />)}
                   {f(tr('டிசைன் (விருப்பம்)', 'Design (Opt)'), <SelectNew value={row.designNo} onChange={v => change(idx, 'designNo', v)} options={row.model.trim() ? masters.designsFor(row.model) : masters.designs} placeholder={row.model.trim() ? tr('-- இந்த மாடலின் டிசைன் --', '-- Design of this model --') : tr('-- டிசைன் --', '-- Design --')} newLabel={tr('+ புதிய டிசைன்', '+ New Design')} style={styles.tblInput} />)}
                   {f(tr('நிறம் (Assorted தேர்வு உண்டு)', 'Color (Assorted available)'), <SelectNew value={row.color} onChange={v => change(idx, 'color', v)} options={masters.colors} placeholder={tr('-- நிறம் --', '-- Color --')} newLabel={tr('+ புதிய நிறம்', '+ New Color')} style={styles.tblInput} />)}
-                  {f(tr('நிறம் 2 (விருப்பம்)', 'Color 2 (Opt)'), <SelectNew value={row.color2 || ''} onChange={v => change(idx, 'color2', v)} options={masters.colors} placeholder={tr('-- 2-ஆம் நிறம் --', '-- 2nd Color --')} newLabel="+ New Color" style={styles.tblInput} />)}
+                  {f(tr('நிறம் 2 (விருப்பம்)', 'Color 2 (Opt)'), <SelectNew value={row.color2 || ''} onChange={v => change(idx, 'color2', v)} options={masters.colors} placeholder={tr('-- 2-ஆம் நிறம் --', '-- 2nd Color --')} newLabel={tr('+ புதிய நிறம்', '+ New Color')} style={styles.tblInput} />)}
                   {f(tr('மெட்டீரியல்', 'Material'), <SelectNew value={row.material || ''} onChange={v => change(idx, 'material', v)} options={masters.materials} placeholder={tr('-- மெட்டீரியல் --', '-- Material --')} newLabel={tr('+ புதிது', '+ New')} style={styles.tblInput} />)}
                   {f(tr('ஃபிட்', 'Fit'), <SelectNew value={row.fit || ''} onChange={v => change(idx, 'fit', v)} options={masters.fits} placeholder={tr('-- ஃபிட் --', '-- Fit --')} newLabel={tr('+ புதிது', '+ New')} style={styles.tblInput} />)}
                   {f(tr('சைஸ்', 'Size'), <SelectNew value={row.size || ''} onChange={v => change(idx, 'size', v)} options={masters.sizes} placeholder={tr('-- சைஸ் --', '-- Size --')} newLabel={tr('+ புதிய சைஸ்', '+ New Size')} style={styles.tblInput} />)}

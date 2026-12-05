@@ -474,16 +474,16 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
     const pr = parties.find(x => x.name === s.party);
     const buyer = s.kind === 'Bill' ? partyLines({ ...(pr || {}), phone: pr?.phone || s.partyPhone || '', gst: pr?.gst || s.partyGst || '' }) : [];
     const toLine = `${s.kind === 'Bill' ? 'To' : 'Showroom'}: ${s.party}`;
-    const meta = [s.orderNo && `Order: ${s.orderNo}`, s.transport && `Transport: ${s.transport}`, s.lr && `LR / Vehicle: ${s.lr}`, s.bundles && `Bundles: ${s.bundles}`].filter(Boolean).join(' • ');
+    const meta = [s.orderNo && `${tr('ஆர்டர்', 'Order')}: ${s.orderNo}`, s.transport && `${tr('போக்குவரத்து', 'Transport')}: ${s.transport}`, s.lr && `${tr('எல்ஆர் / வாகனம்', 'LR / Vehicle')}: ${s.lr}`, s.bundles && `${tr('கட்டுகள்', 'Bundles')}: ${s.bundles}`].filter(Boolean).join(' • ');
     const gstLines = gstSplit(t.gst, s.gstPct || 0, company.gst, pr?.gst || s.partyGst).parts.map(g => `${g.label}: ₹ ${m2(g.amount)}`);
     const money = t.goods > 0;
     return {
       title: `Packing Slip ${s.no}`, subtitle: `${s.party} • ${fmtDate(s.date)}`,
       header: company.name ? [...companyLines(company), toLine, ...buyer, ...(meta ? [meta] : [])] : [toLine, ...buyer, ...(meta ? [meta] : [])],
-      headers: ['S.N', 'Local Name', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'Rate ₹', 'Amount ₹'],
+      headers: [tr('வ.எண்', 'S.N'), tr('லோக்கல் பெயர்', 'Local Name'), tr('பொருள்', 'Item'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Colour'), tr('சைஸ்', 'Size'), tr('எண்ணிக்கை', 'Qty'), tr('விலை ₹', 'Rate ₹'), tr('தொகை ₹', 'Amount ₹')],
       rows: s.lines.map((l, i) => [i + 1, nameFor(names, l.batch) || '-', l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size === NO_SIZE || l.size === '-' ? '—' : l.size, l.qty, l.rate || '-', l.rate ? m2(l.qty * l.rate) : '-']),
       footer: [tr(`மொத்தம்: ${slipPcs(s)} பீஸ்`, `Total: ${slipPcs(s)} Pcs`),
-        ...(money ? [`Goods value: ₹ ${m2(t.goods)}`, ...(t.discount ? [`Discount${s.discountPct ? ` (${s.discountPct}%)` : ''}: − ₹ ${m2(t.discount)}`] : []), ...(t.freight ? [`Freight: ₹ ${m2(t.freight)}`] : []), ...(t.other ? [`${s.otherLabel || 'Other charges'}: ₹ ${m2(t.other)}`] : []), ...gstLines, ...(t.roundOff ? [`Round off: ₹ ${m2(t.roundOff)}`] : []), `GRAND TOTAL: ₹ ${m2(t.grand)}`, rupeesInWords(t.grand)] : []),
+        ...(money ? [`${tr('பொருள் மதிப்பு', 'Goods value')}: ₹ ${m2(t.goods)}`, ...(t.discount ? [`${tr('தள்ளுபடி', 'Discount')}${s.discountPct ? ` (${s.discountPct}%)` : ''}: − ₹ ${m2(t.discount)}`] : []), ...(t.freight ? [`${tr('சரக்குக் கூலி', 'Freight')}: ₹ ${m2(t.freight)}`] : []), ...(t.other ? [`${s.otherLabel || tr('மற்ற கட்டணங்கள்', 'Other charges')}: ₹ ${m2(t.other)}`] : []), ...gstLines, ...(t.roundOff ? [`${tr('ரவுண்ட் ஆஃப்', 'Round off')}: ₹ ${m2(t.roundOff)}`] : []), `${tr('இறுதி மொத்தம்', 'GRAND TOTAL')}: ₹ ${m2(t.grand)}`, rupeesInWords(t.grand)] : []),
         ...(s.note ? [`Note: ${s.note}`] : []), DECLARATION],
       terms: s.kind === 'Return' ? undefined : termsOf(company),
       signatures: ['Prepared by', 'Checked by', "Receiver's signature", `For ${company.name || 'Company'} — Authorised signatory`]

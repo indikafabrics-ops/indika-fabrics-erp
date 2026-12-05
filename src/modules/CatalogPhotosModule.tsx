@@ -71,14 +71,14 @@ export default function CatalogPhotosModule() {
       </div>
       <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>{tr(`லோக்கல் பெயர் படம் — அந்தப் பெயரில் வெட்டிய எல்லா பேட்ச்சுக்கும் பொதுவானது. பேட்ச் படம் — அந்த ஒரு பேட்ச்சுக்கு மட்டும். கேட்டலாக் (அறிக்கை) பக்கத்தில் இவை தானாகத் தெரியும்.`, `Local Name photo — common to every batch cut under that name. Batch photo — for that one batch only. These show automatically on the Catalog (Report) page.`)}</div>
       <TableWrap minWidth={760}>
-        <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Batch', 'Local Name', 'Model', 'Design / Color', 'Batch Photo', 'Local Photo', 'Action'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+        <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('மாடல்', 'Model'), tr('டிசைன் / நிறம்', 'Design / Color'), tr('பேட்ச் படம்', 'Batch Photo'), tr('லோக்கல் படம்', 'Local Photo'), tr('செயல்', 'Action')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
         <tbody>
           {shown.length === 0 && <EmptyRow cols={7} text={tr('பொருந்தும் பேட்ச் இல்லை.', 'No matching batch.')} />}
           {shown.slice(0, cap).map(r => (
             <tr key={r.code} style={{ borderBottom: '1px solid #e2e8f0' }}>
               <td style={{ ...styles.td, fontWeight: 'bold' }}>{r.code}</td><td style={{ ...styles.td, color: '#6d28d9', fontWeight: 'bold' }}>{r.name || '-'}</td><td style={styles.td}>{r.model}</td><td style={styles.td}>{r.design}</td>
               <td style={styles.td}>{thumb(r.photo)}</td><td style={styles.td}>{r.name ? thumb(r.localPhoto) : <span style={{ fontSize: 11, color: '#94a3b8' }}>{tr(`லோக்கல் பெயர் இல்லை`, `No Local Name`)}</span>}</td>
-              <td style={styles.td}><div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>{pick(r.photo ? tr('📷 பேட்ச் படம் மாற்று', '📷 Change batch photo') : '📷 Batch Photo', 'batch', r.code)}{r.name && pick(r.localPhoto ? tr('📷 லோக்கல் படம் மாற்று', '📷 Change local photo') : '📷 Local Photo', 'local', r.name)}</div></td>
+              <td style={styles.td}><div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>{pick(r.photo ? tr('📷 பேட்ச் படம் மாற்று', '📷 Change batch photo') : tr('📷 பேட்ச் படம்', '📷 Batch Photo'), 'batch', r.code)}{r.name && pick(r.localPhoto ? tr('📷 லோக்கல் படம் மாற்று', '📷 Change local photo') : tr('📷 லோக்கல் படம்', '📷 Local Photo'), 'local', r.name)}</div></td>
             </tr>))}
           <MoreRow cols={7} total={shown.length} cap={cap} onMore={moreRows} />
         </tbody>

@@ -119,7 +119,7 @@ export default function PublicCatalog() {
             )}
             {sizes.length > 0 && (
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
-                <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Size', 'Rate ₹', 'MRP ₹', 'Stock'].map(h => <th key={h} style={{ padding: '6px 8px', textAlign: h === 'Size' ? 'left' : 'right' }}>{h}</th>)}</tr></thead>
+                <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[['Size', tr('சைஸ்', 'Size')], ['Rate ₹', tr('விலை ₹', 'Rate ₹')], ['MRP ₹', tr('எம்ஆர்பி ₹', 'MRP ₹')], ['Stock', tr('ஸ்டாக்', 'Stock')]].map(([k, h]) => <th key={k} style={{ padding: '6px 8px', textAlign: k === 'Size' ? 'left' : 'right' }}>{h}</th>)}</tr></thead>
                 <tbody>{sizes.map(sz => { const r = rateFor(c.rateInfo, sz); const q = c.sizeStock.get(sz) || 0; return (
                   <tr key={sz} style={{ borderBottom: '1px solid #e2e8f0' }}>
                     <td style={{ padding: '6px 8px', fontWeight: 'bold' }}>{sz === NO_SIZE ? '—' : sz}</td>

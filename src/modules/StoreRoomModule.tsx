@@ -98,7 +98,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
       <form key={formKey} onSubmit={handleSubmit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', marginBottom: '20px', alignItems: 'end' }}>
         <div>
           <label style={styles.label}>{tr(`டிரிம் / அக்சசரி`, `Trim / Accessory`)}</label>
-          <SelectNew value={itemName} onChange={handleItemChange} options={uniqueSorted(trims.map(t => t.item_name))} placeholder={tr('-- பொருள் தேர்வு --', '-- Select Item --')} newLabel="+ New Item" />
+          <SelectNew value={itemName} onChange={handleItemChange} options={uniqueSorted(trims.map(t => t.item_name))} placeholder={tr('-- பொருள் தேர்வு --', '-- Select Item --')} newLabel={tr('+ புதிய பொருள்', '+ New Item')} />
         </div>
         <div>
           <label style={styles.label}>{tr(`IN / OUT`, `IN / OUT`)}</label>
