@@ -36,7 +36,7 @@ export default function StageReport({ wip, meta, names, availOf, stage, valuer }
   });
   const list = Array.from(grp.values()).sort((a, b) => (a.model + a.design).localeCompare(b.model + b.design));
   const withCost = !!valuer;
-  const heads = ['Model', 'Design', 'Colour', ...sizes, tr('மொத்தம்', 'Total'), ...(withCost ? ['Cost ₹/Pc', 'Value ₹', tr('அடிப்படை', 'Basic')] : []), 'Batch'];
+  const heads = [tr('மாடல்', 'Model'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Colour'), ...sizes, tr('மொத்தம்', 'Total'), ...(withCost ? [tr('காஸ்ட் ₹/பீஸ்', 'Cost ₹/Pc'), tr('மதிப்பு ₹', 'Value ₹'), tr('அடிப்படை', 'Basic')] : []), 'Batch'];
   const perPc = (g: { value: number; pcs: number; missing: number }) => (g.pcs - g.missing) > 0 ? g.value / (g.pcs - g.missing) : undefined;
   const body = list.map(g => [g.model, g.design, g.color, ...sizes.map(sz => g.by[sz] || ''), g.pcs, ...(withCost ? [perPc(g) === undefined ? tr('⚠️ காஸ்டிங் போடவும்', '⚠️ Add costing') : money(perPc(g) as number), perPc(g) === undefined ? '-' : money(g.value), Array.from(g.bases).join(' + ') || '-'] : []), g.batches.map(c => nameFor(names, c) ? `${c} (${nameFor(names, c)})` : c).join(', ')]);
   const valTot = list.reduce((a, g) => a + g.value, 0);

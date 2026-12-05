@@ -186,7 +186,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
   return (
     <div style={styles.card}>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '2px solid #e2e8f0', paddingBottom: '10px', marginBottom: '16px' }}>
-        {tabBtn('daily', '📅 Daily Summary')}{tabBtn('search', '🔎 Search & Batch Timeline')}{tabBtn('profit', '💰 Batch Profit')}{tabBtn('supplier', '🏭 Supplier Account')}
+        {tabBtn('daily', tr('📅 தினசரிச் சுருக்கம்', '📅 Daily Summary'))}{tabBtn('search', tr('🔎 தேடல் & பேட்ச் வரலாறு', '🔎 Search & Batch Timeline'))}{tabBtn('profit', tr('💰 பேட்ச் லாபம்', '💰 Batch Profit'))}{tabBtn('supplier', tr('🏭 சப்ளையர் கணக்கு', '🏭 Supplier Account'))}
         {tabBtn('alerts', tr(`🚨 எச்சரிக்கை${alerts.reduce((a, x) => a + x.count, 0) ? ` (${alerts.reduce((a, x) => a + x.count, 0)})` : ''}`, `🚨 Alerts${alerts.reduce((a, x) => a + x.count, 0) ? ` (${alerts.reduce((a, x) => a + x.count, 0)})` : ''}`))}{tabBtn('labels', '🏷️ Barcode Label')}{tabBtn('bale', tr('📦 பில் / பேல் கணக்கு', '📦 Bill / Bale account'))}{admin && tabBtn('audit', '🕵️ Audit Log')}
         <button type="button" onClick={load} style={{ ...styles.secondaryBtn, marginLeft: 'auto' }}>{tr(`↻ புதுப்பி`, `↻ Refresh`)}</button>
       </div>
@@ -240,7 +240,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
             <div style={{ fontSize: '12px', color: '#64748b' }}>{tr(`காஸ்ட் = துணி (தள்ளுபடிக்குப் பின் ரேட் × மீட்டர்) + தையல் கூலி. ஜிஎஸ்டி, டிரிம்ஸ் சேராது. விலை = கட்டிங்கில் போட்ட விற்பனை விலை.`, `Cost = Fabric (rate after discount × meters) + stitching wages. GST and Trims are not included. Price = the Selling Price entered in Cutting.`)}</div>
-            <ShareBar doc={{ title: 'Batch Profit', headers: ['Batch', 'Local Name', 'Model', 'Pcs', 'Fabric ₹', 'Wages ₹', 'Cost/Pc', 'Price', 'Margin/Pc', 'Margin %'], rows: profitRows }} />
+            <ShareBar doc={{ title: tr('பேட்ச் லாபம்', 'Batch Profit'), headers: [tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('மாடல்', 'Model'), tr('பீஸ்', 'Pcs'), tr('துணி ₹', 'Fabric ₹'), tr('கூலி ₹', 'Wages ₹'), tr('காஸ்ட்/பீஸ்', 'Cost/Pc'), tr('விலை', 'Price'), tr('மார்ஜின்/பீஸ்', 'Margin/Pc'), tr('மார்ஜின் %', 'Margin %')], rows: profitRows }} />
           </div>
           <TableWrap minWidth={900}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Batch', 'Local Name', 'Model', 'Pcs', 'Fabric ₹', 'Wages ₹', 'Cost/Pc', 'Price', 'Margin/Pc', 'Margin %'].map(th)}</tr></thead>
             <tbody>{profitRows.length === 0 ? <EmptyRow cols={10} text={tr('பேட்ச் இல்லை.', 'No batch.')} /> : profitRows.map((r, i) => <tr key={i} onClick={() => setOpen(String(r[0]))} style={{ cursor: 'pointer', borderBottom: '1px solid #e2e8f0', background: typeof r[8] === 'number' && (r[8] as number) < 0 ? '#fef2f2' : 'white' }}>{r.map((c, j) => <td key={j} style={styles.td}>{c}</td>)}</tr>)}</tbody></TableWrap>
@@ -251,7 +251,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
             <h4 style={{ margin: 0 }}>{tr(`🏭 சப்ளையர் வாரியாக வாங்கியது`, `🏭 Purchases by supplier`)}</h4>
-            <ShareBar compact doc={{ title: 'Supplier Account', headers: ['Supplier', 'Bills', 'Meters', tr('மதிப்பு ₹ (ஜிஎஸ்டி உட்பட)', 'Value ₹ (incl. GST)'), tr('கடைசி பில்', 'Last bill')], rows: suppliers.map(s => [s.name, s.bills.length, r3(s.meters), money(s.value), s.last]) }} />
+            <ShareBar compact doc={{ title: tr('சப்ளையர் கணக்கு', 'Supplier Account'), headers: [tr('சப்ளையர்', 'Supplier'), tr('பில்கள்', 'Bills'), tr('மீட்டர்', 'Meters'), tr('மதிப்பு ₹ (ஜிஎஸ்டி உட்பட)', 'Value ₹ (incl. GST)'), tr('கடைசி பில்', 'Last bill')], rows: suppliers.map(s => [s.name, s.bills.length, r3(s.meters), money(s.value), s.last]) }} />
           </div>
           <TableWrap minWidth={560}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Supplier', 'Bills', 'Meters', tr('மதிப்பு ₹ (ஜிஎஸ்டி உட்பட)', 'Value ₹ (incl. GST)'), tr('கடைசி பில்', 'Last bill')].map(th)}</tr></thead>
             <tbody>{suppliers.length === 0 ? <EmptyRow cols={5} text={tr('பில் இல்லை.', 'No bill.')} /> : suppliers.map(s => <tr key={s.name} onClick={() => setSup(s.name)} style={{ cursor: 'pointer', background: sup === s.name ? '#eff6ff' : 'white', borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold', color: '#2563eb' }}>{s.name}</td><td style={styles.td}>{s.bills.length}</td><td style={styles.td}>{r3(s.meters)}</td><td style={styles.td}>₹ {money(s.value)}</td><td style={styles.td}>{s.last || '-'}</td></tr>)}</tbody></TableWrap>
@@ -339,9 +339,9 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
             <h4 style={{ margin: 0 }}>{tr(`🕵️ யார், எப்போது, என்ன செய்தார்`, `🕵️ Who did what, and when`)}</h4>
-            <ShareBar doc={{ title: 'Audit Log', headers: [tr('நேரம்', 'Time'), tr('யார்', 'Who'), 'Role', tr('செயல்', 'Action')], rows: audit.map(a => [new Date(a.ts).toLocaleString('en-IN'), a.who, a.role, a.text]) }} />
+            <ShareBar doc={{ title: tr('தணிக்கைப் பதிவு', 'Audit Log'), headers: [tr('நேரம்', 'Time'), tr('யார்', 'Who'), tr('பங்கு', 'Role'), tr('செயல்', 'Action')], rows: audit.map(a => [new Date(a.ts).toLocaleString('en-IN'), a.who, a.role, a.text]) }} />
           </div>
-          <TableWrap minWidth={600}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{[tr('நேரம்', 'Time'), tr('யார்', 'Who'), 'Role', tr('செயல்', 'Action')].map(th)}</tr></thead>
+          <TableWrap minWidth={600}><thead><tr style={{ background: '#0f172a', color: 'white' }}>{[tr('நேரம்', 'Time'), tr('யார்', 'Who'), tr('பங்கு', 'Role'), tr('செயல்', 'Action')].map(th)}</tr></thead>
             <tbody>{audit.length === 0 ? <EmptyRow cols={4} text={tr('பதிவுகள் இல்லை.', 'No records.')} /> : audit.slice(0, 200).map(a => <tr key={a.id} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}>{new Date(a.ts).toLocaleString('en-IN')}</td><td style={styles.td}>{a.who}</td><td style={styles.td}>{a.role}</td><td style={styles.td}>{a.text}</td></tr>)}</tbody></TableWrap>
         </div>
       )}

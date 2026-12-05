@@ -132,7 +132,7 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
         <div style={{ marginTop: '12px', fontWeight: 'bold', fontSize: '13px' }}>{tr(`சைஸ் வாரி எண்ணிக்கை / ரேட் / எம்ஆர்பி`, `Size-wise Qty / Rate / MRP`)} <span style={{ color: '#64748b', fontWeight: 'normal' }}>{tr(`(மொத்தம் ${total} பீஸ்)`, `(total ${total} Pcs)`)}</span></div>
         <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', marginTop: '4px', minWidth: 340 }}>
-          <thead><tr style={{ background: '#e2e8f0' }}>{['Size', 'Qty', 'Rate ₹', 'MRP ₹', ''].map(h => <th key={h} style={{ padding: 4, textAlign: 'left' }}>{h}</th>)}</tr></thead>
+          <thead><tr style={{ background: '#e2e8f0' }}>{[tr('சைஸ்', 'Size'), tr('எண்ணிக்கை', 'Qty'), tr('ரேட் ₹', 'Rate ₹'), tr('எம்ஆர்பி ₹', 'MRP ₹'), ''].map(h => <th key={h} style={{ padding: 4, textAlign: 'left' }}>{h}</th>)}</tr></thead>
           <tbody>
             {rows.map((r, i) => (
               <tr key={i} style={{ background: focusSize !== undefined && (r.size || NO_SIZE) === focusSize ? '#fef9c3' : undefined }}>

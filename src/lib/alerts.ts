@@ -77,7 +77,7 @@ export async function loadAlerts(): Promise<AlertCard[]> {
     ready.forEach((r: any) => { const m = String(r.model_name || '-'); cnt.set(m, (cnt.get(m) || 0) + num(r.ready_pieces)); });
     const rows = Array.from(cnt.entries()).filter(([m, q]) => q > 0 && m !== '-' && !sheets[modelKey(m)]).sort((a, b) => b[1] - a[1]);
     costing = { key: 'costing', label: tr('காஸ்டிங் (காஸ்ட் ஷீட்) போடாத மாடல்', 'Models without a Cost Sheet'), color: '#be123c', count: rows.length,
-      doc: { title: tr('காஸ்டிங் போடவும்', 'Add costing'), subtitle: 'Costing & Rate Fixer → 📋 Cost Sheet', headers: ['Model', 'Stock Pcs'], rows: rows.map(([m, q]) => [m, q]) } };
+      doc: { title: tr('காஸ்டிங் போடவும்', 'Add costing'), subtitle: tr('காஸ்டிங் & ரேட் ஃபிக்ஸர் → 📋 காஸ்ட் ஷீட்', 'Costing & Rate Fixer → 📋 Cost Sheet'), headers: [tr('மாடல்', 'Model'), tr('ஸ்டாக் பீஸ்', 'Stock Pcs')], rows: rows.map(([m, q]) => [m, q]) } };
   } catch { costing = null; }
 
   // tailor: pieces received short, or not received for 7+ days
@@ -96,7 +96,7 @@ export async function loadAlerts(): Promise<AlertCard[]> {
       }
     });
     tailorCard = { key: 'tailor', label: tr('தையல்காரரிடம் குறைவு / 7+ நாள் வராத பீஸ்', 'Tailor shortfall / Pcs not back for 7+ days'), color: '#a21caf', count: rows.length,
-      doc: { title: tr('தையல்காரர் பாக்கி / குறைவு', 'Tailor pending / short'), headers: ['Tailor', 'Batch', 'Local Name', 'Issued', 'Received', tr('நிலை', 'Status')], rows } };
+      doc: { title: tr('தையல்காரர் பாக்கி / குறைவு', 'Tailor pending / short'), headers: [tr('தையல்காரர்', 'Tailor'), tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('இஷ்யூ', 'Issued'), tr('பெற்றது', 'Received'), tr('நிலை', 'Status')], rows } };
   } catch { tailorCard = null; }
 
   // Godown: a size is (almost) finished although the design still has stock
@@ -132,10 +132,10 @@ export async function loadAlerts(): Promise<AlertCard[]> {
     { key: 'slow', label: tr(`${SLOW_FABRIC_DAYS} நாளுக்கு மேல் நகராத துணி`, `Fabric not moved for over ${SLOW_FABRIC_DAYS} days`), color: '#b45309', count: slow.length,
       doc: { title: tr('மெதுவாக நகரும் துணி', 'Slow-moving fabric'), subtitle: tr(`${SLOW_FABRIC_DAYS}+ நாள்`, `${SLOW_FABRIC_DAYS}+ days`), headers: ['Item', 'Design', 'Color', 'Meters', tr('நாள்', 'Days')], rows: slow.map((f: any) => [f.item_name, f.design_no, f.color || '-', r3(num(f.available_meters)), days(f.created_at)]) } },
     { key: 'stuck', label: tr(`${WIP_STUCK_DAYS} நாளுக்கு மேல் ஒரே ஸ்டேஜில் உள்ள பேட்ச்`, `Batches in the same stage for over ${WIP_STUCK_DAYS} days`), color: '#d97706', count: stuck.length,
-      doc: { title: tr('தாமதமாகும் பேட்ச்', 'Delayed batches'), subtitle: tr(`${WIP_STUCK_DAYS}+ நாள்`, `${WIP_STUCK_DAYS}+ days`), headers: ['Batch', 'Local Name', 'Stage', 'Model', 'Pcs', tr('நாள்', 'Days')], rows: stuck.map((w: any) => [w.batch_code, nameFor(names, w.batch_code) || '-', w.current_status, w.model_name || '-', num(w.total_pieces), days(w.updated_at || w.created_at)]) } },
+      doc: { title: tr('தாமதமாகும் பேட்ச்', 'Delayed batches'), subtitle: tr(`${WIP_STUCK_DAYS}+ நாள்`, `${WIP_STUCK_DAYS}+ days`), headers: [tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('ஸ்டேஜ்', 'Stage'), tr('மாடல்', 'Model'), tr('பீஸ்', 'Pcs'), tr('நாள்', 'Days')], rows: stuck.map((w: any) => [w.batch_code, nameFor(names, w.batch_code) || '-', w.current_status, w.model_name || '-', num(w.total_pieces), days(w.updated_at || w.created_at)]) } },
     { key: 'low', label: tr(`கோடவுனில் ${LOW_READY_PCS} பீஸுக்கும் குறைவான டிசைன்`, `Designs with under ${LOW_READY_PCS} Pcs in Godown`), color: '#7c3aed', count: low.length,
       doc: { title: tr('குறைவான ரெடி ஸ்டாக்', 'Low ready stock'), headers: ['Model', 'Design', 'Pcs'], rows: low.map(d => [d.model, d.design, d.pcs]) } },
     { key: 'damage', label: tr(`டேமேஜ் ${HIGH_DAMAGE_PCT}%-க்கு மேல் உள்ள பேட்ச்`, `Batches with damage over ${HIGH_DAMAGE_PCT}%`), color: '#dc2626', count: hi.length,
-      doc: { title: tr('அதிக டேமேஜ் பேட்ச்', 'High-damage batches'), headers: ['Batch', 'Local Name', 'Model', 'Cut Pcs', 'Damage', '%'], rows: hi.map(x => [x.b, nameFor(names, x.b) || '-', x.model, x.tot, x.d, r3(x.pct)]) } }
+      doc: { title: tr('அதிக டேமேஜ் பேட்ச்', 'High-damage batches'), headers: [tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('மாடல்', 'Model'), tr('வெட்டிய பீஸ்', 'Cut Pcs'), tr('டேமேஜ்', 'Damage'), '%'], rows: hi.map(x => [x.b, nameFor(names, x.b) || '-', x.model, x.tot, x.d, r3(x.pct)]) } }
   ];
 }

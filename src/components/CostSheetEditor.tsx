@@ -562,7 +562,7 @@ export default function CostSheetEditor() {
     return {
       title: `${v.model} — Cost Sheet`,
       subtitle: `Cloth Rate ₹ ${money(v.clothRate)} / M${v.updated ? ` • ${fmtDate(dOf(v.updated))}` : ''}`,
-      headers: ['S.No', 'Stage', 'Item', 'Rate ₹', tr('சைஸ் மாற்று', 'Switch size')], rows,
+      headers: [tr('வ.எண்', 'S.No'), tr('ஸ்டேஜ்', 'Stage'), tr('பொருள்', 'Item'), tr('ரேட் ₹', 'Rate ₹'), tr('சைஸ் மாற்று', 'Switch size')], rows,
       footer: sheetSizes(v).map(z => `${z.size}: ${money(consFor(v, z.size))} M • Cloth ₹ ${money(clothCostFor(v, z.size))} • Cut to Pack ₹ ${money(cutToPackFor(v, z.size))} • Costing ₹ ${money(totalCostFor(v, z.size))} • System ${sysPriceFor(v, z.size) || '-'} / Company ${companyPriceFor(v, z.size) || '-'} / Dealer ${dealerPriceFor(v, z.size) || '-'} • MRP System ${sysMrpFor(v, z.size) || '-'} / Company ${companyMrpFor(v, z.size) || '-'}`)
     };
   };

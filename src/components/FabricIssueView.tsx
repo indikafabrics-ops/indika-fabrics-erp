@@ -50,7 +50,7 @@ export default function FabricIssueView({ cut, onClose }: { cut: any; onClose: (
     const doc: ShareDoc = {
       title: `Fabric Issue — ${cut.batch_code}`,
       subtitle: `${cut.product_model || '-'}${local ? ' • ' + local : ''} • ${dateOf(cut.created_at)}`,
-      headers: ['Item', 'Design', 'Color', 'Supplier', 'Bill No', 'Bale No(s)', 'Issue M', 'Rate ₹', 'Value ₹'],
+      headers: [tr('பொருள்', 'Item'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Color'), tr('சப்ளையர்', 'Supplier'), tr('பில் எண்', 'Bill No'), tr('பேல் எண்(கள்)', 'Bale No(s)'), tr('இஷ்யூ மீ', 'Issue M'), tr('ரேட் ₹', 'Rate ₹'), tr('மதிப்பு ₹', 'Value ₹')],
       rows: lines.map(l => [l.item, l.design, l.color, l.supplier, l.billNo, l.bale, r3(l.m), l.rate, money(l.value)] as Cell[]),
       footer: [
         tr(`மொத்த இஷ்யூ: ${r3(issued)} மீ • துணி ₹${money(value)}`, `Total issued: ${r3(issued)} M • Fabric ₹${money(value)}`),
@@ -76,7 +76,7 @@ export default function FabricIssueView({ cut, onClose }: { cut: any; onClose: (
         </div>
         <TableWrap minWidth={720}><thead><tr style={{ background: '#1e293b', color: 'white' }}>{d.doc.headers.map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
           <tbody>{d.doc.rows.map((r, k) => <tr key={k} style={{ borderBottom: '1px solid #e2e8f0' }}>{r.map((c, j) => <td key={j} style={styles.td}>{String(c ?? '')}</td>)}</tr>)}</tbody></TableWrap>
-        <TableWrap minWidth={420}><thead><tr style={{ background: '#475569', color: 'white' }}>{['Size', 'Pcs', 'Avg M/Pc', 'Meters', 'Price', 'MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+        <TableWrap minWidth={420}><thead><tr style={{ background: '#475569', color: 'white' }}>{[tr('சைஸ்', 'Size'), tr('பீஸ்', 'Pcs'), tr('சராசரி மீ/பீஸ்', 'Avg M/Pc'), tr('மீட்டர்', 'Meters'), tr('விலை', 'Price'), tr('எம்ஆர்பி', 'MRP')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
           <tbody>{d.sizes.map((z, k) => <tr key={k} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{z.size}</td><td style={styles.td}>{z.pieces}</td><td style={styles.td}>{num(z.consumption) || '-'}</td><td style={styles.td}>{num(z.consumption) ? r3(num(z.pieces) * num(z.consumption)) : '-'}</td><td style={styles.td}>{num(z.price) || '-'}</td><td style={styles.td}>{num(z.mrp) || '-'}</td></tr>)}</tbody></TableWrap>
         <div style={{ marginTop: 10, fontSize: 13, fontWeight: 'bold', color: '#0f172a' }}>{(d.doc.footer || []).map((f, k) => <div key={k}>{f}</div>)}</div>
       </div>

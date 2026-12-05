@@ -60,7 +60,7 @@ Approve?`))) return;
           return (
             <div key={r.id} style={{ border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px', background: r.status === 'pending' ? '#fffbeb' : '#f8fafc' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-                <strong>{r.action === 'delete' ? '🗑️ DELETE' : '✏️ EDIT'} — {r.label}</strong>
+                <strong>{r.action === 'delete' ? tr('🗑️ நீக்கு', '🗑️ DELETE') : tr('✏️ திருத்து', '✏️ EDIT')} — {r.label}</strong>
                 <span style={{ background: st.bg, color: st.color, borderRadius: '10px', padding: '2px 10px', fontWeight: 'bold', fontSize: '12px' }}>{st.text}</span>
               </div>
               <div style={{ fontSize: '12px', color: '#475569', margin: '4px 0' }}>
@@ -81,7 +81,7 @@ Approve?`))) return;
               )}
               {r.status === 'pending' ? (
                 <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
-                  <button type="button" disabled={busy === r.id} onClick={() => decide(r, true)} style={{ ...styles.primaryBtn, background: '#059669' }}>{busy === r.id ? '...' : '✅ Approve'}</button>
+                  <button type="button" disabled={busy === r.id} onClick={() => decide(r, true)} style={{ ...styles.primaryBtn, background: '#059669' }}>{busy === r.id ? '...' : tr('✅ ஒப்புதல்', '✅ Approve')}</button>
                   <button type="button" disabled={busy === r.id} onClick={() => decide(r, false)} style={styles.dangerBtn}>{tr(`❌ நிராகரி`, `❌ Reject`)}</button>
                 </div>
               ) : (

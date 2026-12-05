@@ -32,7 +32,7 @@ export async function loadDrill(kind: DrillKind): Promise<DrillDoc> {
     });
     const tot = stock.reduce((a: number, s: any) => a + num(s.available_meters), 0);
     const val = r2(stock.reduce((a: number, s: any) => a + r2(num(s.available_meters) * num(s.rate_per_meter)), 0));
-    return { title: 'Fabric Godown (Meters)', headers: ['Item', 'Design', 'Color', 'Supplier', 'Bill No', 'Meters', 'Rate', 'Value ₹', 'Age'], rows, footer: [tr(`மொத்தம்: ${r3(tot)} மீ | மதிப்பு: ₹ ${money(val)}`, `Total: ${r3(tot)} M | Value: ₹ ${money(val)}`)], summary: tr(`மொத்த துணி: ${r3(tot)} மீ (₹ ${money(val)})`, `Total fabric: ${r3(tot)} M (₹ ${money(val)})`) };
+    return { title: tr('துணி கோடவுன் (மீட்டர்)', 'Fabric Godown (Meters)'), headers: [tr('பொருள்', 'Item'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Color'), tr('சப்ளையர்', 'Supplier'), tr('பில் எண்', 'Bill No'), tr('மீட்டர்', 'Meters'), tr('ரேட்', 'Rate'), tr('மதிப்பு ₹', 'Value ₹'), tr('வயது', 'Age')], rows, footer: [tr(`மொத்தம்: ${r3(tot)} மீ | மதிப்பு: ₹ ${money(val)}`, `Total: ${r3(tot)} M | Value: ₹ ${money(val)}`)], summary: tr(`மொத்த துணி: ${r3(tot)} மீ (₹ ${money(val)})`, `Total fabric: ${r3(tot)} M (₹ ${money(val)})`) };
   }
   if (kind === 'wip') {
     const wip = await fetchAll('pommys_production_wip', '*', q => q.neq('current_status', 'Ready Stock'));
@@ -46,7 +46,7 @@ export async function loadDrill(kind: DrillKind): Promise<DrillDoc> {
     const tot = wip.reduce((a: number, w: any) => a + num(w.total_pieces), 0);
     const stages: Record<string, number> = {};
     wip.forEach((w: any) => { stages[w.current_status] = (stages[w.current_status] || 0) + num(w.total_pieces); });
-    return { title: 'Production WIP (Pcs)', headers: ['Batch Code', 'Local Name', 'Stage', 'Model', 'Design', 'Size', 'Color', 'Pcs', 'Age'], rows, footer: [tr(`மொத்தம்: ${tot} பீஸ் • ${wip.length} பேட்ச்`, `Total: ${tot} Pcs • ${wip.length} batches`), Object.entries(stages).map(([k, v]) => `${k}: ${v}`).join(' • ')], summary: tr(`டபிள்யூஐபி மொத்தம் ${tot} பீஸ் (${wip.length} பேட்ச்) — ${Object.entries(stages).map(([k, v]) => `${k} ${v}`).join(', ')}`, `WIP total ${tot} Pcs (${wip.length} batches) — ${Object.entries(stages).map(([k, v]) => `${k} ${v}`).join(', ')}`) };
+    return { title: tr('புரொடக்ஷன் டபிள்யூஐபி (பீஸ்)', 'Production WIP (Pcs)'), headers: [tr('பேட்ச் கோடு', 'Batch Code'), tr('லோக்கல் பெயர்', 'Local Name'), tr('ஸ்டேஜ்', 'Stage'), tr('மாடல்', 'Model'), tr('டிசைன்', 'Design'), tr('சைஸ்', 'Size'), tr('நிறம்', 'Color'), tr('பீஸ்', 'Pcs'), tr('வயது', 'Age')], rows, footer: [tr(`மொத்தம்: ${tot} பீஸ் • ${wip.length} பேட்ச்`, `Total: ${tot} Pcs • ${wip.length} batches`), Object.entries(stages).map(([k, v]) => `${k}: ${v}`).join(' • ')], summary: tr(`டபிள்யூஐபி மொத்தம் ${tot} பீஸ் (${wip.length} பேட்ச்) — ${Object.entries(stages).map(([k, v]) => `${k} ${v}`).join(', ')}`, `WIP total ${tot} Pcs (${wip.length} batches) — ${Object.entries(stages).map(([k, v]) => `${k} ${v}`).join(', ')}`) };
   }
   if (kind === 'godown') {
     const ready = (await fetchAll('pommys_ready_stock', '*')).filter((r: any) => num(r.ready_pieces) > 0);
@@ -58,7 +58,7 @@ export async function loadDrill(kind: DrillKind): Promise<DrillDoc> {
       return [r.batch_code, nameFor(names, r.batch_code) || '-', design, r.model_name || '-', i?.material || '-', i?.fit || '-', i?.sizes || '-', r.color && r.color !== '-' ? r.color : m?.color || '-', i?.price ? `₹${i.price}` : '-', num(r.ready_pieces)];
     });
     const tot = ready.reduce((a: number, r: any) => a + num(r.ready_pieces), 0);
-    return { title: 'Godown Ready Stock (Pcs)', headers: ['Batch Code', 'Local Name', 'Design No', 'Model', 'Material', 'Fit', 'Size', 'Color', 'Price', 'Pcs'], rows, footer: [tr(`மொத்தம்: ${tot} பீஸ்`, `Total: ${tot} Pcs`)], summary: `Godown Ready: ${tot} Pcs` };
+    return { title: tr('கோடவுன் ரெடி ஸ்டாக் (பீஸ்)', 'Godown Ready Stock (Pcs)'), headers: [tr('பேட்ச் கோடு', 'Batch Code'), tr('லோக்கல் பெயர்', 'Local Name'), tr('டிசைன் எண்', 'Design No'), tr('மாடல்', 'Model'), tr('மெட்டீரியல்', 'Material'), tr('ஃபிட்', 'Fit'), tr('சைஸ்', 'Size'), tr('நிறம்', 'Color'), tr('விலை', 'Price'), tr('பீஸ்', 'Pcs')], rows, footer: [tr(`மொத்தம்: ${tot} பீஸ்`, `Total: ${tot} Pcs`)], summary: `Godown Ready: ${tot} Pcs` };
   }
   if (kind === 'showroom') {
     const built = await loadAllShowrooms(await loadCtx());
@@ -67,7 +67,7 @@ export async function loadDrill(kind: DrillKind): Promise<DrillDoc> {
     const tot = lines.reduce((a, l) => a + l.qty, 0);
     const byShop: Record<string, number> = {};
     lines.forEach(l => { byShop[l.shop] = (byShop[l.shop] || 0) + l.qty; });
-    return { title: 'Showroom Stock (Pcs) — Busy + ERP', headers: ['Showroom', 'Source', 'Item / Model', 'Design', 'Size', 'Color', 'Pcs'], rows, footer: [tr(`மொத்தம்: ${tot} பீஸ்`, `Total: ${tot} Pcs`), ...Object.entries(byShop).map(([k, v]) => `${k}: ${v} Pcs`)], summary: tr(`ஷோரூம் மொத்தம் ${tot} பீஸ்`, `Showroom total ${tot} Pcs`) };
+    return { title: tr('ஷோரூம் ஸ்டாக் (பீஸ்) — பிசி + இஆர்பி', 'Showroom Stock (Pcs) — Busy + ERP'), headers: [tr('ஷோரூம்', 'Showroom'), tr('மூலம்', 'Source'), tr('பொருள் / மாடல்', 'Item / Model'), tr('டிசைன்', 'Design'), tr('சைஸ்', 'Size'), tr('நிறம்', 'Color'), tr('பீஸ்', 'Pcs')], rows, footer: [tr(`மொத்தம்: ${tot} பீஸ்`, `Total: ${tot} Pcs`), ...Object.entries(byShop).map(([k, v]) => `${k}: ${v} Pcs`)], summary: tr(`ஷோரூம் மொத்தம் ${tot} பீஸ்`, `Showroom total ${tot} Pcs`) };
   }
   const [ex, cut] = await Promise.all([
     fetchAll('pommys_exceptions_stock', '*'),
@@ -78,5 +78,5 @@ export async function loadDrill(kind: DrillKind): Promise<DrillDoc> {
   const pick = all.filter(e => (isDmg ? e.stock_type === 'DAMAGE' : e.stock_type === 'END_BIT') && num(e.qty) !== 0);
   const rows: Cell[][] = pick.map(e => [e.ref_code || '-', e.model_or_item || '-', e.color || '-', `${r3(num(e.qty))} ${e.unit || ''}`.trim(), e.remarks || '-']);
   const tot = pick.reduce((a, e) => a + num(e.qty), 0);
-  return { title: isDmg ? 'Damage / Seconds' : 'End Bits (Meters)', headers: ['Ref / Batch', 'Item / Model', 'Color', 'Qty', 'Remarks'], rows, footer: [tr(`மொத்தம்: ${r3(tot)}`, `Total: ${r3(tot)}`)], summary: tr(`${isDmg ? 'Damage' : 'End Bits'} மொத்தம் ${r3(tot)}`, `${isDmg ? 'Damage' : 'End Bits'} total ${r3(tot)}`) };
+  return { title: isDmg ? tr('டேமேஜ் / செகண்ட்ஸ்', 'Damage / Seconds') : tr('எண்ட் பிட்ஸ் (மீட்டர்)', 'End Bits (Meters)'), headers: [tr('குறிப்பு / பேட்ச்', 'Ref / Batch'), tr('பொருள் / மாடல்', 'Item / Model'), tr('நிறம்', 'Color'), tr('எண்ணிக்கை', 'Qty'), tr('குறிப்புகள்', 'Remarks')], rows, footer: [tr(`மொத்தம்: ${r3(tot)}`, `Total: ${r3(tot)}`)], summary: tr(`${isDmg ? 'Damage' : 'End Bits'} மொத்தம் ${r3(tot)}`, `${isDmg ? 'Damage' : 'End Bits'} total ${r3(tot)}`) };
 }

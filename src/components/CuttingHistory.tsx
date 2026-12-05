@@ -102,7 +102,7 @@ export default function CuttingHistory({ refreshKey = 0, user }: { refreshKey?: 
       </div>
       {loading ? <Loading /> : (
         <TableWrap minWidth={760}>
-          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Photo', 'Batch', 'Local Name', 'Model', tr('தேதி', 'Date'), 'Pcs', 'Fabric M', 'End Bit', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('படம்', 'Photo'), tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('மாடல்', 'Model'), tr('தேதி', 'Date'), tr('பீஸ்', 'Pcs'), tr('துணி மீ', 'Fabric M'), tr('எண்ட் பிட்', 'End Bit'), ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
           <tbody>
             {shown.length === 0 && <EmptyRow cols={9} text={tr('கட்டிங் பதிவுகள் இல்லை.', 'No cutting records.')} />}
             {shown.slice(0, 80).map(c => {
@@ -141,7 +141,7 @@ function ViewPanel({ c, name, photo, onClose, onEdit }: { c: any; name: string; 
   const doc = {
     title: `Cutting — ${c.batch_code}${name ? ` (${name})` : ''}`, subtitle: `${c.product_model || '-'} • ${fmtDate(localDate(c.created_at)) || '-'}`,
     headers: [tr('விவரம்', 'Details'), tr('தகவல்', 'Info'), tr('அளவு', 'Quantity')],
-    rows: [['■ Fabric', '', ''], ...fabs.map(f => [String(f.item_name || '-'), `${f.design_no || '-'} • ${f.color || '-'}`, `${r3(num(f.issueMeters))} M`]), ['End Bit', '', `${r3(num(c.end_bit_meters))} M`], ['■ Size', '', ''], ...szs.map(z => [String(z.size || '-'), '', `${num(z.pieces)} Pcs`])] as (string | number)[][],
+    rows: [[tr('■ துணி', '■ Fabric'), '', ''], ...fabs.map(f => [String(f.item_name || '-'), `${f.design_no || '-'} • ${f.color || '-'}`, `${r3(num(f.issueMeters))} M`]), [tr('எண்ட் பிட்', 'End Bit'), '', `${r3(num(c.end_bit_meters))} M`], ['■ Size', '', ''], ...szs.map(z => [String(z.size || '-'), '', `${num(z.pieces)} Pcs`])] as (string | number)[][],
     footer: [tr(`மொத்தம் ${num(c.total_pieces)} பீஸ் • துணி ${tot} மீ`, `Total ${num(c.total_pieces)} Pcs • Fabric ${tot} M`)]
   };
   return (
@@ -165,7 +165,7 @@ function ViewPanel({ c, name, photo, onClose, onEdit }: { c: any; name: string; 
             <div style={{ fontSize: 13, margin: '8px 0' }}>{tr(`எண்ட் பிட்:`, `End Bit:`)} <b>{r3(num(c.end_bit_meters))} M</b>{fabs[0]?.fit ? ` • Fit: ${fabs[0].fit}` : ''}{fabs[0]?.material ? ` • Material: ${fabs[0].material}` : ''}{num(fabs[0]?.price) > 0 ? ` • Price ₹${num(fabs[0].price)}` : ''}{num(fabs[0]?.mrp) > 0 ? ` • MRP ₹${num(fabs[0].mrp)}` : ''}</div>
             <b>{tr(`📏 சைஸ் வாரியாக`, `📏 By size`)}</b>
             <TableWrap minWidth={320}>
-              <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Size', 'Pcs', 'Standard M/Pc', 'Rate', 'MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+              <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('சைஸ்', 'Size'), tr('பீஸ்', 'Pcs'), tr('ஸ்டாண்டர்டு மீ/பீஸ்', 'Standard M/Pc'), tr('ரேட்', 'Rate'), tr('எம்ஆர்பி', 'MRP')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
               <tbody>{szs.map((z, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><b>{z.size || '-'}</b></td><td style={styles.td}>{num(z.pieces)}</td><td style={styles.td}>{num(z.consumption) > 0 ? r3(num(z.consumption)) : '-'}</td><td style={styles.td}>{num(z.price) > 0 ? `₹${num(z.price)}` : '-'}</td><td style={styles.td}>{num(z.mrp) > 0 ? `₹${num(z.mrp)}` : '-'}</td></tr>)}</tbody>
             </TableWrap>
           </div>

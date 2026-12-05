@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { fetchAll } from './supabase';
 import { num, r2, parseModelLabel } from './helpers';
 import { loadDesignMaster } from './masterStore';
@@ -22,7 +23,7 @@ export async function loadStockValue(): Promise<StockValRow[]> {
   const meta = await loadBatchMeta(wip.map((w: any) => ({ batch_code: w.batch_code, model_name: w.model_name })));
   const valuer = makeValuer(sheets, clothPc, designs);
   const rows: StockValRow[] = [];
-  rows.push({ label: '🧵 Cloth (Fabric Godown)', qty: Math.round(fabric.reduce((a: number, f: any) => a + num(f.available_meters), 0) * 100) / 100 + ' M', cost: r2(fabric.reduce((a: number, f: any) => a + r2(num(f.available_meters) * num(f.rate_per_meter)), 0)), noCost: fabric.filter((f: any) => !(num(f.rate_per_meter) > 0)).reduce((a: number, f: any) => a + num(f.available_meters), 0) });
+  rows.push({ label: tr('🧵 துணி (துணி கோடவுன்)', '🧵 Cloth (Fabric Godown)'), qty: Math.round(fabric.reduce((a: number, f: any) => a + num(f.available_meters), 0) * 100) / 100 + ' M', cost: r2(fabric.reduce((a: number, f: any) => a + r2(num(f.available_meters) * num(f.rate_per_meter)), 0)), noCost: fabric.filter((f: any) => !(num(f.rate_per_meter) > 0)).reduce((a: number, f: any) => a + num(f.available_meters), 0) });
   WIP_STAGES.forEach(st => {
     let cost = 0, pcs = 0, noCost = 0;
     wip.filter((w: any) => w.current_status === st).forEach((w: any) => {
@@ -33,7 +34,7 @@ export async function loadStockValue(): Promise<StockValRow[]> {
       const v = valuer(model, design, Object.keys(by).length ? by : { '—': q }, st as ValueStage, w.batch_code);
       cost += v.value; noCost += v.missing;
     });
-    rows.push({ label: (st === 'Cutting' ? '✂️ Cut Parts — ' : '🏭 ') + st, qty: pcs + ' Pcs', cost, noCost });
+    rows.push({ label: (st === 'Cutting' ? tr('✂️ வெட்டிய பாகங்கள் — ', '✂️ Cut Parts — ') : '🏭 ') + st, qty: pcs + ' Pcs', cost, noCost });
   });
   let gc = 0, gp = 0, gn = 0;
   ready.forEach((r: any) => {
@@ -42,12 +43,12 @@ export async function loadStockValue(): Promise<StockValRow[]> {
     const v = valuer(String(r.model_name || '-'), String(r.design_no || '-'), Object.keys(by).length ? by : { '—': q }, 'Ready', String(r.batch_code || ''));
     gc += v.value; gn += v.missing;
   });
-  rows.push({ label: '👕 Godown Ready Goods', qty: gp + ' Pcs', cost: gc, noCost: gn });
+  rows.push({ label: tr('👕 கோடவுன் ரெடி பொருட்கள்', '👕 Godown Ready Goods'), qty: gp + ' Pcs', cost: gc, noCost: gn });
   try {
     const c = await loadCtx();
     const built = await loadAllShowrooms(c);
     const all = sumLines(built.flatMap(b => b.lines));
-    rows.push({ label: '🏬 Showrooms (Busy + ERP)', qty: all.pcs + ' Pcs', cost: all.cost, noCost: all.noCost });
-  } catch { rows.push({ label: '🏬 Showrooms (Busy + ERP)', qty: '-', cost: 0, noCost: 0 }); }
+    rows.push({ label: tr('🏬 ஷோரூம்கள் (பிசி + இஆர்பி)', '🏬 Showrooms (Busy + ERP)'), qty: all.pcs + ' Pcs', cost: all.cost, noCost: all.noCost });
+  } catch { rows.push({ label: tr('🏬 ஷோரூம்கள் (பிசி + இஆர்பி)', '🏬 Showrooms (Busy + ERP)'), qty: '-', cost: 0, noCost: 0 }); }
   return rows;
 }
