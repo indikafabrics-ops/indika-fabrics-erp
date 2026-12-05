@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 /**
  * Minimal .xlsx reader (first worksheet -> rows of text). No extra library: an .xlsx is a zip of XML files and
  * modern browsers can inflate it with DecompressionStream.
@@ -15,7 +16,7 @@ async function unzip(buf: ArrayBuffer): Promise<Record<string, Uint8Array>> {
   for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) {
     if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   }
-  if (eocd < 0) throw new Error('Excel கோப்பு படிக்க முடியவில்லை');
+  if (eocd < 0) throw new Error(tr('எக்செல் கோப்பைப் படிக்க முடியவில்லை', 'Could not read the Excel file'));
   const count = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const dec = new TextDecoder();
@@ -59,7 +60,7 @@ export async function readXlsx(file: File): Promise<string[][]> {
     });
   }
   const sheetName = Object.keys(files).filter(k => k.startsWith('xl/worksheets/')).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))[0];
-  if (!sheetName) throw new Error('Excel-ல் Sheet இல்லை');
+  if (!sheetName) throw new Error(tr('எக்செல்லில் ஷீட் இல்லை', 'The Excel file has no sheet'));
   const doc = parser.parseFromString(dec.decode(files[sheetName]), 'application/xml');
   const rows: string[][] = [];
   Array.from(doc.getElementsByTagName('row')).forEach(rowEl => {
@@ -84,6 +85,6 @@ export async function readXlsx(file: File): Promise<string[][]> {
 /** CSV / TSV / Excel file -> rows of text */
 export async function readTableFile(file: File, parseCsv: (t: string) => string[][]): Promise<string[][]> {
   if (/\.xlsx$/i.test(file.name)) return readXlsx(file);
-  if (/\.xls$/i.test(file.name)) throw new Error('பழைய .xls கோப்பு: Excel-ல் திறந்து Save As → Excel Workbook (.xlsx) அல்லது CSV ஆகச் சேமித்து ஏற்றவும்.');
+  if (/\.xls$/i.test(file.name)) throw new Error(tr('பழைய .xls கோப்பு: எக்செல்லில் திறந்து Save As → Excel Workbook (.xlsx) அல்லது CSV ஆகச் சேமித்து ஏற்றவும்.', 'Old .xls file: open it in Excel, Save As → Excel Workbook (.xlsx) or CSV, then upload.'));
   return parseCsv(await file.text());
 }

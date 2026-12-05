@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { tr } from './i18n';
 
 /**
  * Order Cart – items are added from the Catalog cards (Size → Pcs → Add to Cart) and finished
@@ -38,7 +39,7 @@ export function addToCart(items: { model: string; design: string; size: string; 
   const cart = loadCart();
   items.forEach(it => {
     const hit = cart.find(l => l.model === it.model && l.design === it.design && l.size === it.size && l.cat === it.cat && l.src === it.src && (l.nm || '') === (it.nm || '') && l.pref === 'Assorted' && !l.remark);
-    if (hit) hit.qty += it.qty; else cart.push({ id: uid(), ...it, pref: 'Assorted', remark: '' });
+    if (hit) hit.qty += it.qty; else cart.push({ id: uid(), ...it, pref: tr('அசார்டட்', 'Assorted'), remark: '' });
   });
   saveCart(cart);
 }

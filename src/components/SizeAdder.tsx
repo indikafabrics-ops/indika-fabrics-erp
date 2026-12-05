@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { sortSizes, type SizeMap } from '../lib/sizeLedger';
 import { notify, styles } from './ui';
+import { tr } from '../lib/i18n';
 
 /**
  * Size entry as "pick a size → type Pcs → + Add" (instead of a grid of empty boxes).
@@ -23,11 +24,11 @@ export default function SizeAdder({ options, avail, value, onChange, pcs, onPcs,
 
   const add = () => {
     const q = Math.floor(Number(qty));
-    if (!size) return notify('Size தேர்வு செய்யவும்.', 'err');
-    if (!(q > 0)) return notify('Pcs உள்ளிடவும்.', 'err');
+    if (!size) return notify(tr('சைஸ் தேர்வு செய்யவும்.', 'Select a size.'), 'err');
+    if (!(q > 0)) return notify(tr('பீஸ் உள்ளிடவும்.', 'Enter Pcs.'), 'err');
     if (size === NONE) { onChange({}); onPcs(String(q)); setQty(''); setSize(''); return; }
     const cur = Math.floor(Number(value[size]) || 0);
-    if (avail && avail[size] !== undefined && cur + q > avail[size]) return notify(`Size ${size}: மீதம் ${avail[size] - cur} Pcs மட்டுமே.`, 'err');
+    if (avail && avail[size] !== undefined && cur + q > avail[size]) return notify(tr(`சைஸ் ${size}: மீதம் ${avail[size] - cur} பீஸ் மட்டுமே.`, `Size ${size}: only ${avail[size] - cur} Pcs left.`), 'err');
     onPcs('');
     onChange({ ...value, [size]: String(cur + q) });
     setQty(''); setSize('');
@@ -38,19 +39,19 @@ export default function SizeAdder({ options, avail, value, onChange, pcs, onPcs,
     <div>
       <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <div>
-          <div style={{ fontSize: 11, fontWeight: 'bold', color: '#475569' }}>Size</div>
-          <select aria-label="Add Size" value={size} onChange={e => setSize(e.target.value)} style={{ ...styles.tblInput, minWidth: 150 }}>
-            <option value="">-- Size தேர்வு --</option>
-            {choices.map(o => <option key={o} value={o}>{o}{avail && avail[o] !== undefined ? ` (மீதம் ${avail[o] - Math.floor(Number(value[o]) || 0)})` : ''}</option>)}
-            {allowNoSize && <option value={NONE}>Size இல்லை (மொத்த Pcs)</option>}
+          <div style={{ fontSize: 11, fontWeight: 'bold', color: '#475569' }}>{tr(`சைஸ்`, `Size`)}</div>
+          <select aria-label={tr('சைஸ் சேர்', 'Add Size')} value={size} onChange={e => setSize(e.target.value)} style={{ ...styles.tblInput, minWidth: 150 }}>
+            <option value="">{tr(`-- சைஸ் தேர்வு --`, `-- Select size --`)}</option>
+            {choices.map(o => <option key={o} value={o}>{o}{avail && avail[o] !== undefined ? tr(` (மீதம் ${avail[o] - Math.floor(Number(value[o]) || 0)})`, ` (${avail[o] - Math.floor(Number(value[o]) || 0)} left)`) : ''}</option>)}
+            {allowNoSize && <option value={NONE}>{tr(`சைஸ் இல்லை (மொத்த பீஸ்)`, `No size (total Pcs)`)}</option>}
           </select>
         </div>
         <div>
-          <div style={{ fontSize: 11, fontWeight: 'bold', color: '#475569' }}>Pcs</div>
-          <input aria-label="Add Size Pcs" type="number" min="1" step="1" placeholder="Pcs" value={qty} onChange={e => setQty(e.target.value)}
+          <div style={{ fontSize: 11, fontWeight: 'bold', color: '#475569' }}>{tr(`பீஸ்`, `Pcs`)}</div>
+          <input aria-label={tr('சைஸ் பீஸ் சேர்', 'Add Size Pcs')} type="number" min="1" step="1" placeholder={tr('பீஸ்', 'Pcs')} value={qty} onChange={e => setQty(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} style={{ ...styles.tblInput, width: 90 }} />
         </div>
-        <button type="button" aria-label="Add Size Line" onClick={add} style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', borderRadius: 6, padding: '8px 14px', fontWeight: 'bold', cursor: 'pointer' }}>+ Add</button>
+        <button type="button" aria-label={tr('சைஸ் வரி சேர்', 'Add Size Line')} onClick={add} style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', borderRadius: 6, padding: '8px 14px', fontWeight: 'bold', cursor: 'pointer' }}>{tr(`+ சேர்`, `+ Add`)}</button>
       </div>
       {(keys.length > 0 || noSizeMode) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: 8 }}>
@@ -63,14 +64,14 @@ export default function SizeAdder({ options, avail, value, onChange, pcs, onPcs,
           ))}
           {noSizeMode && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#fff7ed', border: '1px solid #fdba74', borderRadius: 6, padding: '3px 6px', fontSize: 12 }}>
-              <b>Size இல்லை</b>
-              <input aria-label="Total Pcs without size" type="number" min="1" step="1" value={pcs} onChange={e => onPcs(e.target.value)} style={{ ...styles.tblInput, width: 72, padding: '3px 4px' }} />
-              <button type="button" aria-label="Remove no-size line" onClick={() => onPcs('')} style={{ border: 'none', background: 'transparent', color: '#dc2626', cursor: 'pointer', fontWeight: 'bold' }}>✕</button>
+              <b>{tr(`சைஸ் இல்லை`, `No size`)}</b>
+              <input aria-label={tr('சைஸ் இல்லாத மொத்த பீஸ்', 'Total Pcs without size')} type="number" min="1" step="1" value={pcs} onChange={e => onPcs(e.target.value)} style={{ ...styles.tblInput, width: 72, padding: '3px 4px' }} />
+              <button type="button" aria-label={tr('சைஸ் இல்லா வரியை நீக்கு', 'Remove no-size line')} onClick={() => onPcs('')} style={{ border: 'none', background: 'transparent', color: '#dc2626', cursor: 'pointer', fontWeight: 'bold' }}>✕</button>
             </span>
           )}
         </div>
       )}
-      <div style={{ fontSize: '12px', color: '#0369a1', marginTop: '4px' }}>மொத்தம்: <b>{total}</b> Pcs</div>
+      <div style={{ fontSize: '12px', color: '#0369a1', marginTop: '4px' }}>{tr(`மொத்தம்:`, `Total:`)} <b>{total}</b> {tr(`பீஸ்`, `Pcs`)}</div>
     </div>
   );
 }

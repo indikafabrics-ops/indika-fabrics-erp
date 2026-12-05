@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { tr } from '../lib/i18n';
 import { once } from '../lib/once';
 import { logAction } from '../lib/audit';
 import { submitChange } from '../lib/approvals';
@@ -35,8 +36,9 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
   const admin = String(user?.role || '').toUpperCase() === 'ADMIN';
 
   const done = (r: 'done' | 'queued', what: string) => {
-    logAction(`${what} ${r === 'done' ? 'செய்யப்பட்டது' : 'கோரிக்கை'}: ${label}`);
-    notify(r === 'done' ? `✅ ${what} முடிந்தது.` : `📨 ${what} கோரிக்கை Admin ஒப்புதலுக்கு அனுப்பப்பட்டது. Admin Approve செய்தபின் நடக்கும்.`, r === 'done' ? 'ok' : 'info');
+    logAction(`${what} ${r === 'done' ? 'செய்யப்பட்டது' : 'கோரிக்கை'}: ${label}`); // audit log stays in one language for every reader
+    const wTa = what === 'Delete' ? tr('நீக்கம்', 'Delete') : tr('திருத்தம்', 'Edit');
+    notify(r === 'done' ? tr(`✅ ${wTa} முடிந்தது.`, `✅ ${what} done.`) : tr(`📨 ${wTa} கோரிக்கை நிர்வாகி ஒப்புதலுக்கு அனுப்பப்பட்டது. நிர்வாகி ஏற்றபின் நடக்கும்.`, `📨 ${what} request sent for Admin approval. It happens after the Admin approves.`), r === 'done' ? 'ok' : 'info');
     onDone?.();
   };
 
@@ -75,7 +77,7 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
       done(await submitChange(user, { action: 'update', table, rowId: row.id, label, changes, before }), 'Edit');
       setOpen(false);
     } catch (err: any) {
-      notify('Edit தோல்வி: ' + errMsg(err), 'err');
+      notify(tr('திருத்தம் தோல்வி: ', 'Edit failed: ') + errMsg(err), 'err');
     } finally { setBusy(false); }
   });
 
@@ -86,21 +88,21 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
       if (!impact) return;
       done(await submitChange(user, { action: 'delete', table, rowId: row.id, label, before: row, changes: { 'பாதிப்பு': impact.join(' • '), 'பாதிப்பு_list': impact } }), 'Delete');
     } catch (err: any) {
-      notify('Delete தோல்வி: ' + errMsg(err), 'err');
+      notify(tr('நீக்கம் தோல்வி: ', 'Delete failed: ') + errMsg(err), 'err');
     } finally { setBusy(false); }
   });
 
   return (
     <>
       <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
-        <button type="button" onClick={startEdit} disabled={busy} style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '5px 9px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>✏️ Edit</button>
-        <button type="button" onClick={del} disabled={busy} style={styles.dangerBtn}>🗑️ Delete</button>
+        <button type="button" onClick={startEdit} disabled={busy} style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '5px 9px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>✏️ {tr('திருத்து', 'Edit')}</button>
+        <button type="button" onClick={del} disabled={busy} style={styles.dangerBtn}>🗑️ {tr('நீக்கு', 'Delete')}</button>
       </div>
       {open && (
         <Modal onClose={() => setOpen(false)}>
-          <h4 style={{ margin: '0 0 4px 0', color: '#0f172a' }}>✏️ Edit — {label}</h4>
+          <h4 style={{ margin: '0 0 4px 0', color: '#0f172a' }}>✏️ {tr('திருத்து', 'Edit')} — {label}</h4>
           <div style={{ fontSize: '12px', color: admin ? '#047857' : '#b45309', marginBottom: '10px' }}>
-            {admin ? 'Admin: உடனே மாற்றப்படும்.' : 'மாற்றம் Admin ஒப்புதலுக்குப் பிறகே நடைமுறைக்கு வரும்.'}
+            {admin ? tr('நிர்வாகி: உடனே மாற்றப்படும்.', 'Admin: the change is made at once.') : tr('மாற்றம் நிர்வாகி ஒப்புதலுக்குப் பிறகே நடைமுறைக்கு வரும்.', 'The change takes effect only after Admin approval.')}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px', maxHeight: '60vh', overflowY: 'auto', textAlign: 'left' }}>
             {keys.map(k => (
@@ -111,26 +113,26 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
             ))}
           </div>
           {(isFabric || isCut) && (
-            <div aria-label="Edit photos" style={{ marginTop: 12, textAlign: 'left', borderTop: '1px solid #e2e8f0', paddingTop: 10 }}>
-              <div style={{ fontWeight: 'bold', fontSize: 13, marginBottom: 6 }}>📷 படங்கள் (இல்லையென்றால் ஏற்றலாம்; இருந்தால் மாற்றலாம்)</div>
+            <div aria-label={tr('படங்களைத் திருத்து', 'Edit photos')} style={{ marginTop: 12, textAlign: 'left', borderTop: '1px solid #e2e8f0', paddingTop: 10 }}>
+              <div style={{ fontWeight: 'bold', fontSize: 13, marginBottom: 6 }}>{tr('📷 படங்கள் (இல்லையென்றால் ஏற்றலாம்; இருந்தால் மாற்றலாம்)', '📷 Photos (upload if missing; replace if present)')}</div>
               {isFabric && (
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {row.image_url ? <a href={row.image_url} target="_blank" rel="noreferrer"><img src={row.image_url} alt="Current" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, border: '1px solid #cbd5e1' }} /></a> : <span style={{ fontSize: 12, color: '#b45309' }}>தற்போது படம் இல்லை</span>}
-                  <span aria-label="Edit Fabric Photo"><PhotoPick file={imgFile} onChange={setImgFile} label={row.image_url ? '🔄 படம் மாற்று' : '📷 படம் ஏற்று'} /></span>
+                  {row.image_url ? <a href={row.image_url} target="_blank" rel="noreferrer"><img src={row.image_url} alt={tr('தற்போதைய', 'Current')} style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, border: '1px solid #cbd5e1' }} /></a> : <span style={{ fontSize: 12, color: '#b45309' }}>{tr(`தற்போது படம் இல்லை`, `No photo at present`)}</span>}
+                  <span aria-label={tr('துணிப் படம் திருத்து', 'Edit Fabric Photo')}><PhotoPick file={imgFile} onChange={setImgFile} label={row.image_url ? tr('🔄 படம் மாற்று', '🔄 Replace photo') : tr('📷 படம் ஏற்று', '📷 Upload photo')} /></span>
                 </div>
               )}
               {isCut && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <b style={{ fontSize: 12, width: 90 }}>Model படம்</b>
-                    {fabs.map(f => f.model_image).find(Boolean) ? <a href={fabs.map(f => f.model_image).find(Boolean)} target="_blank" rel="noreferrer"><img src={fabs.map(f => f.model_image).find(Boolean)} alt="Model" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, border: '1px solid #cbd5e1' }} /></a> : <span style={{ fontSize: 12, color: '#b45309' }}>இல்லை</span>}
-                    <span aria-label="Edit Model Photo"><PhotoPick file={modelFile} onChange={setModelFile} label={fabs.some(f => f.model_image) ? '🔄 மாற்று' : '📷 ஏற்று'} /></span>
+                    <b style={{ fontSize: 12, width: 90 }}>{tr('மாடல் படம்', 'Model photo')}</b>
+                    {fabs.map(f => f.model_image).find(Boolean) ? <a href={fabs.map(f => f.model_image).find(Boolean)} target="_blank" rel="noreferrer"><img src={fabs.map(f => f.model_image).find(Boolean)} alt={tr('மாடல்', 'Model')} style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, border: '1px solid #cbd5e1' }} /></a> : <span style={{ fontSize: 12, color: '#b45309' }}>{tr(`இல்லை`, `None`)}</span>}
+                    <span aria-label={tr('மாடல் படம் திருத்து', 'Edit Model Photo')}><PhotoPick file={modelFile} onChange={setModelFile} label={fabs.some(f => f.model_image) ? tr('🔄 மாற்று', '🔄 Replace') : tr('📷 ஏற்று', '📷 Upload')} /></span>
                   </div>
                   {fabs.map((f, i) => (
                     <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                       <b style={{ fontSize: 12, width: 90 }}>{`${f.design_no && f.design_no !== '-' ? f.design_no : f.item_name || 'Fabric'} ${f.color && f.color !== '-' ? f.color : ''}`.trim()}</b>
-                      {f.color_image ? <a href={f.color_image} target="_blank" rel="noreferrer"><img src={f.color_image} alt="Color" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, border: '1px solid #cbd5e1' }} /></a> : <span style={{ fontSize: 12, color: '#b45309' }}>இல்லை</span>}
-                      <span aria-label={`Edit Color Photo ${i + 1}`}><PhotoPick file={lineFiles[i] || null} onChange={fl => setLineFiles(p => ({ ...p, [i]: fl }))} label={f.color_image ? '🔄 Color படம் மாற்று' : '📷 Color படம் ஏற்று'} /></span>
+                      {f.color_image ? <a href={f.color_image} target="_blank" rel="noreferrer"><img src={f.color_image} alt={tr('நிறம்', 'Color')} style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, border: '1px solid #cbd5e1' }} /></a> : <span style={{ fontSize: 12, color: '#b45309' }}>{tr(`இல்லை`, `None`)}</span>}
+                      <span aria-label={`Edit Color Photo ${i + 1}`}><PhotoPick file={lineFiles[i] || null} onChange={fl => setLineFiles(p => ({ ...p, [i]: fl }))} label={f.color_image ? tr('🔄 நிறப் படம் மாற்று', '🔄 Replace colour photo') : tr('📷 நிறப் படம் ஏற்று', '📷 Upload colour photo')} /></span>
                     </div>
                   ))}
                 </div>
@@ -138,8 +140,8 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
             </div>
           )}
           <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '14px' }}>
-            <button type="button" onClick={() => setOpen(false)} style={styles.secondaryBtn}>Cancel</button>
-            <button type="button" onClick={save} disabled={busy} style={styles.primaryBtn}>{busy ? '...' : admin ? 'Save' : 'Admin-க்கு அனுப்பு'}</button>
+            <button type="button" onClick={() => setOpen(false)} style={styles.secondaryBtn}>{tr('ரத்து', 'Cancel')}</button>
+            <button type="button" onClick={save} disabled={busy} style={styles.primaryBtn}>{busy ? '...' : admin ? tr('சேமி', 'Save') : tr('நிர்வாகிக்கு அனுப்பு', 'Send to Admin')}</button>
           </div>
         </Modal>
       )}

@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 /**
  * Accessibility safety net: every form control that still has no accessible name gets one
  * (from its placeholder, title, a <label> next to it, or the first option of a select) so screen readers and
@@ -19,7 +20,17 @@ function nameFor(el: HTMLElement): string {
   return '';
 }
 
+/** click-to-zoom photos can be opened from the keyboard too (Tab to the photo, Enter / Space) */
+function zoomable(root: ParentNode) {
+  root.querySelectorAll<HTMLElement>('img[style*="zoom-in"]:not([tabindex])').forEach(el => {
+    el.setAttribute('tabindex', '0'); el.setAttribute('role', 'button');
+    if (!el.getAttribute('alt')) el.setAttribute('alt', 'Photo');
+    el.setAttribute('aria-label', (el.getAttribute('alt') || 'Photo') + tr(' — பெரிதாகப் பார்க்க', ' — view larger'));
+  });
+}
+
 function label(root: ParentNode) {
+  zoomable(root);
   root.querySelectorAll<HTMLElement>('input:not([type=hidden]):not([aria-label]):not([aria-labelledby]):not([id]), select:not([aria-label]):not([aria-labelledby]):not([id]), textarea:not([aria-label]):not([aria-labelledby]):not([id])')
     .forEach(el => {
       if (el.closest('label')) return;
@@ -34,4 +45,8 @@ export function startA11y() {
   const run = () => { try { label(document); } catch { /* cosmetic only */ } };
   new MutationObserver(() => { if (t) clearTimeout(t); t = setTimeout(run, 400); }).observe(document.body, { childList: true, subtree: true });
   run();
+  document.addEventListener('keydown', e => {
+    const el = e.target as HTMLElement | null;
+    if ((e.key === 'Enter' || e.key === ' ') && el && el.tagName === 'IMG' && el.getAttribute('role') === 'button') { e.preventDefault(); el.click(); }
+  });
 }

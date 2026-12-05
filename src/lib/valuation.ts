@@ -4,6 +4,7 @@ import { getSettings } from './settings';
 import { designLookup, rateFor, type DesignInfo } from './masterStore';
 import { costAt, sheetFor, type CostSheet, type ValueStage } from './costSheets';
 import { baseOf, sumSizes, type SizeMap } from './sizeLedger';
+import { tr } from './i18n';
 
 /** When no Cost Sheet exists: Selling price minus this % is taken as the cost */
 
@@ -52,7 +53,7 @@ export function makeValuer(sheets: Record<string, CostSheet>, clothPc: Record<st
     const pcs = sumSizes(bySize);
     if (!(pcs > 0)) return { value: 0, missing: 0, basis: '-' };
     const c = costAt(sheetFor(sheets, model), stage);
-    if (c !== undefined) return { value: r2(c * pcs), missing: 0, basis: 'Costing' };
+    if (c !== undefined) return { value: r2(c * pcs), missing: 0, basis: tr('காஸ்டிங்', 'Costing') };
     if (stage !== 'Cloth' && batchCode) {
       const cp = clothPc[batchCode] ?? clothPc[baseOf(batchCode)];
       if (cp > 0) return { value: r2(cp * pcs), missing: 0, basis: 'Cutting Cloth' };

@@ -7,6 +7,7 @@ import { loadCostSheets, modelKey } from './costSheets';
 import { loadTailorX, recPcsOf, dateOf } from './tailorX';
 import { parseModelLabel } from './helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE, type SizeMap } from './sizeLedger';
+import { tr } from './i18n';
 
 export interface AlertCard { key: string; label: string; color: string; count: number; doc: DrillDoc }
 
@@ -63,8 +64,8 @@ export async function loadAlerts(): Promise<AlertCard[]> {
     const ix = await loadIndex();
     const old = ymd(new Date(Date.now() - 86400000));
     const rows = Object.keys(ix).sort().map(sh => ({ sh, stale: !ix[sh].stockAsOn || ix[sh].stockAsOn! < old, asOn: ix[sh].stockAsOn || '-' })).filter(r => r.stale);
-    upload = { key: 'upload', label: 'இன்றைய Busy Stock Upload பாக்கி உள்ள கடைகள்', color: '#0369a1', count: rows.length,
-      doc: { title: 'Busy Stock Upload பாக்கி', subtitle: 'தினமும் "BCN wise Stock Status" ஏற்றவும்', headers: ['கடை', 'Stock As On'], rows: rows.map(r => [r.sh, r.asOn]) } };
+    upload = { key: 'upload', label: tr('இன்றைய பிசி ஸ்டாக் அப்லோட் பாக்கி உள்ள கடைகள்', 'Showrooms with today\'s Busy Stock upload pending'), color: '#0369a1', count: rows.length,
+      doc: { title: tr('பிசி ஸ்டாக் அப்லோட் பாக்கி', 'Busy Stock upload pending'), subtitle: tr('தினமும் "BCN வைஸ் ஸ்டாக் ஸ்டேட்டஸ்" ஏற்றவும்', 'Upload "BCN wise Stock Status" every day'), headers: [tr('கடை', 'Showroom'), 'Stock As On'], rows: rows.map(r => [r.sh, r.asOn]) } };
   } catch { upload = null; }
 
   // models with stock but no Cost Sheet
@@ -75,8 +76,8 @@ export async function loadAlerts(): Promise<AlertCard[]> {
     wip.forEach((w: any) => { const m = parseModelLabel(String(w.model_name || '')).model; cnt.set(m, (cnt.get(m) || 0) + num(w.total_pieces)); });
     ready.forEach((r: any) => { const m = String(r.model_name || '-'); cnt.set(m, (cnt.get(m) || 0) + num(r.ready_pieces)); });
     const rows = Array.from(cnt.entries()).filter(([m, q]) => q > 0 && m !== '-' && !sheets[modelKey(m)]).sort((a, b) => b[1] - a[1]);
-    costing = { key: 'costing', label: 'Costing (Cost Sheet) போடாத Model', color: '#be123c', count: rows.length,
-      doc: { title: 'Costing போடவும்', subtitle: 'Costing & Rate Fixer → 📋 Cost Sheet', headers: ['Model', 'Stock Pcs'], rows: rows.map(([m, q]) => [m, q]) } };
+    costing = { key: 'costing', label: tr('காஸ்டிங் (காஸ்ட் ஷீட்) போடாத மாடல்', 'Models without a Cost Sheet'), color: '#be123c', count: rows.length,
+      doc: { title: tr('காஸ்டிங் போடவும்', 'Add costing'), subtitle: 'Costing & Rate Fixer → 📋 Cost Sheet', headers: ['Model', 'Stock Pcs'], rows: rows.map(([m, q]) => [m, q]) } };
   } catch { costing = null; }
 
   // tailor: pieces received short, or not received for 7+ days
@@ -88,14 +89,14 @@ export async function loadAlerts(): Promise<AlertCard[]> {
       const x = tx.rows[String(e.id)];
       if (e.status === 'Received') {
         const sh = num(e.pieces) - recPcsOf(e, x);
-        if (sh > 0) rows.push([e.tailor_name, e.batch_code, nameFor(names, e.batch_code) || '-', num(e.pieces), recPcsOf(e, x), `குறைவு ${sh} Pcs`]);
+        if (sh > 0) rows.push([e.tailor_name, e.batch_code, nameFor(names, e.batch_code) || '-', num(e.pieces), recPcsOf(e, x), tr(`குறைவு ${sh} பீஸ்`, `Short ${sh} Pcs`)]);
       } else {
         const d = days(dateOf(e, x));
-        if (d >= 7) rows.push([e.tailor_name, e.batch_code, nameFor(names, e.batch_code) || '-', num(e.pieces), 0, `${d} நாள் Receive ஆகவில்லை`]);
+        if (d >= 7) rows.push([e.tailor_name, e.batch_code, nameFor(names, e.batch_code) || '-', num(e.pieces), 0, tr(`${d} நாள் பெறப்படவில்லை`, `Not received for ${d} days`)]);
       }
     });
-    tailorCard = { key: 'tailor', label: 'Tailor-ல் குறைவு / 7+ நாள் வராத Pcs', color: '#a21caf', count: rows.length,
-      doc: { title: 'Tailor பாக்கி / குறைவு', headers: ['Tailor', 'Batch', 'Local Name', 'Issued', 'Received', 'நிலை'], rows } };
+    tailorCard = { key: 'tailor', label: tr('தையல்காரரிடம் குறைவு / 7+ நாள் வராத பீஸ்', 'Tailor shortfall / Pcs not back for 7+ days'), color: '#a21caf', count: rows.length,
+      doc: { title: tr('தையல்காரர் பாக்கி / குறைவு', 'Tailor pending / short'), headers: ['Tailor', 'Batch', 'Local Name', 'Issued', 'Received', tr('நிலை', 'Status')], rows } };
   } catch { tailorCard = null; }
 
   // Godown: a size is (almost) finished although the design still has stock
@@ -119,8 +120,8 @@ export async function loadAlerts(): Promise<AlertCard[]> {
       const short = keys.sort(sortSizes).filter(x => d.sizes[x] <= LOW_SIZE_PCS);
       if (short.length) rows.push([d.model, d.design, short.map(x => `${x}: ${d.sizes[x]}`).join(', '), keys.map(x => `${x}:${d.sizes[x]}`).join('  '), total]);
     });
-    lowSize = { key: 'lowsize', label: `Godown-ல் Size முடியப்போகும் Design (≤ ${LOW_SIZE_PCS} Pcs)`, color: '#0e7490', count: rows.length,
-      doc: { title: 'Size முடியப்போகிறது', subtitle: `ஒரு Size ${LOW_SIZE_PCS} Pcs-க்கும் குறைவு; Design-ல் மொத்தம் ${FULL_RUN_PCS}+ Pcs`, headers: ['Model', 'Design', 'குறைந்த Size', 'எல்லா Size', 'மொத்தம்'], rows } };
+    lowSize = { key: 'lowsize', label: tr(`கோடவுனில் சைஸ் முடியப்போகும் டிசைன் (≤ ${LOW_SIZE_PCS} பீஸ்)`, `Designs running out of a size in Godown (≤ ${LOW_SIZE_PCS} Pcs)`), color: '#0e7490', count: rows.length,
+      doc: { title: tr('சைஸ் முடியப்போகிறது', 'Size running out'), subtitle: tr(`ஒரு சைஸ் ${LOW_SIZE_PCS} பீஸுக்கும் குறைவு; டிசைனில் மொத்தம் ${FULL_RUN_PCS}+ பீஸ்`, `One size below ${LOW_SIZE_PCS} Pcs; design total ${FULL_RUN_PCS}+ Pcs`), headers: ['Model', 'Design', tr('குறைந்த சைஸ்', 'Low sizes'), tr('எல்லா சைஸ்', 'All sizes'), tr('மொத்தம்', 'Total')], rows } };
   } catch { lowSize = null; }
 
   return [
@@ -128,13 +129,13 @@ export async function loadAlerts(): Promise<AlertCard[]> {
     ...(lowSize ? [lowSize] : []),
     ...(tailorCard ? [tailorCard] : []),
     ...(costing ? [costing] : []),
-    { key: 'slow', label: `${SLOW_FABRIC_DAYS} நாளுக்கு மேல் நகராத Fabric`, color: '#b45309', count: slow.length,
-      doc: { title: 'மெதுவாக நகரும் Fabric', subtitle: `${SLOW_FABRIC_DAYS}+ நாள்`, headers: ['Item', 'Design', 'Color', 'Meters', 'நாள்'], rows: slow.map((f: any) => [f.item_name, f.design_no, f.color || '-', r3(num(f.available_meters)), days(f.created_at)]) } },
-    { key: 'stuck', label: `${WIP_STUCK_DAYS} நாளுக்கு மேல் ஒரே Stage-ல் உள்ள Batch`, color: '#d97706', count: stuck.length,
-      doc: { title: 'தாமதமாகும் Batch', subtitle: `${WIP_STUCK_DAYS}+ நாள்`, headers: ['Batch', 'Local Name', 'Stage', 'Model', 'Pcs', 'நாள்'], rows: stuck.map((w: any) => [w.batch_code, nameFor(names, w.batch_code) || '-', w.current_status, w.model_name || '-', num(w.total_pieces), days(w.updated_at || w.created_at)]) } },
-    { key: 'low', label: `Godown-ல் ${LOW_READY_PCS} Pcs-க்கும் குறைவான Design`, color: '#7c3aed', count: low.length,
-      doc: { title: 'குறைவான Ready Stock', headers: ['Model', 'Design', 'Pcs'], rows: low.map(d => [d.model, d.design, d.pcs]) } },
-    { key: 'damage', label: `Damage ${HIGH_DAMAGE_PCT}%-க்கு மேல் உள்ள Batch`, color: '#dc2626', count: hi.length,
-      doc: { title: 'அதிக Damage Batch', headers: ['Batch', 'Local Name', 'Model', 'Cut Pcs', 'Damage', '%'], rows: hi.map(x => [x.b, nameFor(names, x.b) || '-', x.model, x.tot, x.d, r3(x.pct)]) } }
+    { key: 'slow', label: tr(`${SLOW_FABRIC_DAYS} நாளுக்கு மேல் நகராத துணி`, `Fabric not moved for over ${SLOW_FABRIC_DAYS} days`), color: '#b45309', count: slow.length,
+      doc: { title: tr('மெதுவாக நகரும் துணி', 'Slow-moving fabric'), subtitle: tr(`${SLOW_FABRIC_DAYS}+ நாள்`, `${SLOW_FABRIC_DAYS}+ days`), headers: ['Item', 'Design', 'Color', 'Meters', tr('நாள்', 'Days')], rows: slow.map((f: any) => [f.item_name, f.design_no, f.color || '-', r3(num(f.available_meters)), days(f.created_at)]) } },
+    { key: 'stuck', label: tr(`${WIP_STUCK_DAYS} நாளுக்கு மேல் ஒரே ஸ்டேஜில் உள்ள பேட்ச்`, `Batches in the same stage for over ${WIP_STUCK_DAYS} days`), color: '#d97706', count: stuck.length,
+      doc: { title: tr('தாமதமாகும் பேட்ச்', 'Delayed batches'), subtitle: tr(`${WIP_STUCK_DAYS}+ நாள்`, `${WIP_STUCK_DAYS}+ days`), headers: ['Batch', 'Local Name', 'Stage', 'Model', 'Pcs', tr('நாள்', 'Days')], rows: stuck.map((w: any) => [w.batch_code, nameFor(names, w.batch_code) || '-', w.current_status, w.model_name || '-', num(w.total_pieces), days(w.updated_at || w.created_at)]) } },
+    { key: 'low', label: tr(`கோடவுனில் ${LOW_READY_PCS} பீஸுக்கும் குறைவான டிசைன்`, `Designs with under ${LOW_READY_PCS} Pcs in Godown`), color: '#7c3aed', count: low.length,
+      doc: { title: tr('குறைவான ரெடி ஸ்டாக்', 'Low ready stock'), headers: ['Model', 'Design', 'Pcs'], rows: low.map(d => [d.model, d.design, d.pcs]) } },
+    { key: 'damage', label: tr(`டேமேஜ் ${HIGH_DAMAGE_PCT}%-க்கு மேல் உள்ள பேட்ச்`, `Batches with damage over ${HIGH_DAMAGE_PCT}%`), color: '#dc2626', count: hi.length,
+      doc: { title: tr('அதிக டேமேஜ் பேட்ச்', 'High-damage batches'), headers: ['Batch', 'Local Name', 'Model', 'Cut Pcs', 'Damage', '%'], rows: hi.map(x => [x.b, nameFor(names, x.b) || '-', x.model, x.tot, x.d, r3(x.pct)]) } }
   ];
 }

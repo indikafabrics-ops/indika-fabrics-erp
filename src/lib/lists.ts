@@ -1,4 +1,5 @@
 import { readJson, writeJson, withKvRetry } from './masterStore';
+import { tr } from './i18n';
 
 /**
  * Simple pick-list masters (Transport, Tailor, Fabric item, Trim, Colour, Fit, Material, Size, Model).
@@ -21,8 +22,8 @@ const mutate = (key: ListKey, fn: (l: string[]) => string[]): Promise<void> => w
   await writeJson(PATH, all);
 });
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-export const addToList = (key: ListKey, name: string) => mutate(key, l => { const n = name.trim(); if (!n) throw new Error('பெயர் தேவை.'); return l.some(x => same(x, n)) ? l : [...l, n]; });
-export const renameInList = (key: ListKey, oldName: string, name: string) => mutate(key, l => { const n = name.trim(); if (!n) throw new Error('பெயர் தேவை.'); if (!same(oldName, n) && l.some(x => same(x, n))) throw new Error(`"${n}" ஏற்கனவே உள்ளது.`); return l.map(x => (same(x, oldName) ? n : x)); });
+export const addToList = (key: ListKey, name: string) => mutate(key, l => { const n = name.trim(); if (!n) throw new Error(tr('பெயர் தேவை.', 'Name is required.')); return l.some(x => same(x, n)) ? l : [...l, n]; });
+export const renameInList = (key: ListKey, oldName: string, name: string) => mutate(key, l => { const n = name.trim(); if (!n) throw new Error(tr('பெயர் தேவை.', 'Name is required.')); if (!same(oldName, n) && l.some(x => same(x, n))) throw new Error(tr(`"${n}" ஏற்கனவே உள்ளது.`, `"${n}" already exists.`)); return l.map(x => (same(x, oldName) ? n : x)); });
 export const removeFromList = (key: ListKey, name: string) => mutate(key, l => l.filter(x => !same(x, name)));
 /** quiet helper for entry pages: remember a name typed once (e.g. a Transport) – never blocks saving */
 export const rememberName = (key: ListKey, name: string) => { const n = String(name || '').trim(); if (n) addToList(key, n).catch(() => { /* optional */ }); };

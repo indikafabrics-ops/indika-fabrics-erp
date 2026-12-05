@@ -1,4 +1,5 @@
 import { readJson, writeJson } from './masterStore';
+import { tr } from './i18n';
 
 /**
  * Showroom / Customer logins. A Showroom user is stored in pommys_users as role CUSTOMER (so no database change is needed);
@@ -29,7 +30,7 @@ export async function withShowroom<T extends Record<string, any>>(u: T): Promise
   if (!u) return u;
   const st = await load();
   const sh = st.links[String(u.id)];
-  if (sh) return { ...u, role: 'SHOWROOM', showroom: sh };
+  if (sh) return { ...u, role: tr('ஷோரூம்', 'SHOWROOM'), showroom: sh };
   const pt = st.parties[String(u.id)];
   return pt ? { ...u, party: pt } : u;
 }

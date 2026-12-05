@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAll } from '../lib/supabase';
 import { money, num, r3 } from '../lib/helpers';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import type { Cell, ShareDoc } from '../lib/share';
 import ShareBar from './ShareBar';
 import { loadStockBale } from '../lib/stockBale';
-import { TableWrap, styles } from './ui';
+import { TableWrap, styles, useDialogA11y } from './ui';
+import { tr } from '../lib/i18n';
 
 const dateOf = (v: any) => String(v || '').slice(0, 10);
 
@@ -15,6 +16,8 @@ export default function FabricIssueView({ cut, onClose }: { cut: any; onClose: (
   const [bills, setBills] = useState<any[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [sbale, setSbale] = useState<Record<string, string>>({});
+  const box = useRef<HTMLDivElement>(null);
+  useDialogA11y(box, onClose);
   useEffect(() => {
     (async () => {
       try {
@@ -50,9 +53,9 @@ export default function FabricIssueView({ cut, onClose }: { cut: any; onClose: (
       headers: ['Item', 'Design', 'Color', 'Supplier', 'Bill No', 'Bale No(s)', 'Issue M', 'Rate ₹', 'Value ₹'],
       rows: lines.map(l => [l.item, l.design, l.color, l.supplier, l.billNo, l.bale, r3(l.m), l.rate, money(l.value)] as Cell[]),
       footer: [
-        `மொத்தம் Issue: ${r3(issued)} M • Fabric ₹${money(value)}`,
-        `Size வாரி: ${sizes.map(z => `${z.size} × ${z.pieces}${num(z.consumption) ? ` (${z.consumption} M/Pc)` : ''}`).join(', ') || '-'} • மொத்தம் ${num(cut.total_pieces)} Pcs`,
-        `End Bit: ${r3(end)} M${hasFixed ? ` • Fixed Consumption ${r3(fixedM)} M • வீணான ${r3(issued - end - fixedM)} M` : ''}`
+        tr(`மொத்த இஷ்யூ: ${r3(issued)} மீ • துணி ₹${money(value)}`, `Total issued: ${r3(issued)} M • Fabric ₹${money(value)}`),
+        tr(`சைஸ் வாரி: ${sizes.map(z => `${z.size} × ${z.pieces}${num(z.consumption) ? ` (${z.consumption} மீ/பீஸ்)` : ''}`).join(', ') || '-'} • மொத்தம் ${num(cut.total_pieces)} பீஸ்`, `By size: ${sizes.map(z => `${z.size} × ${z.pieces}${num(z.consumption) ? ` (${z.consumption} M/Pc)` : ''}`).join(', ') || '-'} • Total ${num(cut.total_pieces)} Pcs`),
+        tr(`எண்ட் பிட்: ${r3(end)} மீ${hasFixed ? tr(` • நிலையான பயன்பாடு ${r3(fixedM)} மீ • வீணானது ${r3(issued - end - fixedM)} மீ`, ` • Fixed consumption ${r3(fixedM)} M • wasted ${r3(issued - end - fixedM)} M`) : ''}`, `End Bit: ${r3(end)} M${hasFixed ? tr(` • நிலையான பயன்பாடு ${r3(fixedM)} மீ • வீணானது ${r3(issued - end - fixedM)} மீ`, ` • Fixed consumption ${r3(fixedM)} M • wasted ${r3(issued - end - fixedM)} M`) : ''}`)
       ]
     };
     const modelImg = fs.map(f => f.model_image).find(Boolean) || '';
@@ -62,13 +65,13 @@ export default function FabricIssueView({ cut, onClose }: { cut: any; onClose: (
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.75)', zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: 14 }}>
-      <div aria-label="Fabric Issue detail" onClick={e => e.stopPropagation()} style={{ background: 'white', borderRadius: 12, width: '100%', maxWidth: 900, maxHeight: '92vh', overflowY: 'auto', padding: 18, textAlign: 'left' }}>
+      <div ref={box} role="dialog" aria-modal="true" tabIndex={-1} aria-label={tr('துணி இஷ்யூ விவரம்', 'Fabric Issue detail')} onClick={e => e.stopPropagation()} style={{ background: 'white', borderRadius: 12, width: '100%', maxWidth: 900, maxHeight: '92vh', overflowY: 'auto', padding: 18, textAlign: 'left' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <div><div style={{ fontWeight: 'bold', fontSize: 17 }}>{d.doc.title}</div><div style={{ fontSize: 12, color: '#64748b' }}>{d.doc.subtitle}</div></div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ShareBar doc={d.doc} /><button type="button" aria-label="Close Fabric Issue View" onClick={onClose} style={styles.secondaryBtn}>மூடு</button></div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ShareBar doc={d.doc} /><button type="button" aria-label={tr('துணி இஷ்யூ பார்வையை மூடு', 'Close Fabric Issue View')} onClick={onClose} style={styles.secondaryBtn}>{tr(`மூடு`, `Close`)}</button></div>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '12px 0' }}>
-          {d.imgs.length === 0 ? <div style={{ fontSize: 12, color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '8px 12px' }}>📷 படம் இல்லை — பட்டியலில் ✏️ Edit அழுத்தி படம் ஏற்றலாம்.</div>
+          {d.imgs.length === 0 ? <div style={{ fontSize: 12, color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '8px 12px' }}>{tr(`📷 படம் இல்லை — பட்டியலில் ✏️ திருத்து அழுத்தி படம் ஏற்றலாம்.`, `📷 No photo — press ✏️ Edit in the list to upload one.`)}</div>
             : d.imgs.map((m, k) => <a key={k} href={m.u} target="_blank" rel="noreferrer" style={{ textAlign: 'center', fontSize: 11, color: '#475569', textDecoration: 'none' }}><img src={m.u} alt={m.t} style={{ width: 120, height: 120, objectFit: 'cover', borderRadius: 8, border: '1px solid #cbd5e1' }} /><div>{m.t}</div></a>)}
         </div>
         <TableWrap minWidth={720}><thead><tr style={{ background: '#1e293b', color: 'white' }}>{d.doc.headers.map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>

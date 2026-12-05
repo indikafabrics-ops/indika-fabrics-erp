@@ -2,6 +2,7 @@ import { supabase } from './supabase';
 import { catalogKey } from './image';
 import { cacheGet, cacheSet } from './offlineCache';
 import { isNetErr, markStale } from './net';
+import { tr } from './i18n';
 
 /**
  * "Masters" kept as small JSON files in the existing Storage bucket (assets/catalog/…),
@@ -26,7 +27,7 @@ async function kvRead(path: string): Promise<{ data: any; version: number } | nu
   if (error) { if (missingTable(error)) { kvOff = true; return null; } throw error; }
   return data ? { data: data.data, version: Number(data.version) } : null;
 }
-export const KV_CONFLICT_MSG = 'வேறொருவர் இப்போதுதான் இதே தகவலை மாற்றிவிட்டார். உங்கள் மாற்றம் சேமிக்கப்படவில்லை (அவர் மாற்றம் அழியவில்லை). பக்கத்தை Refresh செய்து மீண்டும் முயற்சிக்கவும்.';
+export const KV_CONFLICT_MSG = tr('வேறொருவர் இப்போதுதான் இதே தகவலை மாற்றிவிட்டார். உங்கள் மாற்றம் சேமிக்கப்படவில்லை (அவர் மாற்றம் அழியவில்லை). பக்கத்தை ரெஃப்ரெஷ் செய்து மீண்டும் முயற்சிக்கவும்.', 'Someone else has just changed this same information. Your change was not saved (their change is intact). Refresh the page and try again.');
 
 /** read-change-save that is repeated (on the newest data) when somebody saved the same file a moment earlier */
 export async function withKvRetry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
@@ -77,7 +78,7 @@ export async function readJson<T>(path: string): Promise<Record<string, T>> {
 }
 
 export async function writeJson(path: string, obj: unknown): Promise<void> {
-  if (unsafe.has(path)) throw new Error('இந்தக் கோப்பைப் படிக்க முடியவில்லை — பழைய Data அழியாமல் இருக்க Save நிறுத்தப்பட்டது. Internet சரிபார்த்து மீண்டும் முயற்சிக்கவும்.');
+  if (unsafe.has(path)) throw new Error(tr('இந்தக் கோப்பைப் படிக்க முடியவில்லை — பழைய தரவு அழியாமல் இருக்க சேமிப்பு நிறுத்தப்பட்டது. இன்டர்நெட்டைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.', 'Could not read this file — saving was stopped so existing data is not lost. Check the internet and try again.'));
   if (!kvOff) {
     let expected = kvVer.get(path);
     if (expected === undefined) { const cur = await kvRead(path); expected = cur ? cur.version : 0; } // never read in this session: write on top of the latest
@@ -227,7 +228,7 @@ export function rateFor(info: DesignInfo | undefined, size: string): { price: nu
 /** replaces a supplier completely (the normal save never erases a value); oldName = the name before a rename */
 export const replaceSupplier = (oldName: string | null, d: SupplierDetail): Promise<void> => withKvRetry(async () => {
   const name = d.name.trim();
-  if (!name) throw new Error('பெயர் தேவை.');
+  if (!name) throw new Error(tr('பெயர் தேவை.', 'Name is required.'));
   const master = await loadSupplierMaster();
   if (oldName) delete master[oldName.trim().toLowerCase()];
   const clean: SupplierDetail = { name };

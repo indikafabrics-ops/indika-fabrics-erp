@@ -5,6 +5,7 @@ import { loadAdj, adjKeyOfErp, type AdjFile, type AdjAdded } from './showroomAdj
 import { loadCostSheets } from './costSheets';
 import { loadClothPerPc, makeValuer, type Valuer } from './valuation';
 import { sizeOfRow, num, loadStockSnapshot, type StockSnapshot } from './helpers';
+import { tr } from './i18n';
 
 /**
  * Showroom stock = Busy snapshot (minus Busy sales after the "as on" date)
@@ -72,7 +73,7 @@ function erpLines(rows: any[], c: Ctx): SLine[] {
   });
   return Array.from(map.values()).filter((l: any) => l.qty > 0).map((l: any) => {
     const left = l.qty;
-    return { source: 'ERP', key: l.key, item: l.item, design: l.design, size: l.size, colour: l.colour, mrp: l.mrp, price: l.price, qty: left, unit: l._miss > 0 && l._val <= 0 ? 0 : l._val / left, basis: l._miss > 0 ? (l._val > 0 ? l.basis + ' + ⚠️' : '⚠️ Costing இல்லை') : l.basis, missing: l._miss > 0 };
+    return { source: 'ERP', key: l.key, item: l.item, design: l.design, size: l.size, colour: l.colour, mrp: l.mrp, price: l.price, qty: left, unit: l._miss > 0 && l._val <= 0 ? 0 : l._val / left, basis: l._miss > 0 ? (l._val > 0 ? l.basis + ' + ⚠️' : tr('⚠️ காஸ்டிங் இல்லை', '⚠️ No costing')) : l.basis, missing: l._miss > 0 };
   });
 }
 

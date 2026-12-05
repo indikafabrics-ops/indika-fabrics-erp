@@ -7,6 +7,7 @@ import { companyLines, termsOf, type Company } from './company';
 import type { PackingSlip, SlipLine } from './packingSlip';
 import type { ShareDoc } from './share';
 import { NO_SIZE } from './sizeLedger';
+import { tr } from './i18n';
 
 /**
  * Sales Orders (கட்டம் 1: Party Order, Ready Stock).  Storage JSON  store/orders.json  – no database change.
@@ -149,12 +150,12 @@ export const orderPcs = (o: Pick<Order, 'lines'>) => o.lines.reduce((a, l) => a 
 export const orderValue = (o: Pick<Order, 'lines'>) => Math.round(o.lines.reduce((a, l) => a + Math.round(l.qty * (l.rate || 0) * 100) / 100, 0) * 100) / 100;
 
 export const STATUS_LABEL: Record<OrderStatus, { text: string; bg: string; color: string }> = {
-  SUBMITTED: { text: 'Pending', bg: '#fef3c7', color: '#92400e' },
-  PROCESSING: { text: 'Slip தயாராகிறது', bg: '#dbeafe', color: '#1e40af' },
-  PARTLY: { text: 'பாதி அனுப்பப்பட்டது', bg: '#ede9fe', color: '#5b21b6' },
-  BILLED: { text: 'Billed ✔', bg: '#dcfce7', color: '#166534' },
-  REJECTED: { text: 'Rejected', bg: '#fee2e2', color: '#991b1b' },
-  CANCELLED: { text: 'Cancelled', bg: '#e2e8f0', color: '#475569' }
+  SUBMITTED: { get text() { return tr('நிலுவை', 'Pending'); }, bg: '#fef3c7', color: '#92400e' },
+  PROCESSING: { get text() { return tr('சீட்டு தயாராகிறது', 'Slip in progress'); }, bg: '#dbeafe', color: '#1e40af' },
+  PARTLY: { get text() { return tr('பாதி அனுப்பப்பட்டது', 'Partly sent'); }, bg: '#ede9fe', color: '#5b21b6' },
+  BILLED: { get text() { return tr('பில் போடப்பட்டது ✔', 'Billed ✔'); }, bg: '#dcfce7', color: '#166534' },
+  REJECTED: { get text() { return tr('நிராகரிப்பு', 'Rejected'); }, bg: '#fee2e2', color: '#991b1b' },
+  CANCELLED: { get text() { return tr('ரத்து', 'Cancelled'); }, bg: '#e2e8f0', color: '#475569' }
 };
 
 /** the printable / WhatsApp-able Order Form */
@@ -164,15 +165,15 @@ export function orderDoc(o: Order, company: Company, parties: Party[], names: Re
   const m2 = (n: number) => n.toFixed(2);
   const val = orderValue(o);
   return {
-    title: `${o.kind === 'INDENT' ? 'Showroom Indent' : 'Order Form'} ${o.no}`, subtitle: `${o.party} • ${fmtDate(o.date)}`,
-    header: [...(company.name ? companyLines(company) : []), `Party: ${o.party}`, ...buyer, `Order எடுத்தவர்: ${o.by}${o.expected ? ` • எதிர்பார்க்கும் தேதி: ${fmtDate(o.expected)}` : ''}`],
-    headers: o.kind === 'INDENT' ? ['S.N', 'Local Name', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'MRP ₹'] : ['S.N', 'Local Name', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'Rate ₹', 'Amount ₹'],
+    title: `${o.kind === 'INDENT' ? tr('ஷோரூம் இண்டென்ட்', 'Showroom Indent') : tr('ஆர்டர் படிவம்', 'Order Form')} ${o.no}`, subtitle: `${o.party} • ${fmtDate(o.date)}`,
+    header: [...(company.name ? companyLines(company) : []), `${tr('பார்ட்டி', 'Party')}: ${o.party}`, ...buyer, `${tr('ஆர்டர் எடுத்தவர்', 'Order taken by')}: ${o.by}${o.expected ? ` • ${tr('எதிர்பார்க்கும் தேதி', 'Expected date')}: ${fmtDate(o.expected)}` : ''}`],
+    headers: o.kind === 'INDENT' ? [tr('வ.எண்', 'S.N'), tr('உள்ளூர் பெயர்', 'Local Name'), tr('பொருள்', 'Item'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Colour'), tr('சைஸ்', 'Size'), tr('எண்ணிக்கை', 'Qty'), 'MRP ₹'] : [tr('வ.எண்', 'S.N'), tr('உள்ளூர் பெயர்', 'Local Name'), tr('பொருள்', 'Item'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Colour'), tr('சைஸ்', 'Size'), tr('எண்ணிக்கை', 'Qty'), tr('விலை ₹', 'Rate ₹'), tr('தொகை ₹', 'Amount ₹')],
     rows: o.lines.map((l, i) => {
       const base = [i + 1, (nameFor(names, l.batch) || '-') + (l.remark ? ` (${l.remark})` : ''), l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size === NO_SIZE || l.size === '-' ? '—' : l.size, l.qty];
       return o.kind === 'INDENT' ? [...base, l.mrp || '-'] : [...base, l.rate || '-', l.rate ? m2(l.qty * l.rate) : '-'];
     }),
-    footer: [`மொத்தம்: ${orderPcs(o)} Pcs`, ...(o.kind !== 'INDENT' && val > 0 ? [`Order மதிப்பு (GST தவிர): ₹ ${m2(val)}`] : []), ...(o.note ? [`Note: ${o.note}`] : []), o.kind === 'INDENT' ? 'இது Indent படிவம் மட்டுமே; Godown Packing Slip ஆனபின்பே Stock குறையும்.' : 'இது Order படிவம் மட்டுமே; Approve செய்து Packing Slip ஆனபின்பே Stock குறையும்.'],
+    footer: [`${tr('மொத்தம்', 'Total')}: ${orderPcs(o)} ${tr('பீஸ்', 'Pcs')}`, ...(o.kind !== 'INDENT' && val > 0 ? [`${tr('ஆர்டர் மதிப்பு (GST தவிர)', 'Order value (excl. GST)')}: ₹ ${m2(val)}`] : []), ...(o.note ? [`${tr('குறிப்பு', 'Note')}: ${o.note}`] : []), o.kind === 'INDENT' ? tr('இது இண்டென்ட் படிவம் மட்டுமே; கிடங்கில் பேக்கிங் சீட்டு ஆனபின்பே இருப்பு குறையும்.', 'This is only an Indent form; stock reduces only after the Godown makes the Packing Slip.') : tr('இது ஆர்டர் படிவம் மட்டுமே; ஏற்று பேக்கிங் சீட்டு ஆனபின்பே இருப்பு குறையும்.', 'This is only an Order form; stock reduces only after approval and the Packing Slip.')],
     terms: termsOf(company),
-    signatures: ['Order taken by', 'Approved by', `For ${company.name || 'Company'} — Authorised signatory`]
+    signatures: [tr('ஆர்டர் எடுத்தவர்', 'Order taken by'), tr('ஏற்றவர்', 'Approved by'), `${tr('For', 'For')} ${company.name || tr('நிறுவனம்', 'Company')} — ${tr('அங்கீகரிக்கப்பட்ட கையொப்பம்', 'Authorised signatory')}`]
   };
 }

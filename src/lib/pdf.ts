@@ -2,6 +2,7 @@ import { buildPdf, type PdfPage } from './pdfWriter';
 import { fmtDate, todayStr } from './helpers';
 import { withDmy, openWhatsApp, type ShareDoc } from './share';
 import { askWhatsAppNumber } from './waPhone';
+import { tr } from './i18n';
 
 /**
  * Real PDF files for every report / order / slip.
@@ -110,10 +111,10 @@ export async function docToPdfBytes(rawDoc: ShareDoc): Promise<Uint8Array> {
     const endPage = async () => {
       if (!draw || !cv) return;
       c.font = `${FS - 4}px ${FONT}`; c.fillStyle = '#64748b'; c.textAlign = 'right';
-      c.fillText(`பக்கம் ${pageNo} / ${total}`, W - MX, H - MB + 22);
+      c.fillText(tr(`பக்கம் ${pageNo} / ${total}`, `Page ${pageNo} / ${total}`), W - MX, H - MB + 22);
       c.textAlign = 'left';
       const blob: Blob | null = await new Promise(res => cv!.toBlob(res, 'image/jpeg', 0.92));
-      if (!blob) throw new Error('PDF பக்கத்தை உருவாக்க முடியவில்லை.');
+      if (!blob) throw new Error(tr('PDF பக்கத்தை உருவாக்க முடியவில்லை.', 'Could not create the PDF page.'));
       pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), wPx: W, hPx: H, wPt, hPt });
       cv.width = 0; cv.height = 0; cv = null; c = measure;
     };
@@ -166,7 +167,7 @@ export async function docToPdfBytes(rawDoc: ShareDoc): Promise<Uint8Array> {
       hline(MX, MX + tableW, y + 2, '#94a3b8'); y += 12;
     }
     await block((head.length ? '' : 'Pommys Garment — ') + doc.title, `bold ${FS + 11}px ${FONT}`, '#0f172a', LH + 14);
-    await block(`${doc.subtitle ? doc.subtitle + '  •  ' : ''}தேதி: ${fmtDate(todayStr())}`, `${FS - 2}px ${FONT}`, '#475569', LH, MX, tableW, 6);
+    await block(tr(`${doc.subtitle ? doc.subtitle + '  •  ' : ''}தேதி: ${fmtDate(todayStr())}`, `${doc.subtitle ? doc.subtitle + '  •  ' : ''}Date: ${fmtDate(todayStr())}`), `${FS - 2}px ${FONT}`, '#475569', LH, MX, tableW, 6);
     if (doc.summary) await block(doc.summary, normal, '#0f172a', LH, MX, tableW, 6);
 
     // ---- table
@@ -247,6 +248,8 @@ export async function sharePdfWhatsApp(rawDoc: ShareDoc, phone?: string): Promis
   const chosen = await askWhatsAppNumber(phone, doc.title);
   if (chosen === null) return 'cancelled';
   saveFile(file);
-  await openWhatsApp(`${doc.title}\n(PDF இணைக்கப்பட்டுள்ளது)`, chosen, false);
+  await openWhatsApp(tr(`${doc.title}
+(PDF இணைக்கப்பட்டுள்ளது)`, `${doc.title}
+(PDF attached)`), chosen, false);
   return 'saved';
 }

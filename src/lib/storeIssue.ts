@@ -1,4 +1,24 @@
 import { readJson, writeJson, withKvRetry } from './masterStore';
+import { supabase } from './supabase';
+import { tr } from './i18n';
+
+/**
+ * Changes a Store Room trim quantity by `delta` (+ in, − out) safely: the update only succeeds if nobody changed the quantity
+ * since it was read (compare-and-set, retried), so two people working at once can never overwrite each other.
+ * Throws when the result would be below zero. Returns { before, after }.
+ */
+export async function adjustTrimQty(id: any, delta: number, unit = ''): Promise<{ before: number; after: number }> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data: cur, error: ce } = await supabase.from('pommys_store_trims').select('qty').eq('id', id).limit(1);
+    if (ce || !cur || !cur[0]) throw ce || new Error(tr('பொருள் கிடைக்கவில்லை', 'Item not found'));
+    const before = Number(cur[0].qty) || 0, after = Math.round((before + delta) * 1000) / 1000;
+    if (after < 0) throw new Error(tr(`ஸ்டாக்கில் ${before}${unit ? ' ' + unit : ''} மட்டுமே உள்ளது.`, `Only ${before}${unit ? ' ' + unit : ''} in stock.`));
+    const { data: done, error: ue } = await supabase.from('pommys_store_trims').update({ qty: after }).eq('id', id).eq('qty', cur[0].qty).select('id');
+    if (ue) throw ue;
+    if (done && done.length > 0) return { before, after };
+  }
+  throw new Error(tr('இந்தப் பொருளின் ஸ்டாக் தொடர்ந்து மாறிக்கொண்டிருக்கிறது. சில வினாடி கழித்து மீண்டும் முயற்சிக்கவும்.', 'This item\'s stock keeps changing. Try again in a few seconds.'));
+}
 
 /**
  * Store Room → Tailor / outside Jobwork issues (no database change – Storage JSON  store/issues.json).

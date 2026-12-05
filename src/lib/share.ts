@@ -1,5 +1,6 @@
 import { downloadCsv, todayStr, fmtDate, fmtDatesIn } from './helpers';
 import { askWhatsAppNumber } from './waPhone';
+import { tr } from './i18n';
 
 export type Cell = string | number;
 export interface ShareDoc {
@@ -35,7 +36,7 @@ const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;',
 export function printDoc(rawDoc: ShareDoc) {
   const doc = withDmy(rawDoc);
   const w = window.open('', '_blank');
-  if (!w) { alert('Pop-up தடுக்கப்பட்டுள்ளது. Browser-ல் Pop-up அனுமதிக்கவும்.'); return; }
+  if (!w) { alert(tr('பாப்-அப் தடுக்கப்பட்டுள்ளது. பிரவுசரில் பாப்-அப்பை அனுமதிக்கவும்.', 'Pop-up is blocked. Allow pop-ups in the browser.')); return; }
   const head = doc.headers.map(h => `<th>${esc(h)}</th>`).join('');
   const body = doc.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('');
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>
@@ -47,7 +48,7 @@ export function printDoc(rawDoc: ShareDoc) {
   </style></head><body>
   ${doc.header && doc.header.length ? `<div class="co"><b style="font-size:16px">${esc(doc.header[0])}</b>${doc.header.slice(1).map(h => `<div>${esc(h)}</div>`).join('')}</div>` : ''}
   <h2>${doc.header && doc.header.length ? '' : 'Pommys Garment — '}${esc(doc.title)}</h2>
-  <div class="sub">${esc(doc.subtitle || '')} ${doc.subtitle ? '•' : ''} தேதி: ${fmtDate(todayStr())}</div>
+  <div class="sub">${esc(doc.subtitle || '')} ${doc.subtitle ? '•' : ''} ${tr('தேதி', 'Date')}: ${fmtDate(todayStr())}</div>
   <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
   ${(doc.footer || []).map(f => `<div class="ft">${esc(f)}</div>`).join('')}
   ${doc.terms && doc.terms.length ? `<div class="tc"><b>Terms &amp; conditions</b><ol>${doc.terms.map(t => `<li>${esc(t)}</li>`).join('')}</ol></div>` : ''}
@@ -60,10 +61,10 @@ export function docToText(rawDoc: ShareDoc, maxRows = 40): string {
   const doc = withDmy(rawDoc);
   const lines: string[] = doc.header && doc.header.length ? [`*${doc.header[0]}*`, ...doc.header.slice(1), '', `*${doc.title}*`] : [`*Pommys — ${doc.title}*`];
   if (doc.subtitle) lines.push(doc.subtitle);
-  lines.push(`தேதி: ${fmtDate(todayStr())}`, '');
+  lines.push(tr(`தேதி: ${fmtDate(todayStr())}`, `Date: ${fmtDate(todayStr())}`), '');
   if (doc.summary) lines.push(doc.summary, '');
   doc.rows.slice(0, maxRows).forEach((r, i) => lines.push(`${i + 1}. ${r.filter(c => String(c ?? '') !== '' && String(c) !== '-').join(' | ')}`));
-  if (doc.rows.length > maxRows) lines.push(`… மேலும் ${doc.rows.length - maxRows} வரிகள் (Excel / Print-ல் பார்க்கவும்)`);
+  if (doc.rows.length > maxRows) lines.push(tr(`… மேலும் ${doc.rows.length - maxRows} வரிகள் (எக்செல் / பிரிண்ட்டில் பார்க்கவும்)`, `… ${doc.rows.length - maxRows} more rows (see Excel / Print)`));
   (doc.footer || []).forEach(f => lines.push('', `*${f}*`));
   return lines.join('\n');
 }

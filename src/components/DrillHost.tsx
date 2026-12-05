@@ -3,6 +3,7 @@ import DetailModal from './DetailModal';
 import { loadDrill, type DrillDoc, type DrillKind } from '../lib/drill';
 import { errMsg } from '../lib/supabase';
 import { notify } from './ui';
+import { tr } from '../lib/i18n';
 
 /** hook: const { open, node } = useDrill();  <StatCard onClick={() => open('fabric')} />  … {node} */
 export function useDrill() {
@@ -11,7 +12,7 @@ export function useDrill() {
   const open = useCallback(async (kind: DrillKind) => {
     if (busy) return;
     setBusy(true);
-    try { setDoc(await loadDrill(kind)); } catch (e: any) { notify('விவரம் load தோல்வி: ' + errMsg(e), 'err'); }
+    try { setDoc(await loadDrill(kind)); } catch (e: any) { notify(tr('விவரத்தை ஏற்ற முடியவில்லை: ', 'Could not load details: ') + errMsg(e), 'err'); }
     setBusy(false);
   }, [busy]);
   const node = doc ? <DetailModal {...doc} onClose={() => setDoc(null)} /> : null;

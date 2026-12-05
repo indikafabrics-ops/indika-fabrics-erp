@@ -1,5 +1,6 @@
 import { readJson, writeJson, withKvRetry } from './masterStore';
 import { fmtDate } from './helpers';
+import { tr } from './i18n';
 
 /**
  * Packing Slips (Godown → Showroom transfer OR direct party Bill). No database change – Storage JSON  store/slips.json.
@@ -42,7 +43,7 @@ export const addSlip = (make: (no: string) => PackingSlip): Promise<PackingSlip>
 export const slipPcs = (s: PackingSlip) => s.lines.reduce((a, l) => a + l.qty, 0);
 
 /** Busy-friendly rows: one line per Item / Design / Colour / Size */
-export const SLIP_HEADERS = ['Slip No', 'Date', 'Type', 'Party / Showroom', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'Unit', 'MRP', 'Rate', 'Amount', 'Party Mobile', 'Party GST'];
+export const SLIP_HEADERS = ['Slip No', tr('தேதி', 'Date'), tr('வகை', 'Type'), 'Party / Showroom', tr('பொருள்', 'Item'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Colour'), tr('சைஸ்', 'Size'), tr('எண்ணிக்கை', 'Qty'), tr('அலகு', 'Unit'), tr('எம்ஆர்பி', 'MRP'), tr('ரேட்', 'Rate'), tr('தொகை', 'Amount'), tr('பார்ட்டி மொபைல்', 'Party Mobile'), tr('பார்ட்டி ஜிஎஸ்டி', 'Party GST')];
 export function slipRows(s: PackingSlip): (string | number)[][] {
   return [SLIP_HEADERS, ...s.lines.map(l => [s.no, fmtDate(s.date), s.kind === 'Bill' ? 'Bill' : s.kind === 'Return' ? 'Return' : 'Transfer', s.party, l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size, l.qty, 'PCS', l.mrp || '', l.rate || '', l.rate ? Math.round(l.rate * l.qty * 100) / 100 : '', s.partyPhone || '', s.partyGst || ''])];
 }

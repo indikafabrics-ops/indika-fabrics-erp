@@ -1,3 +1,5 @@
+import { getLang } from './i18n';
+
 export type UserRole = 'ADMIN' | 'OFFICE' | 'SALESMAN' | 'CUSTOMER' | 'SHOWROOM';
 
 export type MenuKey =
@@ -8,6 +10,7 @@ export type MenuKey =
   | 'storeroom'
   | 'readystock'
   | 'catalog'
+  | 'catphotos'
   | 'costing'
   | 'networth'
   | 'tailor'
@@ -33,6 +36,7 @@ export const ALL_MENU_KEYS: MenuKey[] = [
   'storeroom',
   'readystock',
   'catalog',
+  'catphotos',
   'costing',
   'networth',
   'tailor',
@@ -51,30 +55,38 @@ export const ALL_MENU_KEYS: MenuKey[] = [
   'masters'
 ];
 
+/** one menu entry whose label / title follow the chosen language (தமிழ் | English) */
+const mi = (key: MenuKey, icon: string, ta: [string, string], en: [string, string], roles: UserRole[]) => ({
+  key, roles,
+  get label() { return `${icon} ${getLang() === 'en' ? en[0] : ta[0]}`; },
+  get title() { return getLang() === 'en' ? en[1] : ta[1]; }
+});
+
 export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: UserRole[] }[] = [
-  { key: 'dashboard', label: '🏠 Dashboard Overview', title: 'Pommys Garment ERP — Executive Dashboard', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'grn', label: '📥 Purchase & Opening Stock', title: 'Purchase GRN, Opening & Trading Stock', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'cutting', label: '✂️ Fabric Issue & Cutting', title: 'Fabric Issue & Cutting Module', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'tailor', label: '🧵 Tailor Ledger & Jobwork', title: 'Tailor & Stitching Job-Work Ledger', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'production', label: '🏭 Production WIP', title: 'Live Production Tracking (WIP)', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'storeroom', label: '🏪 Store Room & Trims', title: 'Store Room, Accessories & Trims Stock', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'readystock', label: '👕 Ready Stock', title: 'Ready Stock (Godown)', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'orderform', label: '📝 Order Form', title: 'Order Form — Party / Showroom தேர்வு → Catalog → Order', roles: ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM'] },
-  { key: 'orders', label: '📋 Orders Desk', title: 'Orders Desk — Approve / Edit / Reject / Track (Customer / Showroom: என் Orders)', roles: ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM'] },
-  { key: 'trading', label: '📦 Busy Stock Upload', title: 'Busy Stock Upload & Showroom Stock (Entry / Edit / Delete)', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'costing', label: '🧮 Costing & Rate Fixer', title: 'Garment Costing & Wholesale/Retail Rate Fixer', roles: ['ADMIN'] },
-  { key: 'records', label: '✏️ Edit / Delete Records', title: 'Edit / Delete Records (Admin Approval)', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'approvals', label: '✅ Approvals', title: 'Edit / Delete Approvals (Admin)', roles: ['ADMIN'] },
-  { key: 'reports', label: '📊 Master Reports & Export', title: 'Stock Summary, Godown, Showroom, End-Bit/Damage & Supplier Reports', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'masters', label: '🗂️ Masters', title: 'Masters — Party, Supplier, Showroom, Product / Design (Add / Edit / Delete)', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'orderreports', label: '📈 Order Reports', title: 'Production Demand & Salesman-wise Order Reports', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'catalog', label: '📒 Salesman & Customer Catalog', title: 'Design Catalog & Sample Sheet', roles: ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM'] },
-  { key: 'analysis', label: '🔎 Search & Analysis', title: 'Search, Batch Timeline, Profit, Daily Summary', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'security', label: '🔐 Security & Admin', title: 'User Roles, Rights & User Manager', roles: ['ADMIN'] },
-  { key: 'settings', label: '⚙️ Settings', title: 'Admin Settings', roles: ['ADMIN'] },
-  { key: 'yearclosing', label: '📁 Year Closing & Backup', title: 'Financial Year Closing & Data Backup Center', roles: ['ADMIN'] },
-  { key: 'guide', label: '📖 உதவி / Guide', title: 'உதவி / Guide', roles: ['ADMIN', 'OFFICE'] },
-  { key: 'networth', label: '💰 Net Position (Admin)', title: 'Net Position — Stock, S.D, S.C, Fixed Assets, Loans, Bank & Cash', roles: ['ADMIN'] }
+  mi('dashboard', '🏠', ['முகப்பு (டாஷ்போர்டு)', 'போம்மிஸ் கார்மெண்ட் ERP — முகப்புப் பலகை'], ['Dashboard', 'Pommys Garment ERP — Executive Dashboard'], ['ADMIN', 'OFFICE']),
+  mi('grn', '📥', ['கொள்முதல் & தொடக்க இருப்பு', 'கொள்முதல் (GRN), தொடக்க இருப்பு, வர்த்தக இருப்பு'], ['Purchase & Opening Stock', 'Purchase GRN, Opening & Trading Stock'], ['ADMIN', 'OFFICE']),
+  mi('cutting', '✂️', ['துணி வழங்கல் & கட்டிங்', 'துணி வழங்கல் & கட்டிங்'], ['Fabric Issue & Cutting', 'Fabric Issue & Cutting Module'], ['ADMIN', 'OFFICE']),
+  mi('tailor', '🧵', ['தையல்காரர் கணக்கு & கூலி', 'தையல்காரர் & தையல் கூலிக் கணக்கு'], ['Tailor Ledger & Jobwork', 'Tailor & Stitching Job-Work Ledger'], ['ADMIN', 'OFFICE']),
+  mi('production', '🏭', ['நடப்பு உற்பத்தி', 'நேரடி உற்பத்திக் கண்காணிப்பு'], ['Production WIP', 'Live Production Tracking (WIP)'], ['ADMIN', 'OFFICE']),
+  mi('storeroom', '🏪', ['ஸ்டோர் ரூம் & டிரிம்ஸ்', 'ஸ்டோர் ரூம், துணைப் பொருட்கள் & டிரிம்ஸ் இருப்பு'], ['Store Room & Trims', 'Store Room, Accessories & Trims Stock'], ['ADMIN', 'OFFICE']),
+  mi('readystock', '👕', ['தயார் ஸ்டாக்', 'தயார் ஸ்டாக் (கோடவுன்)'], ['Ready Stock', 'Ready Stock (Godown)'], ['ADMIN', 'OFFICE']),
+  mi('orderform', '📝', ['ஆர்டர் படிவம்', 'ஆர்டர் படிவம் — பார்ட்டி / ஷோரூம் தேர்வு → கேட்டலாக் → ஆர்டர்'], ['Order Form', 'Order Form — choose Party / Showroom → Catalog → Order'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
+  mi('orders', '📋', ['ஆர்டர் மேசை', 'ஆர்டர் மேசை — அனுமதி / திருத்து / நிராகரி / கண்காணி (வாடிக்கையாளர் / ஷோரூம்: என் ஆர்டர்கள்)'], ['Orders Desk', 'Orders Desk — Approve / Edit / Reject / Track (Customer / Showroom: My Orders)'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
+  mi('trading', '📦', ['பிஸி ஸ்டாக் பதிவேற்றம்', 'பிஸி ஸ்டாக் பதிவேற்றம் & ஷோரூம் ஸ்டாக் (சேர் / திருத்து / நீக்கு)'], ['Busy Stock Upload', 'Busy Stock Upload & Showroom Stock (Entry / Edit / Delete)'], ['ADMIN', 'OFFICE']),
+  mi('costing', '🧮', ['காஸ்டிங் & விலை நிர்ணயம்', 'ஆடைச் செலவு & மொத்த / சில்லறை விலை நிர்ணயம்'], ['Costing & Rate Fixer', 'Garment Costing & Wholesale / Retail Rate Fixer'], ['ADMIN']),
+  mi('records', '✏️', ['பதிவுகளைத் திருத்து / நீக்கு', 'பதிவுகளைத் திருத்து / நீக்கு (நிர்வாகி அனுமதியுடன்)'], ['Edit / Delete Records', 'Edit / Delete Records (Admin Approval)'], ['ADMIN', 'OFFICE']),
+  mi('approvals', '✅', ['அனுமதிகள்', 'திருத்த / நீக்க அனுமதிகள் (நிர்வாகி)'], ['Approvals', 'Edit / Delete Approvals (Admin)'], ['ADMIN']),
+  mi('reports', '📊', ['முதன்மை அறிக்கைகள் & ஏற்றுமதி', 'ஸ்டாக் சுருக்கம், கோடவுன், ஷோரூம், எண்ட்-பிட் / சேதம் & சப்ளையர் அறிக்கைகள்'], ['Master Reports & Export', 'Stock Summary, Godown, Showroom, End-Bit/Damage & Supplier Reports'], ['ADMIN', 'OFFICE']),
+  mi('masters', '🗂️', ['மாஸ்டர்கள்', 'மாஸ்டர்கள் — பார்ட்டி, சப்ளையர், ஷோரூம், பொருள் / டிசைன் (சேர் / திருத்து / நீக்கு)'], ['Masters', 'Masters — Party, Supplier, Showroom, Product / Design (Add / Edit / Delete)'], ['ADMIN', 'OFFICE']),
+  mi('orderreports', '📈', ['ஆர்டர் அறிக்கைகள்', 'உற்பத்தித் தேவை & விற்பனையாளர் வாரி ஆர்டர் அறிக்கைகள்'], ['Order Reports', 'Production Demand & Salesman-wise Order Reports'], ['ADMIN', 'OFFICE']),
+  mi('catalog', '📒', ['விற்பனையாளர் & வாடிக்கையாளர் கேட்டலாக்', 'டிசைன் கேட்டலாக் & மாதிரித் தாள்'], ['Salesman & Customer Catalog', 'Design Catalog & Sample Sheet'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
+  mi('catphotos', '📷', ['கேட்டலாக் படங்கள்', 'கேட்டலாக் படங்கள் — பேட்ச் / உள்ளூர்ப் பெயர் படப் பதிவு'], ['Catalog Photos', 'Catalog Photos — Batch / Local Name photo entry'], ['ADMIN', 'OFFICE']),
+  mi('analysis', '🔎', ['தேடல் & பகுப்பாய்வு', 'தேடல், பேட்ச் பயணம், லாபம், தினசரிச் சுருக்கம்'], ['Search & Analysis', 'Search, Batch Timeline, Profit, Daily Summary'], ['ADMIN', 'OFFICE']),
+  mi('security', '🔐', ['பாதுகாப்பு & நிர்வாகம்', 'பயனர் பங்குகள், உரிமைகள் & பயனர் மேலாண்மை'], ['Security & Admin', 'User Roles, Rights & User Manager'], ['ADMIN']),
+  mi('settings', '⚙️', ['அமைப்புகள்', 'நிர்வாகி அமைப்புகள்'], ['Settings', 'Admin Settings'], ['ADMIN']),
+  mi('yearclosing', '📁', ['ஆண்டு முடிவு & காப்புப் பிரதி', 'நிதியாண்டு முடிவு & தரவுக் காப்புப் பிரதி மையம்'], ['Year Closing & Backup', 'Financial Year Closing & Data Backup Center'], ['ADMIN']),
+  mi('guide', '📖', ['உதவி', 'உதவி'], ['Help / Guide', 'Help / Guide'], ['ADMIN', 'OFFICE']),
+  mi('networth', '💰', ['நிகர நிலை (நிர்வாகி)', 'நிகர நிலை — ஸ்டாக், டெபாசிட், கடன், வங்கி & ரொக்கம்'], ['Net Position (Admin)', 'Net Position — Stock, S.D, S.C, Fixed Assets, Loans, Bank & Cash'], ['ADMIN']),
 ];
 
 /** Dashboard + side menu are split so that Entry screens never get mixed up with Reports */
@@ -82,19 +94,24 @@ export type MenuGroup = 'main' | 'entry' | 'report' | 'admin';
 export const MENU_GROUP: Record<MenuKey, MenuGroup> = {
   dashboard: 'main',
   grn: 'entry', cutting: 'entry', production: 'entry', storeroom: 'entry', readystock: 'entry', tailor: 'entry', costing: 'entry', trading: 'entry', records: 'entry', approvals: 'entry',
-  reports: 'report', catalog: 'report', analysis: 'report',
+  reports: 'report', catalog: 'report', catphotos: 'entry', analysis: 'report',
   security: 'admin', settings: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin', orders: 'entry', orderform: 'entry', orderreports: 'report', masters: 'entry'
 };
 /** Security (user / rights management) and Approvals (Admin's edit-delete approvals) stay Admin-only – giving them away would let a user raise his own rights or approve his own changes */
 export const ADMIN_ONLY_MENUS: MenuKey[] = ['security', 'approvals', 'settings'];
-export const GROUP_TITLE: Record<MenuGroup, string> = { main: '', entry: '✍️ ENTRY', report: '📊 REPORT', admin: '⚙️ ADMIN' };
+export const GROUP_TITLE: Record<MenuGroup, string> = {
+  main: '',
+  get entry() { return getLang() === 'en' ? '✍️ ENTRY' : '✍️ பதிவு'; },
+  get report() { return getLang() === 'en' ? '📊 REPORT' : '📊 அறிக்கை'; },
+  get admin() { return getLang() === 'en' ? '⚙️ ADMIN' : '⚙️ நிர்வாகம்'; }
+};
 
 export const LOGIN_TABS: { role: UserRole; label: string; subtitle: string; badgeBg: string; badgeColor: string }[] = [
-  { role: 'ADMIN', label: '🛡️ Admin', subtitle: 'Admin Portal Login', badgeBg: '#fee2e2', badgeColor: '#b91c1c' },
-  { role: 'OFFICE', label: '🏢 Office', subtitle: 'Office Staff Portal Login', badgeBg: '#dbeafe', badgeColor: '#1d4ed8' },
-  { role: 'SALESMAN', label: '👔 Salesman', subtitle: 'Salesman Portal Login', badgeBg: '#fef3c7', badgeColor: '#b45309' },
-  { role: 'CUSTOMER', label: '🛍️ Customer', subtitle: 'Customer Catalog Login', badgeBg: '#dcfce7', badgeColor: '#15803d' },
-  { role: 'SHOWROOM', label: '🏬 Showroom', subtitle: 'Showroom Indent Login', badgeBg: '#ede9fe', badgeColor: '#6d28d9' }
+  { role: 'ADMIN', get label() { return getLang() === 'en' ? '🛡️ Admin' : '🛡️ நிர்வாகி'; }, get subtitle() { return getLang() === 'en' ? 'Admin Portal Login' : 'நிர்வாகி நுழைவு'; }, badgeBg: '#fee2e2', badgeColor: '#b91c1c' },
+  { role: 'OFFICE', get label() { return getLang() === 'en' ? '🏢 Office' : '🏢 அலுவலகம்'; }, get subtitle() { return getLang() === 'en' ? 'Office Staff Portal Login' : 'அலுவலகப் பணியாளர் நுழைவு'; }, badgeBg: '#dbeafe', badgeColor: '#1d4ed8' },
+  { role: 'SALESMAN', get label() { return getLang() === 'en' ? '👔 Salesman' : '👔 விற்பனையாளர்'; }, get subtitle() { return getLang() === 'en' ? 'Salesman Portal Login' : 'விற்பனையாளர் நுழைவு'; }, badgeBg: '#fef3c7', badgeColor: '#b45309' },
+  { role: 'CUSTOMER', get label() { return getLang() === 'en' ? '🛍️ Customer' : '🛍️ வாடிக்கையாளர்'; }, get subtitle() { return getLang() === 'en' ? 'Customer Catalog Login' : 'வாடிக்கையாளர் கேட்டலாக் நுழைவு'; }, badgeBg: '#dcfce7', badgeColor: '#15803d' },
+  { role: 'SHOWROOM', get label() { return getLang() === 'en' ? '🏬 Showroom' : '🏬 ஷோரூம்'; }, get subtitle() { return getLang() === 'en' ? 'Showroom Indent Login' : 'ஷோரூம் இன்டென்ட் நுழைவு'; }, badgeBg: '#ede9fe', badgeColor: '#6d28d9' }
 ];
 
 export interface ShowroomRecord {

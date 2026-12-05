@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react';
+import { tr } from '../lib/i18n';
 import { createPortal } from 'react-dom';
 import { printDoc, exportDocCsv, type ShareDoc } from '../lib/share';
 import { downloadPdf, sharePdfWhatsApp } from '../lib/pdf';
@@ -10,9 +11,9 @@ const btn = (bg: string): CSSProperties => ({ background: bg, color: 'white', bo
 export async function whatsAppPdf(doc: ShareDoc, phone?: string): Promise<void> {
   try {
     const r = await sharePdfWhatsApp(doc, phone);
-    if (r === 'saved') notify('📄 PDF சேமிக்கப்பட்டது. WhatsApp திறந்துள்ளது — 📎 (இணை) → Document மூலம் அந்த PDF-ஐத் தேர்ந்து அனுப்பவும்.', 'info');
+    if (r === 'saved') notify(tr('📄 PDF சேமிக்கப்பட்டது. வாட்ஸ்அப் திறந்துள்ளது — 📎 (இணை) → ஆவணம் மூலம் அந்த PDF-ஐத் தேர்ந்து அனுப்பவும்.', '📄 PDF saved. WhatsApp is open — tap 📎 (attach) → Document and choose that PDF to send.'), 'info');
   } catch (e: any) {
-    notify('PDF உருவாக்க முடியவில்லை: ' + String(e?.message || e), 'err');
+    notify(tr('PDF உருவாக்க முடியவில்லை: ', 'Could not create the PDF: ') + String(e?.message || e), 'err');
   }
 }
 
@@ -30,7 +31,7 @@ function ViewWindow({ doc, phone, onClose }: { doc: ShareDoc; phone?: string; on
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             <ShareBar doc={doc} phone={phone} />
-            <button type="button" onClick={onClose} style={{ ...btn('#64748b') }}>✕ Close</button>
+            <button type="button" onClick={onClose} style={{ ...btn('#64748b') }}>✕ {tr('மூடு', 'Close')}</button>
           </div>
         </div>
         <div style={{ overflow: 'auto', padding: '0 16px 14px' }}>
@@ -38,7 +39,7 @@ function ViewWindow({ doc, phone, onClose }: { doc: ShareDoc; phone?: string; on
           <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 10 }}>
             <thead><tr>{doc.headers.map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
             <tbody>
-              {doc.rows.length === 0 && <tr><td colSpan={doc.headers.length} style={{ ...td, textAlign: 'center', color: '#64748b' }}>பதிவுகள் இல்லை.</td></tr>}
+              {doc.rows.length === 0 && <tr><td colSpan={doc.headers.length} style={{ ...td, textAlign: 'center', color: '#64748b' }}>{tr('பதிவுகள் இல்லை.', 'No records.')}</td></tr>}
               {doc.rows.map((r, i) => {
                 const sect = typeof r[0] === 'string' && String(r[0]).startsWith('■ ');
                 return <tr key={i} style={sect ? { background: '#e0e7ff', fontWeight: 'bold' } : undefined}>{r.map((c, j) => <td key={j} style={td}>{String(c ?? '')}</td>)}</tr>;
@@ -62,24 +63,24 @@ export default function ShareBar({ doc, phone, disabled, compact, onClose }: { d
   const o: CSSProperties = off ? { opacity: 0.5, cursor: 'not-allowed' } : {};
   const run = async (kind: string, f: () => Promise<void>) => {
     setBusy(kind);
-    try { await f(); } catch (e: any) { notify('PDF உருவாக்க முடியவில்லை: ' + String(e?.message || e), 'err'); } finally { setBusy(''); }
+    try { await f(); } catch (e: any) { notify(tr('PDF உருவாக்க முடியவில்லை: ', 'Could not create the PDF: ') + String(e?.message || e), 'err'); } finally { setBusy(''); }
   };
   if (compact) {
     return (
       <div className="share-bar" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-        <button type="button" disabled={off} onClick={() => printDoc(doc)} style={{ ...btn('#475569'), ...o }}>🖨️ Print</button>
-        <button type="button" disabled={off} onClick={() => setViewing(true)} style={{ ...btn('#2563eb'), ...o }}>👁️ View</button>
-        {onClose && <button type="button" onClick={onClose} style={btn('#64748b')}>✕ Close</button>}
+        <button type="button" disabled={off} onClick={() => printDoc(doc)} style={{ ...btn('#475569'), ...o }}>🖨️ {tr('அச்சிடு', 'Print')}</button>
+        <button type="button" disabled={off} onClick={() => setViewing(true)} style={{ ...btn('#2563eb'), ...o }}>👁️ {tr('பார்', 'View')}</button>
+        {onClose && <button type="button" onClick={onClose} style={btn('#64748b')}>✕ {tr('மூடு', 'Close')}</button>}
         {viewing && <ViewWindow doc={doc} phone={phone} onClose={() => setViewing(false)} />}
       </div>
     );
   }
   return (
     <div className="share-bar" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-      <button type="button" disabled={off} onClick={() => printDoc(doc)} style={{ ...btn('#475569'), ...o }}>🖨️ Print</button>
-      <button type="button" disabled={off} onClick={() => run('pdf', () => downloadPdf(doc))} title="PDF கோப்பு Download ஆகும்" style={{ ...btn('#dc2626'), ...o }}>{busy === 'pdf' ? '⏳ PDF...' : '📄 PDF'}</button>
-      <button type="button" disabled={off} onClick={() => run('wa', () => whatsAppPdf(doc, phone))} title="PDF கோப்பாக WhatsApp-ல் அனுப்பும்" style={{ ...btn('#16a34a'), ...o }}>{busy === 'wa' ? '⏳ PDF...' : '📲 WhatsApp (PDF)'}</button>
-      <button type="button" disabled={off} onClick={() => exportDocCsv(doc)} style={{ ...btn('#059669'), ...o }}>📊 Excel</button>
+      <button type="button" disabled={off} onClick={() => printDoc(doc)} style={{ ...btn('#475569'), ...o }}>🖨️ {tr('அச்சிடு', 'Print')}</button>
+      <button type="button" disabled={off} onClick={() => run('pdf', () => downloadPdf(doc))} title={tr('PDF கோப்பு பதிவிறக்கமாகும்', 'Downloads a PDF file')} style={{ ...btn('#dc2626'), ...o }}>{busy === 'pdf' ? tr('⏳ PDF தயாராகிறது...', '⏳ Preparing PDF...') : '📄 PDF'}</button>
+      <button type="button" disabled={off} onClick={() => run('wa', () => whatsAppPdf(doc, phone))} title={tr('PDF கோப்பாக வாட்ஸ்அப்பில் அனுப்பும்', 'Sends a PDF file through WhatsApp')} style={{ ...btn('#16a34a'), ...o }}>{busy === 'wa' ? tr('⏳ PDF தயாராகிறது...', '⏳ Preparing PDF...') : tr('📲 வாட்ஸ்அப் (PDF)', '📲 WhatsApp (PDF)')}</button>
+      <button type="button" disabled={off} onClick={() => exportDocCsv(doc)} style={{ ...btn('#059669'), ...o }}>📊 {tr('எக்செல்', 'Excel')}</button>
     </div>
   );
 }

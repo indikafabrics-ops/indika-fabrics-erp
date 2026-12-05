@@ -1,3 +1,4 @@
+import { localDate } from './helpers';
 import { readJson, writeJson, withKvRetry } from './masterStore';
 import { modelKey } from './costSheets';
 import type { SizeMap } from './sizeLedger';
@@ -39,7 +40,7 @@ export const saveTailorX = (patch: { rows?: Record<string, TailorX | null>; rate
   await writeJson(PATH, cur);
 });
 export const rateKey = (model: string, work: string) => `${modelKey(model)}|${work}`;
-export const dateOf = (en: any, x?: TailorX): string => x?.date || String(en.created_at || '').slice(0, 10) || '';
+export const dateOf = (en: any, x?: TailorX): string => x?.date || localDate(en.created_at) || '';
 /** pieces actually received (falls back to the issued pieces for old entries) */
 export const recPcsOf = (en: any, x?: TailorX): number => (x?.recPcs !== undefined ? x.recPcs : Number(en.pieces) || 0);
 

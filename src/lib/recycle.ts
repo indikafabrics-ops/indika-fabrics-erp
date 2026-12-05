@@ -2,6 +2,7 @@ import { readJson, writeJson, putRecycleEntry, newRecycleId, RECYCLE_PATH, type 
 import { supabase } from './supabase';
 import { deleteImpact } from './impact';
 import { getAuditUser, logAction } from './audit';
+import { tr } from './i18n';
 
 /**
  * ♻️ Recycle Bin – nothing the app deletes is really lost.
@@ -24,7 +25,7 @@ const drop = (id: string): Promise<void> => withKvRetry(async () => {
 
 /** copy → delete. If the copy cannot be saved, NOTHING is deleted. */
 export async function safeDeleteRow(table: string, row: any, label: string, impactLines?: string[]): Promise<void> {
-  if (row === null || row === undefined || row.id === undefined) throw new Error('நீக்க வேண்டிய பதிவு கிடைக்கவில்லை.');
+  if (row === null || row === undefined || row.id === undefined) throw new Error(tr('நீக்க வேண்டிய பதிவு கிடைக்கவில்லை.', 'The record to delete was not found.'));
   const lines = impactLines || (await deleteImpact(table, row).catch(() => ({ lines: [] as string[] }))).lines;
   const isUser = table === 'pommys_users';
   const copy = { ...row }; if (isUser) delete copy.password; // passwords are never copied into the bin
@@ -36,18 +37,18 @@ export async function safeDeleteRow(table: string, row: any, label: string, impa
 }
 
 export async function restoreEntry(e: RecycleEntry): Promise<string> {
-  if (e.restored) throw new Error('இது ஏற்கனவே மீட்கப்பட்டுவிட்டது.');
-  if (e.restorable === false) throw new Error('இதை மீட்க முடியாது (பாதுகாப்புக்காக Password சேமிக்கப்படவில்லை). புதிய User உருவாக்கவும்.');
+  if (e.restored) throw new Error(tr('இது ஏற்கனவே மீட்கப்பட்டுவிட்டது.', 'This has already been restored.'));
+  if (e.restorable === false) throw new Error(tr('இதை மீட்க முடியாது (பாதுகாப்புக்காக பாஸ்வேர்டு சேமிக்கப்படவில்லை). புதிய பயனரை உருவாக்கவும்.', 'This cannot be restored (the password is not stored for security). Create a new user.'));
   let note = '';
   if (e.kind === 'db') {
     const { error } = await supabase.from(e.table!).insert([e.row]);
     if (error) {
-      if (/duplicate|23505/i.test(String(error.message) + String((error as any).code))) throw new Error('இதே எண்ணுடன் ஒரு பதிவு ஏற்கனவே உள்ளது; மீட்க முடியாது.');
+      if (/duplicate|23505/i.test(String(error.message) + String((error as any).code))) throw new Error(tr('இதே எண்ணுடன் ஒரு பதிவு ஏற்கனவே உள்ளது; மீட்க முடியாது.', 'A record with this same number already exists; cannot restore.'));
       // the id column may refuse a given id – restore with a new id
       const { id: _drop, ...rest } = e.row;
       const r2 = await supabase.from(e.table!).insert([rest]);
       if (r2.error) throw r2.error;
-      note = ' (புதிய எண்ணுடன்)';
+      note = tr(' (புதிய எண்ணுடன்)', ' (with a new number)');
     }
   } else {
     await withKvRetry(async () => {
@@ -61,5 +62,5 @@ export async function restoreEntry(e: RecycleEntry): Promise<string> {
   }
   await put({ ...e, restored: { at: new Date().toISOString(), by: who() } });
   logAction(`♻️ மீட்பு: ${e.label}`);
-  return `✅ "${e.label}" மீட்கப்பட்டது${note}.`;
+  return tr(`✅ "${e.label}" மீட்கப்பட்டது${note}.`, `✅ "${e.label}" restored${note}.`);
 }

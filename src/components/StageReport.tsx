@@ -8,6 +8,7 @@ import type { Valuer } from '../lib/valuation';
 import type { ValueStage } from '../lib/costSheets';
 import ShareBar from './ShareBar';
 import { EmptyRow, TableWrap, styles } from './ui';
+import { tr } from '../lib/i18n';
 
 /** Stage-wise report: Model / Design / Colour rows × Size columns for the selected stage + all-stage summary */
 export default function StageReport({ wip, meta, names, availOf, stage, valuer }: { wip: any[]; meta: Record<string, BatchMeta>; names: Record<string, string>; availOf: (code: string, total: number) => SizeMap; stage: string; valuer?: Valuer }) {
@@ -35,31 +36,31 @@ export default function StageReport({ wip, meta, names, availOf, stage, valuer }
   });
   const list = Array.from(grp.values()).sort((a, b) => (a.model + a.design).localeCompare(b.model + b.design));
   const withCost = !!valuer;
-  const heads = ['Model', 'Design', 'Colour', ...sizes, 'மொத்தம்', ...(withCost ? ['Cost ₹/Pc', 'Value ₹', 'அடிப்படை'] : []), 'Batch'];
+  const heads = ['Model', 'Design', 'Colour', ...sizes, tr('மொத்தம்', 'Total'), ...(withCost ? ['Cost ₹/Pc', 'Value ₹', tr('அடிப்படை', 'Basic')] : []), 'Batch'];
   const perPc = (g: { value: number; pcs: number; missing: number }) => (g.pcs - g.missing) > 0 ? g.value / (g.pcs - g.missing) : undefined;
-  const body = list.map(g => [g.model, g.design, g.color, ...sizes.map(sz => g.by[sz] || ''), g.pcs, ...(withCost ? [perPc(g) === undefined ? '⚠️ Costing போடவும்' : money(perPc(g) as number), perPc(g) === undefined ? '-' : money(g.value), Array.from(g.bases).join(' + ') || '-'] : []), g.batches.map(c => nameFor(names, c) ? `${c} (${nameFor(names, c)})` : c).join(', ')]);
+  const body = list.map(g => [g.model, g.design, g.color, ...sizes.map(sz => g.by[sz] || ''), g.pcs, ...(withCost ? [perPc(g) === undefined ? tr('⚠️ காஸ்டிங் போடவும்', '⚠️ Add costing') : money(perPc(g) as number), perPc(g) === undefined ? '-' : money(g.value), Array.from(g.bases).join(' + ') || '-'] : []), g.batches.map(c => nameFor(names, c) ? `${c} (${nameFor(names, c)})` : c).join(', ')]);
   const valTot = list.reduce((a, g) => a + g.value, 0);
   const noCostPcs = list.reduce((a, g) => a + g.missing, 0);
   const colTot = sizes.map(sz => list.reduce((a, g) => a + (g.by[sz] || 0), 0));
   return (
     <div style={styles.card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
-        <h3 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>📊 Stage Report — {stage}: Model / Design / Size வாரி</h3>
-        <ShareBar doc={{ title: `Production Stage Report — ${stage}`, headers: heads, rows: body, footer: [`மொத்தம்: ${rowsFor.reduce((a, w) => a + num(w.total_pieces), 0)} Pcs • ${rowsFor.length} Batch`, ...(withCost ? [`Stock Value (Cost): ₹ ${money(valTot)}` + (noCostPcs ? ` • ⚠️ Costing இல்லாத ${noCostPcs} Pcs சேரவில்லை` : '')] : []), sizes.length ? 'Size மொத்தம்: ' + sizes.map((sz, i) => `${sz} ${colTot[i]}`).join(' • ') : ''].filter(Boolean)}} />
+        <h3 style={{ margin: 0, fontSize: '16px', color: '#0f172a' }}>{tr(`📊 ஸ்டேஜ் அறிக்கை — ${stage}: மாடல் / டிசைன் / சைஸ் வாரியாக`, `📊 Stage Report — ${stage}: by Model / Design / Size`)}</h3>
+        <ShareBar doc={{ title: `Production Stage Report — ${stage}`, headers: heads, rows: body, footer: [tr(`மொத்தம்: ${rowsFor.reduce((a, w) => a + num(w.total_pieces), 0)} பீஸ் • ${rowsFor.length} பேட்ச்`, `Total: ${rowsFor.reduce((a, w) => a + num(w.total_pieces), 0)} Pcs • ${rowsFor.length} batches`), ...(withCost ? [`Stock Value (Cost): ₹ ${money(valTot)}` + (noCostPcs ? tr(` • ⚠️ காஸ்டிங் இல்லாத ${noCostPcs} பீஸ் சேரவில்லை`, ` • ⚠️ ${noCostPcs} Pcs without costing not included`) : '')] : []), sizes.length ? tr('சைஸ் மொத்தம்: ', 'Size total: ') + sizes.map((sz, i) => `${sz} ${colTot[i]}`).join(' • ') : ''].filter(Boolean)}} />
       </div>
       <TableWrap minWidth={600}>
         <thead><tr style={{ background: '#1e293b', color: 'white' }}>{heads.map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
         <tbody>
-          {body.length === 0 ? <EmptyRow cols={heads.length} text={`${stage}-ல் Stock இல்லை`} /> : body.map((r, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>{r.map((c, j) => <td key={j} style={{ ...styles.td, fontWeight: j === 3 + sizes.length ? 'bold' : undefined, color: typeof c === 'string' && c.startsWith('⚠️') ? '#b45309' : undefined }}>{c}</td>)}</tr>)}
-          {body.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td} colSpan={3}>மொத்தம்</td>{colTot.map((t, i) => <td key={i} style={styles.td}>{t}</td>)}<td style={styles.td}>{list.reduce((a, g) => a + g.pcs, 0)}</td>{withCost && <><td style={styles.td} /><td style={styles.td}>₹ {money(valTot)}</td><td style={styles.td} /></>}<td style={styles.td} /></tr>}
+          {body.length === 0 ? <EmptyRow cols={heads.length} text={tr(`${stage}-ல் ஸ்டாக் இல்லை`, `No stock in ${stage}`)} /> : body.map((r, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>{r.map((c, j) => <td key={j} style={{ ...styles.td, fontWeight: j === 3 + sizes.length ? 'bold' : undefined, color: typeof c === 'string' && c.startsWith('⚠️') ? '#b45309' : undefined }}>{c}</td>)}</tr>)}
+          {body.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td} colSpan={3}>{tr(`மொத்தம்`, `Total`)}</td>{colTot.map((t, i) => <td key={i} style={styles.td}>{t}</td>)}<td style={styles.td}>{list.reduce((a, g) => a + g.pcs, 0)}</td>{withCost && <><td style={styles.td} /><td style={styles.td}>₹ {money(valTot)}</td><td style={styles.td} /></>}<td style={styles.td} /></tr>}
         </tbody>
       </TableWrap>
-      <h4 style={{ margin: '16px 0 8px 0', fontSize: '14px', color: '#0f172a' }}>எல்லா Stage-ம் ஒரே பார்வையில்</h4>
+      <h4 style={{ margin: '16px 0 8px 0', fontSize: '14px', color: '#0f172a' }}>{tr(`எல்லா ஸ்டேஜும் ஒரே பார்வையில்`, `All stages at a glance`)}</h4>
       <TableWrap minWidth={420}>
-        <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Stage', 'Batch', 'Pcs', 'பழைய Batch (நாள்)'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+        <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Stage', 'Batch', 'Pcs', tr('பழைய பேட்ச் (நாள்)', 'Oldest batch (days)')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
         <tbody>
           {sum.map(r => <tr key={r.st} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><b>{r.st}</b></td><td style={styles.td}>{r.batches}</td><td style={styles.td}>{r.pcs}</td><td style={styles.td}>{r.oldest >= 0 ? r.oldest : '-'}</td></tr>)}
-          <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>மொத்தம்</td><td style={styles.td}>{sum.reduce((a, r) => a + r.batches, 0)}</td><td style={styles.td}>{sum.reduce((a, r) => a + r.pcs, 0)}</td><td style={styles.td} /></tr>
+          <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>{tr(`மொத்தம்`, `Total`)}</td><td style={styles.td}>{sum.reduce((a, r) => a + r.batches, 0)}</td><td style={styles.td}>{sum.reduce((a, r) => a + r.pcs, 0)}</td><td style={styles.td} /></tr>
         </tbody>
       </TableWrap>
     </div>

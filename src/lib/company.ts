@@ -1,4 +1,5 @@
 import { readJson, writeJson } from './masterStore';
+import { tr } from './i18n';
 
 /** Company details printed at the top of every Packing Slip / Bill (assets/store/company.json — no database change) */
 export interface Company { name: string; address: string; city: string; gst: string; phone: string; email: string; terms: string }
@@ -43,9 +44,9 @@ export async function loadCompany(): Promise<Company> {
 
 export async function saveCompany(c: Company): Promise<Company> {
   const clean: Company = { name: c.name.trim(), address: c.address.trim(), city: c.city.trim(), gst: c.gst.trim().toUpperCase(), phone: c.phone.trim(), email: c.email.trim(), terms: c.terms.trim() };
-  if (!clean.name) throw new Error('Company பெயர் தேவை.');
-  if (clean.gst && !GST_RE.test(clean.gst)) throw new Error('GST எண் சரியான வடிவில் இல்லை (15 எழுத்து, எ.கா. 33ABCDE1234F1Z5).');
-  if (clean.phone && !/^[0-9 +\-]{10,15}$/.test(clean.phone)) throw new Error('Mobile எண் சரியாக இல்லை.');
+  if (!clean.name) throw new Error(tr('நிறுவனப் பெயர் தேவை.', 'Company name is required.'));
+  if (clean.gst && !GST_RE.test(clean.gst)) throw new Error(tr('ஜிஎஸ்டி எண் சரியான வடிவில் இல்லை (15 எழுத்து, எ.கா. 33ABCDE1234F1Z5).', 'GST number is not in the correct format (15 characters, e.g. 33ABCDE1234F1Z5).'));
+  if (clean.phone && !/^[0-9 +\-]{10,15}$/.test(clean.phone)) throw new Error(tr('மொபைல் எண் சரியாக இல்லை.', 'Mobile number is not valid.'));
   await writeJson(PATH, { company: clean });
   return clean;
 }

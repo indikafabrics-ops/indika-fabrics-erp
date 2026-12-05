@@ -1,13 +1,14 @@
 import { ALL_MENU_KEYS, MENU_ITEMS, type MenuKey, type UserRole } from './constants';
 import { fetchAll } from './supabase';
+import { tr } from './i18n';
 
 export function normalizeRole(rawRole: any): UserRole {
-  const upper = String(rawRole || 'CUSTOMER').toUpperCase();
-  if (upper === 'ADMIN') return 'ADMIN';
-  if (upper === 'OFFICE') return 'OFFICE';
-  if (upper === 'SALESMAN') return 'SALESMAN';
-  if (upper === 'SHOWROOM') return 'SHOWROOM';
-  return 'CUSTOMER';
+  const upper = String(rawRole || tr('வாடிக்கையாளர்', 'CUSTOMER')).toUpperCase();
+  if (upper === 'ADMIN') return tr('அட்மின்', 'ADMIN');
+  if (upper === 'OFFICE') return tr('ஆபீஸ்', 'OFFICE');
+  if (upper === 'SALESMAN') return tr('சேல்ஸ்மேன்', 'SALESMAN');
+  if (upper === 'SHOWROOM') return tr('ஷோரூம்', 'SHOWROOM');
+  return tr('வாடிக்கையாளர்', 'CUSTOMER');
 }
 
 export function getDefaultMenusForRole(role: UserRole): MenuKey[] {
@@ -48,7 +49,14 @@ export function todayStr(): string {
   return local.toISOString().slice(0, 10);
 }
 
-/** YYYY-MM-DD (optionally with a time part) → DD-MM-YYYY; anything else is returned unchanged */
+/** Local (India) calendar date of a stored value: a database timestamp (UTC, e.g. 2026-12-04T20:30:00Z) becomes 2026-12-05 in IST; a plain date stays as it is */
+export const localDate = (v: any): string => {
+  const t = String(v ?? '').trim();
+  if (!t) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  if (/^\d{4}-\d{2}-\d{2}[T ]/.test(t) && /(Z|[+-]\d{2}:?\d{2})$/.test(t)) { const d = new Date(t); if (!isNaN(d.getTime())) return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+  return t.slice(0, 10);
+};
 export const fmtDate = (v: any): string => {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/.exec(String(v ?? '').trim());
   return m ? `${m[3]}-${m[2]}-${m[1]}` : String(v ?? '');
@@ -201,7 +209,7 @@ export async function loadStockSnapshot(): Promise<StockSnapshot> {
     godownPieces: sum(ready, 'ready_pieces'),
     showroomPieces: sum(transfers, 'transferred_pieces'),
     endBitMeters: sum(merged.filter(e => e.stock_type === 'END_BIT'), 'qty'),
-    damagePieces: sum(damageRows.filter(e => String(e.unit || 'Pcs') !== 'Mtr'), 'qty'),
+    damagePieces: sum(damageRows.filter(e => String(e.unit || tr('பீஸ்', 'Pcs')) !== 'Mtr'), 'qty'),
     damageMeters: sum(damageRows.filter(e => String(e.unit || '') === 'Mtr'), 'qty'),
     lowTrims: trims.filter((t: any) => num(t.qty) <= num(t.reorder_level ?? 20)).length
   };

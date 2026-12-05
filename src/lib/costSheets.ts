@@ -1,5 +1,6 @@
 import { readJson, writeJson, archiveJsonItem, withKvRetry } from './masterStore';
 import { num } from './helpers';
+import { tr } from './i18n';
 
 /**
  * Model-wise cost sheet (cloth + "Cut to Pack" lines), kept in Storage JSON (no DB change).
@@ -108,12 +109,12 @@ export function sheetWarnings(s: CostSheet, latestRate?: number): string[] {
     const dp = dealerPriceFor(s, z.size);
     if (dp > 0 && dp < c) dLoss.push(z.size); else if (dp > 0 && marginPct(dp, c) < min) dThin.push(z.size);
   });
-  if (loss.length) w.push(`நஷ்டம்: ${loss.join(', ')} (Company Price < Costing)`);
-  if (thin.length) w.push(`லாபம் ${min}%-க்குக் கீழ்: ${thin.join(', ')}`);
-  if (dLoss.length) w.push(`Dealer விலையில் நஷ்டம்: ${dLoss.join(', ')}`);
-  if (dThin.length) w.push(`Dealer விலையில் லாபம் ${min}%-க்குக் கீழ்: ${dThin.join(', ')}`);
-  if (none.length) w.push(`Company Price இல்லை: ${none.join(', ')}`);
-  if (latestRate && num(s.clothRate) > 0 && Math.abs(latestRate - num(s.clothRate)) >= 0.5) w.push(`Cutting-ல் கடைசி Cloth Rate ₹${latestRate} • Sheet ₹${num(s.clothRate)}`);
+  if (loss.length) w.push(tr(`நஷ்டம்: ${loss.join(', ')} (கம்பெனி விலை < காஸ்டிங்)`, `Loss: ${loss.join(', ')} (Company Price < Costing)`));
+  if (thin.length) w.push(tr(`லாபம் ${min}%-க்குக் கீழ்: ${thin.join(', ')}`, `Margin below ${min}%: ${thin.join(', ')}`));
+  if (dLoss.length) w.push(tr(`டீலர் விலையில் நஷ்டம்: ${dLoss.join(', ')}`, `Loss at dealer price: ${dLoss.join(', ')}`));
+  if (dThin.length) w.push(tr(`டீலர் விலையில் லாபம் ${min}%-க்குக் கீழ்: ${dThin.join(', ')}`, `Margin below ${min}% at dealer price: ${dThin.join(', ')}`));
+  if (none.length) w.push(tr(`கம்பெனி விலை இல்லை: ${none.join(', ')}`, `No Company Price: ${none.join(', ')}`));
+  if (latestRate && num(s.clothRate) > 0 && Math.abs(latestRate - num(s.clothRate)) >= 0.5) w.push(tr(`கட்டிங்கில் கடைசி துணி விலை ₹${latestRate} • ஷீட் ₹${num(s.clothRate)}`, `Latest cloth rate in Cutting ₹${latestRate} • Sheet ₹${num(s.clothRate)}`));
   return w;
 }
 

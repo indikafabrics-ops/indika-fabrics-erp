@@ -1,5 +1,6 @@
 import { readJson, writeJson, withKvRetry } from './masterStore';
 import { parseDateLoose, parseQty } from './csv';
+import { tr } from './i18n';
 
 /**
  * Trading stock + sales kept from Busy reports (no database change – Storage JSON):
@@ -97,10 +98,10 @@ const preamble = (t: string[][], upto: number) => {
 export interface ParsedStock { showroom: string; asOn: string; lines: TLine[]; qty: number; reportTotal: number | null; skipped: number; warnings: string[] }
 export function parseStockReport(t: string[][]): ParsedStock {
   const hi = findHeader(t, r => r.some(c => /^bcn/i.test(c.trim())) && r.some(c => /^item/i.test(c.trim())));
-  if (hi < 0) throw new Error('இது BCN-wise Stock Status Report போல இல்லை (Item Details, BCN column தேவை).');
+  if (hi < 0) throw new Error(tr('இது BCN-வைஸ் ஸ்டாக் ஸ்டேட்டஸ் அறிக்கை போல இல்லை (Item Details, BCN நெடுவரிசை தேவை).', 'This does not look like a BCN-wise Stock Status report (Item Details and BCN columns are required).'));
   const h = t[hi];
   const c = { item: col(h, /^item/i), design: col(h, /design/i), size: col(h, /size/i), colour: col(h, /colou?r/i), mrp: col(h, /^mrp/i), cost: col(h, /sales\s*price|^rate|cost/i), qty: col(h, /^qty\.?$/i), bcn: col(h, /^bcn/i), total: col(h, /^total\s*qty/i) };
-  if (c.item < 0 || c.qty < 0) throw new Error('Item / Qty column கிடைக்கவில்லை.');
+  if (c.item < 0 || c.qty < 0) throw new Error(tr('Item / Qty நெடுவரிசை கிடைக்கவில்லை.', 'Item / Qty column not found.'));
   const pre = preamble(t, hi);
   const map = new Map<string, TLine>();
   let item = '', qty = 0, skipped = 0, reportTotal: number | null = null;
@@ -114,8 +115,8 @@ export function parseStockReport(t: string[][]): ParsedStock {
     if (!item || (!bcn && !design && !num(r[c.qty]))) { if (bcn || design) skipped++; return; }
     const q = r[c.qty] !== undefined && String(r[c.qty]).trim() !== '' ? num(r[c.qty]) : 1;
     if (!q) return;
-    if (Math.abs(q) > 100) warnings.push(`${item} (${bcn || '-'}): ஒரே Barcode-ல் ${q} Pcs — பெரிய Qty, சரிபார்க்கவும்.`);
-    else if (q < 0) warnings.push(`${item} (${bcn || '-'}): Stock மைனஸ் (${q}).`);
+    if (Math.abs(q) > 100) warnings.push(tr(`${item} (${bcn || '-'}): ஒரே பார்கோடில் ${q} பீஸ் — பெரிய எண்ணிக்கை, சரிபார்க்கவும்.`, `${item} (${bcn || '-'}): ${q} Pcs on a single barcode — large quantity, please check.`));
+    else if (q < 0) warnings.push(tr(`${item} (${bcn || '-'}): ஸ்டாக் மைனஸ் (${q}).`, `${item} (${bcn || '-'}): negative stock (${q}).`));
     const line: TLine = { item: item.replace(/\s+/g, ' '), design, size: c.size >= 0 ? (r[c.size] || '').trim() : '', colour: c.colour >= 0 ? (r[c.colour] || '').trim() : '', mrp: num(r[c.mrp]), cost: num(r[c.cost]), qty: 0 };
     if (!(line.mrp > 0)) noMrp += 1;
     if (!(line.cost > 0)) noPrice += 1;
@@ -123,8 +124,8 @@ export function parseStockReport(t: string[][]): ParsedStock {
     const cur = map.get(k) || line;
     cur.qty += q; qty += q; map.set(k, cur);
   });
-  if (noMrp) warnings.push(`${noMrp} BCN வரியில் MRP இல்லை/0.`);
-  if (noPrice) warnings.push(`${noPrice} BCN வரியில் Sales Price இல்லை/0 (அவற்றுக்கு MRP × 50% எடுக்கப்படும்).`);
+  if (noMrp) warnings.push(tr(`${noMrp} BCN வரியில் எம்ஆர்பி இல்லை/0.`, `${noMrp} BCN row(s) have no MRP / 0.`));
+  if (noPrice) warnings.push(tr(`${noPrice} BCN வரியில் விற்பனை விலை இல்லை/0 (அவற்றுக்கு எம்ஆர்பி × 50% எடுக்கப்படும்).`, `${noPrice} BCN row(s) have no Sales Price / 0 (MRP × 50% will be used for them).`));
   const r3 = (n: number) => Math.round(n * 1000) / 1000;
   const outLines = Array.from(map.values()).map(l => ({ ...l, qty: r3(l.qty) }));
   return { showroom: pre.shop, asOn: pre.asOn, lines: outLines, qty: r3(qty), reportTotal, skipped, warnings };
@@ -133,7 +134,7 @@ export function parseStockReport(t: string[][]): ParsedStock {
 export interface ParsedSales { showroom: string; from: string; to: string; hasDateCol: boolean; rows: SaleRow[]; qty: number; amount: number; reportQty: number | null; reportAmount: number | null }
 export function parseSalesReport(t: string[][]): ParsedSales {
   const hi = findHeader(t, r => r.some(c => /^item/i.test(c.trim())) && r.some(c => /nett?\s*sale\s*qty|net\s*qty/i.test(c)));
-  if (hi < 0) throw new Error('இது Sales Analysis Report போல இல்லை (Item Details, Nett Sale Qty column தேவை).');
+  if (hi < 0) throw new Error(tr('இது சேல்ஸ் அனாலிசிஸ் அறிக்கை போல இல்லை (Item Details, Nett Sale Qty நெடுவரிசை தேவை).', 'This does not look like a Sales Analysis report (Item Details and Nett Sale Qty columns are required).'));
   const h = t[hi];
   const c = { item: col(h, /^item/i), design: col(h, /design/i), size: col(h, /size/i), colour: col(h, /colou?r/i), mrp: col(h, /^mrp/i), price: col(h, /sales\s*price/i), qty: col(h, /nett?\s*sale\s*qty|net\s*qty/i), amt: col(h, /nett?\s*sale\s*amt|net\s*amount/i), gst: col(h, /gst/i), date: col(h, /^date$/i) };
   const pre = preamble(t, hi);

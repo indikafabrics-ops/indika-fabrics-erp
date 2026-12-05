@@ -5,6 +5,7 @@ import { ADJ_TABLE, applyAdjOp, type AdjOp } from './showroomAdj';
 import { SLIP_TABLE, applySlipOp, type SlipOp } from './slipOps';
 import { safeDeleteRow } from './recycle';
 import { assertNotLocked, rowDateOf } from './periodLock';
+import { tr } from './i18n';
 
 /**
  * Edit / Delete approval queue.
@@ -45,28 +46,35 @@ const saveRequest = (r: ChangeRequest) => withKvRetry(async () => {
 });
 
 /** really perform the change in the database */
-export async function executeChange(r: Pick<ChangeRequest, 'action' | 'table' | 'rowId' | 'changes'> & { label?: string }): Promise<void> {
+export async function executeChange(r: Pick<ChangeRequest, 'action' | 'table' | 'rowId' | 'changes'> & { label?: string; before?: Record<string, any> }): Promise<void> {
   // Showroom hand corrections live in Storage JSON, not in a table: apply the saved operation
   if (r.table === ADJ_TABLE) {
     const op = r.changes?._op as AdjOp | undefined;
-    if (!op) throw new Error('மாற்றத் தகவல் இல்லை.');
+    if (!op) throw new Error(tr('மாற்றத் தகவல் இல்லை.', 'No change details.'));
     await applyAdjOp(String(r.rowId), op);
     return;
   }
   // Packing Slip edit / delete (slip file + Godown stock)
   if (r.table === SLIP_TABLE) {
     const op = r.changes?._op as SlipOp | undefined;
-    if (!op) throw new Error('மாற்றத் தகவல் இல்லை.');
+    if (!op) throw new Error(tr('மாற்றத் தகவல் இல்லை.', 'No change details.'));
     await applySlipOp(op);
     return;
   }
   const { data, error: readErr } = await supabase.from(r.table).select('*').eq('id', r.rowId).limit(1);
   if (readErr) throw readErr;
-  if (!data || data.length === 0) throw new Error('இந்த Record இப்போது இல்லை (ஏற்கனவே நீக்கப்பட்டிருக்கலாம்).');
+  if (!data || data.length === 0) throw new Error(tr('இந்தப் பதிவு இப்போது இல்லை (ஏற்கனவே நீக்கப்பட்டிருக்கலாம்).', 'This record no longer exists (it may already have been deleted).'));
   if (r.action === 'delete') {
     // a full copy goes to the ♻️ Recycle Bin first; if the copy cannot be saved nothing is deleted
     await safeDeleteRow(r.table, data[0], r.label || `${r.table} #${r.rowId}`, Array.isArray(r.changes?.['பாதிப்பு_list']) ? r.changes!['பாதிப்பு_list'] : undefined);
   } else {
+    // the record may have been changed by someone else after this edit was prepared: never overwrite that silently
+    const was = (r as any).before as Record<string, any> | undefined;
+    if (was) {
+      const same = (x: any, y: any) => { if (x === null || x === undefined || x === '') return y === null || y === undefined || y === ''; if (typeof x === 'object' || typeof y === 'object') return true; const nx = Number(x), ny = Number(y); return Number.isFinite(nx) && Number.isFinite(ny) && String(x).trim() !== '' && String(y).trim() !== '' ? Math.abs(nx - ny) < 1e-9 : String(x).trim() === String(y).trim(); };
+      const moved = Object.keys(r.changes || {}).filter(k => k in was && !same(was[k], data[0][k]));
+      if (moved.length > 0) throw new Error(tr(`இந்தப் பதிவு இதற்கிடையில் மாற்றப்பட்டுள்ளது (${moved.join(', ')}). ரெஃப்ரெஷ் செய்து மீண்டும் திருத்தவும்.`, `This record was changed in the meantime (${moved.join(', ')}). Refresh and edit again.`));
+    }
     const { error } = await supabase.from(r.table).update(r.changes || {}).eq('id', r.rowId);
     if (error) throw error;
   }
@@ -92,7 +100,7 @@ export async function submitChange(user: any, input: { action: 'update' | 'delet
 export async function decideRequest(r: ChangeRequest, approve: boolean, admin: any, note = ''): Promise<ChangeRequest> {
   // another tab / admin may have decided it already: never run the same change twice
   const fresh = (await readJson<ChangeRequest>(PATH))[r.id];
-  if (fresh && fresh.status !== 'pending') throw new Error(`இந்தக் கோரிக்கை ஏற்கனவே முடிவு செய்யப்பட்டது (${fresh.status}). பட்டியலை Refresh செய்யவும்.`);
+  if (fresh && fresh.status !== 'pending') throw new Error(tr(`இந்தக் கோரிக்கை ஏற்கனவே முடிவு செய்யப்பட்டது (${fresh.status}). பட்டியலை ரெஃப்ரெஷ் செய்யவும்.`, `This request was already decided (${fresh.status}). Refresh the list.`));
   const next: ChangeRequest = { ...r, decidedBy: String(admin?.full_name || admin?.username || 'Admin'), decidedAt: new Date().toISOString(), note };
   if (!approve) {
     next.status = 'rejected';
@@ -109,7 +117,7 @@ export async function decideRequest(r: ChangeRequest, approve: boolean, admin: a
   try { await saveRequest(next); } catch (err: any) {
     if (next.status === 'approved') {
       logAction(`Approve செய்யப்பட்டது ஆனால் நிலை சேமிக்கவில்லை: ${r.label}`);
-      throw new Error('மாற்றம் நடந்துவிட்டது, ஆனால் கோரிக்கையின் நிலையைச் சேமிக்க முடியவில்லை. மீண்டும் Approve செய்ய வேண்டாம்; பட்டியலை Refresh செய்யவும்.');
+      throw new Error(tr('மாற்றம் நடந்துவிட்டது, ஆனால் கோரிக்கையின் நிலையைச் சேமிக்க முடியவில்லை. மீண்டும் ஒப்புதல் அளிக்க வேண்டாம்; பட்டியலை ரெஃப்ரெஷ் செய்யவும்.', 'The change was applied, but the request status could not be saved. Do not approve again; refresh the list.'));
     }
     throw err;
   }

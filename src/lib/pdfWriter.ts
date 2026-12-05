@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 /**
  * Minimal PDF writer (no library needed): every page is one JPEG picture.
  * The pictures are drawn by the browser itself (see pdf.ts), so Tamil text is always shaped correctly.
@@ -14,7 +15,7 @@ export interface PdfPage {
 }
 
 export function buildPdf(pages: PdfPage[]): Uint8Array {
-  if (pages.length === 0) throw new Error('PDF-ல் பக்கம் இல்லை.');
+  if (pages.length === 0) throw new Error(tr('PDF-ல் பக்கம் இல்லை.', 'The PDF has no pages.'));
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
