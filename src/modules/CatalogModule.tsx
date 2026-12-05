@@ -7,12 +7,12 @@ import { code128Svg } from '../lib/code128';
 import ZoomViewer, { type ZoomItem } from '../components/ZoomViewer';
 import { GalleryEditor } from '../components/GallerySlots';
 import { loadModelPhotos } from '../lib/batchMeta';
-import { uploadBatchPhoto } from '../lib/image';
+import { uploadBatchPhoto, uploadLocalPhoto } from '../lib/image';
 import { loadBatchMeta } from '../lib/batchMeta';
 import { loadDesignMaster, designLookup, type Swatch } from '../lib/masterStore';
 import { SwatchChips } from '../components/GallerySlots';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
-import { STOCK_CATS, catOf, loadStockCats, type StockCat } from '../lib/stockCat';
+import { STOCK_CATS, catLabel, catOf, loadStockCats, type StockCat } from '../lib/stockCat';
 import { catalogLink, catalogListLink } from './PublicCatalog';
 import { ErrorBanner, Loading, Modal, notify, styles } from '../components/ui';
 import { addToCart, inCartQty, useCart } from '../lib/orderCart';
@@ -99,7 +99,7 @@ function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; 
 
 
 interface ColorLine { color: string; godown: number; showroom: number }
-interface GarmentCard { model: string; design: string; image: string; colorCount: number; colors: Map<string, ColorLine>; batches: Set<string>; names: Set<string>; material: string; fit: string; sizes: string; price: number; mrp: number; photos: string[]; swatches: Swatch[]; rates: { size: string; price: number; mrp: number }[]; sizeStock: Map<string, { godown: number; showroom: number }>; nameSizes: Map<string, SizeMap>; batchInfo: Map<string, { name: string; sizes: SizeMap; photo: string }>; designImg: boolean; hideMain: boolean }
+interface GarmentCard { model: string; design: string; image: string; colorCount: number; colors: Map<string, ColorLine>; batches: Set<string>; names: Set<string>; material: string; fit: string; sizes: string; price: number; mrp: number; photos: string[]; swatches: Swatch[]; rates: { size: string; price: number; mrp: number }[]; sizeStock: Map<string, { godown: number; showroom: number }>; nameSizes: Map<string, SizeMap>; batchInfo: Map<string, { name: string; sizes: SizeMap; photo: string }>; designImg: boolean; hideMain: boolean; /** Local Name this card stands for ('' = every name / unnamed) */ name: string; /** unique card key: model|design|name */ ckey: string }
 
 /** Salesman "menu card": one card per Model + Design with photo, colors and live stock. */
 function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly = false, hideMrp = false }: { hideStockQty: boolean; canEdit: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean; hideMrp?: boolean }) {
@@ -129,6 +129,14 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     setBatchBusy(code);
     try { await uploadBatchPhoto(code, file); notify(`📷 ${code} Photo சேமிக்கப்பட்டது.`, 'ok'); setReloadKey(k => k + 1); }
     catch (e: any) { notify('Photo ஏறவில்லை: ' + errMsg(e), 'err'); } finally { setBatchBusy(''); }
+  };
+  const [localBusy, setLocalBusy] = useState('');
+  const [noPhotoOnly, setNoPhotoOnly] = useState(false);
+  const uploadForLocal = async (name: string, file: File | null) => {
+    if (!file || !name) return;
+    setLocalBusy(name);
+    try { await uploadLocalPhoto(name, file); notify(`📷 ${name} Photo சேமிக்கப்பட்டது.`, 'ok'); setReloadKey(k => k + 1); }
+    catch (e: any) { notify('Photo ஏறவில்லை: ' + errMsg(e), 'err'); } finally { setLocalBusy(''); }
   };
   const [view, setView] = useState<'grid' | 'slide' | 'list'>('grid');
   const [slideIdx, setSlideIdx] = useState(0);
@@ -171,9 +179,13 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     if (!raw) return [];
     const { readyRows: allReady, transfers, photos, meta, bnames, ledger, cutSizes, cats } = raw;
     const dm = raw.dm as ReturnType<typeof designLookup>;
-    const { photoOf, countOf, batchPhotoOf } = photos;
+    const { photoOf, countOf, batchPhotoOf, localPhotoOf } = photos;
     const whole = catF === 'ALL';
-    const readyRows = whole ? allReady : allReady.filter((r: any) => catOf(cats, String(r.batch_code || '')) === catF);
+    /** wholesale Order Form: Online Stock and Showroom Stock are never offered */
+    const wholesale = !!cartKind;
+    /** one card per Local Name (the Staff 'எல்லாம் + Showroom' summary stays design-wise because Showroom stock has no Local Name) */
+    const split = !whole || wholesale;
+    const readyRows = whole ? (wholesale ? allReady.filter((r: any) => catOf(cats, String(r.batch_code || '')) !== 'Online Stock') : allReady) : allReady.filter((r: any) => catOf(cats, String(r.batch_code || '')) === catF);
         const map = new Map<string, GarmentCard>();
         const bump = (card: GarmentCard, sizes: SizeMap, where: 'godown' | 'showroom', nm: string) => {
           Object.entries(sizes).forEach(([sz, q]) => {
@@ -182,37 +194,37 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
             if (nm) { const ns = card.nameSizes.get(nm) || {}; ns[sz] = (ns[sz] || 0) + q; card.nameSizes.set(nm, ns); }
           });
         };
-        const add = (model: string, design: string, col: string, godown: number, showroom: number, batch = '') => {
+        const add = (model: string, design: string, col: string, godown: number, showroom: number, batch = '', nm = '') => {
           const m = String(model || '-').trim() || '-';
           const d = String(design || '-').trim() || '-';
           const c = String(col || '-').trim() || '-';
-          const key = `${m}|${d}`.toLowerCase();
+          const key = (split ? `${m}|${d}|${nm}` : `${m}|${d}`).toLowerCase();
           let card = map.get(key);
-          if (!card) { const info = dm(m, d); card = { model: m, design: d, image: '', colorCount: 0, colors: new Map(), batches: new Set<string>(), names: new Set<string>(), material: info?.material || '', fit: info?.fit || '', sizes: info?.sizes || '', price: info?.price || 0, mrp: info?.mrp || 0, photos: (info?.photos || []).filter(Boolean), swatches: info?.swatches || [], rates: Object.entries(info?.rates || {}).map(([size, r]) => ({ size, price: Number(r.price || 0), mrp: Number(r.mrp || 0) })), sizeStock: new Map(), nameSizes: new Map(), batchInfo: new Map(), designImg: false, hideMain: !!info?.hideMain }; map.set(key, card); }
+          if (!card) { const info = dm(m, d); card = { model: m, design: d, image: '', colorCount: 0, colors: new Map(), batches: new Set<string>(), names: new Set<string>(), material: info?.material || '', fit: info?.fit || '', sizes: info?.sizes || '', price: info?.price || 0, mrp: info?.mrp || 0, photos: (info?.photos || []).filter(Boolean), swatches: info?.swatches || [], rates: Object.entries(info?.rates || {}).map(([size, r]) => ({ size, price: Number(r.price || 0), mrp: Number(r.mrp || 0) })), sizeStock: new Map(), nameSizes: new Map(), batchInfo: new Map(), designImg: false, hideMain: !!info?.hideMain, name: split ? nm : '', ckey: key }; map.set(key, card); }
           if (batch) { card.batches.add(batch); if (nameFor(bnames, batch)) card.names.add(nameFor(bnames, batch)); }
           const ck = c.toLowerCase();
           const line = card.colors.get(ck) || { color: c, godown: 0, showroom: 0 };
           line.godown += godown;
           line.showroom += showroom;
           card.colors.set(ck, line);
+          return card;
         };
         readyRows.forEach((r: any) => {
           const mm = meta[r.batch_code || ''];
           const design = r.design_no && r.design_no !== '-' ? r.design_no : mm?.design || '-';
           const col = r.color && r.color !== '-' ? r.color : mm?.color || '-';
-          add(r.model_name, design, col, num(r.ready_pieces), 0, String(r.batch_code || ''));
+          const card = add(r.model_name, design, col, num(r.ready_pieces), 0, String(r.batch_code || ''), nameFor(bnames, String(r.batch_code || '')));
           const tot = Math.floor(num(r.ready_pieces));
           const by = sizesFor(String(r.batch_code || ''), tot, ledger, cutSizes);
           const sizes = Object.keys(by).length ? by : { [NO_SIZE]: tot };
-          const card = map.get(`${String(r.model_name || '-').trim() || '-'}|${String(design || '-').trim() || '-'}`.toLowerCase());
           if (card) {
             bump(card, sizes, 'godown', nameFor(bnames, String(r.batch_code || '')));
             const bc = String(r.batch_code || '');
             if (bc) { const bi = card.batchInfo.get(bc) || { name: nameFor(bnames, bc), sizes: {} as SizeMap, photo: batchPhotoOf(bc) }; Object.entries(sizes).forEach(([sz, q]) => { bi.sizes[sz] = (bi.sizes[sz] || 0) + q; }); card.batchInfo.set(bc, bi); }
           }
         });
-        if (whole) computeShowroomLines(transfers).forEach(l => { if (l.pcs > 0) add(l.model, l.design, l.color, 0, l.pcs); });
-        if (whole) transfers.forEach((t: any) => {
+        if (whole && !wholesale) computeShowroomLines(transfers).forEach(l => { if (l.pcs > 0) add(l.model, l.design, l.color, 0, l.pcs); });
+        if (whole && !wholesale) transfers.forEach((t: any) => {
           const q = num(t.transferred_pieces); if (!q) return;
           const card = map.get(`${String(t.model_name || '-').trim() || '-'}|${String(t.design_no || '-').trim() || '-'}`.toLowerCase());
           if (card) bump(card, { [sizeOfRow(t) === '-' ? NO_SIZE : sizeOfRow(t)]: q }, 'showroom', nameFor(bnames, String(t.batch_code || '')));
@@ -222,6 +234,12 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         const list = Array.from(map.values());
         list.forEach(card => {
           card.colorCount = countOf(card.model, card.design);
+          if (card.name) { // a Local Name card shows ONLY its own photo: the Local Name's photo, else the first photo of its own batches — never the design's shared photo
+            const lp = localPhotoOf(card.name);
+            const bp = Array.from(card.batchInfo.values()).find(b => b.photo);
+            card.image = lp || (bp ? bp.photo : '');
+            return;
+          }
           if (card.batchInfo.size > 0) { // the main picture is the first BATCH photo; only when no batch has one, the design's photo is shown (marked "Design Photo")
             const first = Array.from(card.batchInfo.values()).find(b => b.photo);
             if (first) { card.image = first.photo; return; }
@@ -237,9 +255,21 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           if (!card.image && !card.hideMain) card.image = photoOf(card.model, card.design, '-');
           if (!card.image && card.photos[0]) card.image = card.photos[0];
         });
-        list.sort((a, b) => (a.model + a.design).localeCompare(b.model + b.design));
+        list.sort((a, b) => (a.model + a.design + a.name).localeCompare(b.model + b.design + b.name));
         return list;
-  }, [raw, catF]);
+  }, [raw, catF, cartKind]);
+
+  /** Pcs promised to booked orders are shared out over the Local Name cards of one Item + Size, so no card offers more than is really free */
+  const resShare = useMemo(() => {
+    const m = new Map<string, number>(); const groups = new Map<string, GarmentCard[]>();
+    cards.forEach(c => { const k = `${c.model}|${c.design}`; groups.set(k, [...(groups.get(k) || []), c]); });
+    groups.forEach((cs, k) => {
+      const sizes = new Set<string>(); cs.forEach(c => c.sizeStock.forEach((_v, sz) => sizes.add(sz)));
+      sizes.forEach(sz => { let rem = reserved.get(`${k}|${sz}`) || 0; cs.forEach(c => { const take = Math.min(rem, c.sizeStock.get(sz)?.godown || 0); m.set(`${c.ckey}|${sz}`, take); rem -= take; }); });
+    });
+    return m;
+  }, [cards, reserved]);
+  const resOf = (card: GarmentCard, sz: string) => resShare.get(`${card.ckey}|${sz}`) || 0;
 
   /** one barcode label per size (Code 128 = MODEL-DESIGN-SIZE) */
   const printSizeLabels = (card: GarmentCard) => {
@@ -263,13 +293,13 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   const shareAll = () => { void openWhatsApp(catalogListLink(catF)); };
 
   // ----- many designs → one WhatsApp message with rates -----
-  const keyOf = (c: { model: string; design: string }) => `${c.model}|${c.design}`;
+  const keyOf = (c: GarmentCard) => c.ckey;
   const toggleSel = (c: GarmentCard) => setWaSel(prev => { const n = new Set(prev); const k = keyOf(c); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const buildMsg = (rate: boolean, mrp: boolean, meta: boolean): string => {
     const picked = cards.filter(c => waSel.has(keyOf(c)));
     const out: string[] = ['🧵 *Pommys Collection*', ''];
     picked.forEach((c, i) => {
-      const ln = Array.from(c.names)[0];
+      const ln = c.name || Array.from(c.names)[0];
       out.push(`${i + 1}) *${c.model} — ${c.design}*${ln && !hideStockQty ? ` (${ln})` : ''}`);
       if (meta) { const m = [c.material && `Material: ${c.material}`, c.fit && `Fit: ${c.fit}`].filter(Boolean).join(' | '); if (m) out.push(m); }
       const groups = new Map<string, string[]>();
@@ -317,17 +347,18 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   const zoomItemsOf = (card: GarmentCard): ZoomItem[] => {
     const items: ZoomItem[] = [];
     if (card.image) items.push({ src: card.image, label: `${card.model} ${card.design}` });
-    card.photos.forEach((u, i) => { if (u && u !== card.image) items.push({ src: u, label: ['Front', 'Back', 'Side', 'Close-up'][i] || `Photo ${i + 1}` }); });
+    if (card.name) Array.from(card.batchInfo.values()).forEach(b => { if (b.photo && b.photo !== card.image) items.push({ src: b.photo, label: b.name || 'Batch' }); });
+    else card.photos.forEach((u, i) => { if (u && u !== card.image) items.push({ src: u, label: ['Front', 'Back', 'Side', 'Close-up'][i] || `Photo ${i + 1}` }); });
     card.swatches.forEach(sw => { if (sw.photo) items.push({ src: sw.photo, label: `Colour: ${sw.name || ''}`.trim() }); });
     return items;
   };
   const openZoom = (card: GarmentCard, start: number) => setZoom({ items: zoomItemsOf(card), start });
   const addCard = (card: GarmentCard) => {
-    const k = `${card.model}|${card.design}`; const q = qtyIn[k] || {};
+    const k = card.ckey; const q = qtyIn[k] || {};
     const items = visSizes(card).map(sz => ({ sz, n: Math.floor(Number(q[sz]) || 0) })).filter(x => x.n > 0);
     if (items.length === 0) return notify('ஏதேனும் ஒரு Size-க்கு Order Pcs உள்ளிடவும்.', 'err');
-    for (const x of items) { const have = Math.max(0, (card.sizeStock.get(x.sz)?.godown || 0) - (reserved.get(`${card.model}|${card.design}|${x.sz}`) || 0)); const used = inCartQty(cart, card.model, card.design, x.sz, catF === 'ALL' ? '' : catF); if (x.n + used > have) return notify(`Size ${x.sz}: Stock ${have} Pcs மட்டுமே (Cart-ல் ${used}).`, 'err'); }
-    addToCart(items.map(x => ({ model: card.model, design: card.design, size: x.sz, qty: x.n, cat: catF === 'ALL' ? '' : catF })));
+    for (const x of items) { const have = Math.max(0, (card.sizeStock.get(x.sz)?.godown || 0) - resOf(card, x.sz)); const used = inCartQty(cart, card.model, card.design, x.sz, catF === 'ALL' ? '' : catF, undefined, card.name); if (x.n + used > have) return notify(`Size ${x.sz}: Stock ${have} Pcs மட்டுமே (Cart-ல் ${used}).`, 'err'); }
+    addToCart(items.map(x => ({ model: card.model, design: card.design, size: x.sz, qty: x.n, cat: catF === 'ALL' ? '' : catF, nm: card.name })));
     setQtyIn(p => ({ ...p, [k]: {} }));
     notify(`🛒 ${items.reduce((t, x) => t + x.n, 0)} Pcs Cart-ல் சேர்க்கப்பட்டது.`);
   };
@@ -335,7 +366,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     const sizes = visSizes(card);
     const zi = zoomItemsOf(card);
     return (
-      <div key={card.model + card.design} style={{ border: '1px solid #e5e7eb', borderRadius: '14px', padding: '12px', background: 'white', boxShadow: '0 2px 10px rgba(15,23,42,0.08)' }}>
+      <div key={card.ckey} style={{ border: '1px solid #e5e7eb', borderRadius: '14px', padding: '12px', background: 'white', boxShadow: '0 2px 10px rgba(15,23,42,0.08)' }}>
         {!cartKind && <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: waSel.has(keyOf(card)) ? '#166534' : '#475569', marginBottom: 6, cursor: 'pointer' }}><input type="checkbox" aria-label={`தேர்வு ${card.model} ${card.design}`} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /> 📲 அனுப்ப தேர்வு</label>}
         <div style={big ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px', alignItems: 'start' } : undefined}>
         <div>
@@ -354,7 +385,20 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
             </div>
           );
         })()}
-        {card.photos.length > 1 && (
+        {!hideStockQty && card.name && (
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', margin: '-2px 0 8px', fontSize: 11 }}>
+            <label style={{ fontWeight: 700, color: '#0369a1', cursor: localBusy === card.name ? 'wait' : 'pointer' }}>
+              {localBusy === card.name ? '⏳ ஏற்றுகிறது...' : '📷 Photo எடு'}
+              <input type="file" accept="image/*" capture="environment" disabled={localBusy === card.name} aria-label={`Camera photo ${card.name}`} style={{ display: 'none' }} onChange={e => { uploadForLocal(card.name, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
+            </label>
+            <label style={{ fontWeight: 700, color: '#0369a1', cursor: localBusy === card.name ? 'wait' : 'pointer' }}>
+              🖼️ {card.image ? 'Gallery-ல் மாற்று' : 'Gallery'}
+              <input type="file" accept="image/*" disabled={localBusy === card.name} aria-label={`Photo ${card.name}`} style={{ display: 'none' }} onChange={e => { uploadForLocal(card.name, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
+            </label>
+            <span style={{ color: '#64748b' }}>({card.name}-க்கான Photo)</span>
+          </div>
+        )}
+        {!card.name && card.photos.length > 1 && (
           <div style={{ display: 'flex', gap: '4px', marginBottom: '8px' }}>
             {card.photos.map((u, i) => <img key={i} src={u} alt={['Front', 'Back', 'Side', 'Close-up'][i] || ''} title={['Front', 'Back', 'Side', 'Close-up'][i] || ''} loading="lazy" onClick={() => { const at = zi.findIndex(x => x.src === u); openZoom(card, at < 0 ? 0 : at); }} style={{ width: 46, height: 58, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, border: '1px solid #cbd5e1', cursor: 'zoom-in' }} />)}
           </div>
@@ -395,9 +439,9 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                       {!mrpOnly && <td style={{ padding: '6px 8px', color: '#b91c1c', fontWeight: 800, fontSize: 15 }}>{r.price ? `₹${r.price}` : '-'}</td>}
                       {(mrpOnly || (!cartKind && !hideMrp)) && <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>}
                       {cartKind && <td style={{ padding: '4px 6px' }}>
-                        {(() => { const free = Math.max(0, st.godown - (reserved.get(`${card.model}|${card.design}|${sz}`) || 0) - inCartQty(cart, card.model, card.design, sz, catF === 'ALL' ? '' : catF)); return (
-                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={st.godown <= 0 ? 'Stock இல்லை' : free < st.godown ? `Cart-ல் ஏற்கனவே ${st.godown - free} Pcs உள்ளது` : ''} placeholder={free <= 0 ? (st.godown > 0 ? 'Cart' : '—') : '0'} value={(qtyIn[`${card.model}|${card.design}`] || {})[sz] || ''}
-                          onChange={e => { const v = e.target.value; const k = `${card.model}|${card.design}`; setQtyIn(p => ({ ...p, [k]: { ...(p[k] || {}), [sz]: v === '' ? '' : String(Math.min(free, Math.max(0, Math.floor(Number(v) || 0)))) } })); }}
+                        {(() => { const free = Math.max(0, st.godown - resOf(card, sz) - inCartQty(cart, card.model, card.design, sz, catF === 'ALL' ? '' : catF, undefined, card.name)); return (
+                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={st.godown <= 0 ? 'Stock இல்லை' : free < st.godown ? `Cart-ல் ஏற்கனவே ${st.godown - free} Pcs உள்ளது` : ''} placeholder={free <= 0 ? (st.godown > 0 ? 'Cart' : '—') : '0'} value={(qtyIn[card.ckey] || {})[sz] || ''}
+                          onChange={e => { const v = e.target.value; const k = card.ckey; setQtyIn(p => ({ ...p, [k]: { ...(p[k] || {}), [sz]: v === '' ? '' : String(Math.min(free, Math.max(0, Math.floor(Number(v) || 0)))) } })); }}
                           style={{ ...styles.tblInput, width: 70, textAlign: 'center', border: '2px solid #5eead4' }} />); })()}
                       </td>}
                     </tr>
@@ -409,7 +453,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         )}
         {!hideStockQty && card.batchInfo.size > 0 && (
           <details open={card.batchInfo.size <= 2} style={{ marginBottom: 8, border: '1px solid #e9d5ff', borderRadius: 8, background: '#faf5ff' }}>
-            <summary style={{ cursor: 'pointer', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: '#6d28d9' }}>📦 Batch வாரி Photo / Stock ({card.batchInfo.size})</summary>
+            <summary style={{ cursor: 'pointer', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: '#6d28d9' }}>📦 Batch வாரி {card.name ? 'Stock' : 'Photo / Stock'} ({card.batchInfo.size})</summary>
             <div style={{ padding: '4px 8px 8px', display: 'flex', flexDirection: 'column', gap: 8 }}>
               {Array.from(card.batchInfo.entries()).map(([code, bi]) => (
                 <div key={code} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', borderTop: '1px dashed #e9d5ff', paddingTop: 6 }}>
@@ -419,6 +463,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                   <div style={{ flex: 1, minWidth: 0, fontSize: 12 }}>
                     <div><b style={{ color: '#6d28d9' }}>{bi.name || code}</b>{bi.name && <span style={{ color: '#64748b' }}> • {code}</span>}</div>
                     <div style={{ color: '#334155' }}>{Object.keys(bi.sizes).filter(k => !fSize || k === fSize).sort(sortSizes).map(k => `${k === NO_SIZE ? 'Pcs' : k} ${bi.sizes[k]}`).join(' • ')}</div>
+                    {!card.name && (
                     <div style={{ display: 'flex', gap: 10, marginTop: 3, flexWrap: 'wrap' }}>
                       <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', cursor: batchBusy === code ? 'wait' : 'pointer' }}>
                         {batchBusy === code ? '⏳ ஏற்றுகிறது...' : '📷 Photo எடு'}
@@ -429,6 +474,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                         <input type="file" accept="image/*" disabled={batchBusy === code} aria-label={`Photo ${code}`} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
                       </label>
                     </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -436,7 +482,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           </details>
         )}
         {cartKind && (() => {
-          const k = `${card.model}|${card.design}`; const q = qtyIn[k] || {};
+          const k = card.ckey; const q = qtyIn[k] || {};
           const n = visSizes(card).reduce((t, sz) => t + Math.floor(Number(q[sz]) || 0), 0);
           return <button type="button" aria-label={`Add to Cart ${card.model} ${card.design}`} disabled={n <= 0} onClick={() => addCard(card)} style={{ ...styles.primaryBtn, width: '100%', padding: '8px', fontSize: '13px', marginTop: '8px', background: n > 0 ? '#0f766e' : '#94a3b8' }}>🛒 Add to Cart{n > 0 ? ` (${n} Pcs)` : ''}</button>;
         })()}
@@ -468,6 +514,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     && (!fDesign || x.card.design === fDesign)
     && (!fMaterial || x.card.material === fMaterial)
     && (!fFit || x.card.fit === fFit)
+    && (!noPhotoOnly || (!!x.card.name && !x.card.image))
     && (!fSize || (sizeKeys(x.card).includes(fSize) && (hideStockQty || !inStockOnly || sizePcs(x.card, fSize) > 0)))
     && (!q || `${x.card.model} ${x.card.design} ${x.lines.map(l => l.color).join(' ')}${hideStockQty ? '' : ` ${Array.from(x.card.names).join(' ')} ${Array.from(x.card.batches).join(' ')}`}`.toLowerCase().includes(q)));
   const totalOf = (lines: ColorLine[]) => lines.reduce((a, l) => a + l.godown + l.showroom, 0);
@@ -497,18 +544,19 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
       )}
       {!hideStockQty && raw && (() => {
         const pcsIn = (c: string) => raw.readyRows.filter((r: any) => catOf(raw.cats, String(r.batch_code || '')) === c).reduce((a: number, r: any) => a + Math.floor(num(r.ready_pieces)), 0);
-        const allPcs = raw.readyRows.reduce((a: number, r: any) => a + Math.floor(num(r.ready_pieces)), 0);
-        const tabs: { k: string; t: string; n: number }[] = [...STOCK_CATS.map(c => ({ k: c as string, t: c as string, n: pcsIn(c) })), { k: 'ALL', t: 'எல்லாம் + Showroom', n: allPcs }];
+        const allPcs = raw.readyRows.filter((r: any) => !cartKind || catOf(raw.cats, String(r.batch_code || '')) !== 'Online Stock').reduce((a: number, r: any) => a + Math.floor(num(r.ready_pieces)), 0);
+        // Order Form (Salesman / Customer): wholesale only — no Online Stock, no Showroom Stock
+        const tabs: { k: string; t: string; n: number }[] = [...STOCK_CATS.filter(c => !cartKind || c !== 'Online Stock').map(c => ({ k: c as string, t: catLabel(c), n: pcsIn(c) })), { k: 'ALL', t: cartKind ? 'எல்லாம் (Godown 1+2+3)' : 'எல்லாம் + Showroom', n: allPcs }];
         return (
           <div style={{ marginBottom: '12px' }}>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {tabs.map(x => (
                 <button key={x.k} type="button" aria-label={`Catalog stock tab ${x.k}`} onClick={() => { setCatF(x.k); setSlideIdx(0); }}
                   style={{ padding: '7px 14px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, background: catF === x.k ? '#0f172a' : '#e2e8f0', color: catF === x.k ? 'white' : '#334155' }}>
-                  {x.k === 'ALL' ? '🏬 ' : '🏭 '}{x.t}{x.k === 'ALL' ? '' : ' Godown'} ({x.n})
+                  {x.k === 'ALL' ? '🏬 ' : '🏭 '}{x.t} ({x.n})
                 </button>))}
             </div>
-            <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{catF === 'ALL' ? 'எல்லா Godown பிரிவும் + Showroom Stock சேர்த்துக் காட்டுகிறது.' : pcsIn(catF) === 0 ? `${catF} Godown-ல் Stock இல்லை — மற்ற பிரிவு tab-களைப் பார்க்கவும். (Stock பிரிவை Ready Stock பக்கத்தில் மாற்றலாம்.)` : `${catF} Godown Stock மட்டும் (Showroom Stock சேர்க்கப்படவில்லை — அதற்கு "எல்லாம் + Showroom" tab).`}</div>
+            <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{catF === 'ALL' ? (cartKind ? 'Stock Godown-1, 2, 3 சேர்த்துக் காட்டுகிறது.' : 'எல்லா Godown பிரிவும் + Showroom Stock சேர்த்துக் காட்டுகிறது.') : pcsIn(catF) === 0 ? `${catLabel(catF)}-ல் Stock இல்லை — மற்ற பிரிவு tab-களைப் பார்க்கவும். (Stock பிரிவை Ready Stock பக்கத்தில் மாற்றலாம்.)` : `${catLabel(catF)} Stock மட்டும்${cartKind ? '.' : ' (Showroom Stock சேர்க்கப்படவில்லை — அதற்கு "எல்லாம் + Showroom" tab).'}`}</div>
           </div>);
       })()}
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px', alignItems: 'center' }}>
@@ -520,7 +568,12 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 'bold', color: '#475569', cursor: 'pointer' }}>
           <input type="checkbox" checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)} /> In Stock மட்டும்
         </label>
-        <span style={{ fontSize: '12px', color: '#64748b' }}>{shown.length} Design(s)</span>
+        {!hideStockQty && !cartKind && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 'bold', color: noPhotoOnly ? '#b45309' : '#475569', cursor: 'pointer' }}>
+            <input type="checkbox" checked={noPhotoOnly} onChange={e => setNoPhotoOnly(e.target.checked)} /> 📷 Photo இல்லாத Local Name ({cards.filter(c => c.name && !c.image).length})
+          </label>
+        )}
+<span style={{ fontSize: '12px', color: '#64748b' }}>{shown.length} Card(s)</span>
         <div style={{ display: 'flex', gap: '4px' }}>
           {([['grid', '▦ Grid'], ['slide', '🎞️ Slide'], ['list', '☰ List']] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => { setView(k); setSlideIdx(0); setFilterOpen(k !== 'slide'); }} style={{ ...styles.secondaryBtn, padding: '6px 12px', background: view === k ? '#1e293b' : '#e2e8f0', color: view === k ? 'white' : '#475569' }}>{l}</button>
@@ -608,7 +661,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                 <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[...(cartKind ? [] : ['☑']), 'Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', mrpOnly ? 'MRP' : hideMrp ? 'Rate' : 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
                 <tbody>
                   {shown.map(({ card, lines }) => (
-                    <tr key={card.model + card.design} style={{ borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }}>
+                    <tr key={card.ckey} style={{ borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }}>
                       {!cartKind && <td style={styles.td}><input type="checkbox" aria-label={`தேர்வு ${card.model} ${card.design}`} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /></td>}
                       <td style={styles.td}>{card.image ? <img src={card.image} alt={card.design} loading="lazy" onClick={() => openZoom(card, 0)} style={{ width: 56, height: 56, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, cursor: 'zoom-in' }} /> : <span style={{ color: '#94a3b8', fontSize: 11 }}>No Photo</span>}</td>
                       <td style={styles.td}><b>{card.model}</b><div style={{ fontSize: 12, color: '#475569' }}>Design: {card.design}</div></td>

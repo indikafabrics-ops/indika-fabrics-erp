@@ -51,6 +51,16 @@ export async function uploadBatchPhoto(code: string, file: File): Promise<string
   return supabase.storage.from('assets').getPublicUrl(path).data.publicUrl + '?t=' + Date.now();
 }
 
+/** ✅ each LOCAL NAME has its own photo (all batches cut under that name share it): catalog/local__<name>.jpg */
+export const localPhotoKey = (name: string) => `local__${slug(String(name || '').trim().toUpperCase())}`;
+export async function uploadLocalPhoto(name: string, file: File): Promise<string> {
+  const blob = await compressImage(file);
+  const path = `catalog/${localPhotoKey(name)}.jpg`;
+  const { error } = await supabase.storage.from('assets').upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+  if (error) throw error;
+  return supabase.storage.from('assets').getPublicUrl(path).data.publicUrl + '?t=' + Date.now();
+}
+
 /** key (see catalogKey) -> public URL of the manually uploaded photo */
 export async function listCatalogPhotos(): Promise<Map<string, string>> {
   const out = new Map<string, string>();

@@ -17,7 +17,7 @@ import { isAdmin, submitChange } from '../lib/approvals';
 import { SLIP_TABLE, describeEdit, lineKey, type SlipOp, type SlipPatch } from '../lib/slipOps';
 import { printDoc } from '../lib/share';
 import { outboxAdd } from '../lib/outbox';
-import { STOCK_CATS, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
+import { STOCK_CATS, catLabel, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
 import { nameFor } from '../lib/batchNames';
 import { gstChoices } from '../lib/settings';
 import { addOrder, loadOrders, claimOrder, releaseOrder, markOrderBilled, orderBalance, lineKey as orderLineKey, orderDoc, orderPcs, orderValue, PREFILL_KEY, NEW_ORDER_KEY, ORDER_ITEM_KEY, type Order } from '../lib/orders';
@@ -526,7 +526,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
         </div>
         {!isRet && <div>
           <label style={styles.label}>From (Godown)</label>
-          <select aria-label="Slip Stock Category" value={catF} onChange={e => setCatF(e.target.value)} style={styles.input}><option value="">Central Godown — எல்லா பிரிவு</option>{STOCK_CATS.map(c => <option key={c} value={c}>{c}</option>)}</select>
+          <select aria-label="Slip Stock Category" value={catF} onChange={e => setCatF(e.target.value)} style={styles.input}><option value="">Central Godown — எல்லா பிரிவு</option>{STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}</select>
         </div>}
         {kind === 'Showroom' ? (
           <div>
@@ -548,7 +548,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
           <div>
             <label style={styles.label}>To (மாற்ற வேண்டிய Stock) *</label>
             <select aria-label="Move To Stock" value={moveTo} onChange={e => { setMoveTo(e.target.value as StockCat); setRows([blank()]); }} style={styles.input}>
-              {STOCK_CATS.map(c => <option key={c} value={c}>{c}</option>)}
+              {STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}
             </select>
           </div>
         ) : (

@@ -8,7 +8,7 @@ import { addOrder, loadOrders, wipBooked, orderPcs, orderValue, type Order } fro
 import { loadSlipsAll } from '../lib/packingSlip';
 import { loadOutstanding, outstandingFor, type Outstanding } from '../lib/outstanding';
 import type { SlipLine } from '../lib/packingSlip';
-import { catOf } from '../lib/stockCat';
+import { catLabel, catOf } from '../lib/stockCat';
 import { rateFor } from '../lib/masterStore';
 import { NO_SIZE } from '../lib/sizeLedger';
 import { useCart, saveCart, clearCart, newCartId, type CartLine } from '../lib/orderCart';
@@ -72,7 +72,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
 
   // godown rows that can fill one cart line
   const dataFor = (c: CartLine): OrderStock | null => (c.src === 'WIP' ? wip : data);
-  const rowsFor = (c: CartLine) => { const d = dataFor(c); return d ? d.stock.filter(x => String(x.r.model_name) === c.model && d.designOf(x.r) === c.design && x.size === c.size && (c.src === 'WIP' || !c.cat || catOf(d.cats, x.r.batch_code) === c.cat)) : []; };
+  const rowsFor = (c: CartLine) => { const d = dataFor(c); return d ? d.stock.filter(x => String(x.r.model_name) === c.model && d.designOf(x.r) === c.design && x.size === c.size && (c.src === 'WIP' || (c.cat ? catOf(d.cats, x.r.batch_code) === c.cat : catOf(d.cats, x.r.batch_code) !== 'Online Stock'))) : []; };
   const total = (c: CartLine) => Math.max(0, rowsFor(c).reduce((a, x) => a + x.left, 0) - (c.src === 'WIP' ? booked.get(`${c.model}|${c.design}|${c.size}`) || 0 : reserved.get(`${c.model}|${c.design}|${c.size}`) || 0));
   const colourTotal = (c: CartLine, colour: string) => rowsFor(c).filter(x => dataFor(c)!.colorOf(x.r) === colour).reduce((a, x) => a + x.left, 0);
   const coloursOf = (c: CartLine) => Array.from(new Set<string>(rowsFor(c).map(x => dataFor(c)!.colorOf(x.r)).filter(v => v && v !== '-'))).sort();
@@ -216,7 +216,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
                 return (
                   <tr key={c.id} style={{ borderBottom: '1px solid #e2e8f0', background: over ? '#fef2f2' : 'white' }}>
                     <td style={styles.td}>{i + 1}</td>
-                    <td style={styles.td}><b>{label(c)}</b><div style={{ fontSize: 11, color: '#64748b' }}>{c.model}{c.cat ? ` • ${c.cat}` : ''}{c.src === 'WIP' ? ' • Production-ல் (Booked)' : ''}</div></td>
+                    <td style={styles.td}><b>{label(c)}</b><div style={{ fontSize: 11, color: '#64748b' }}>{c.model}{c.cat ? ` • ${catLabel(c.cat)}` : ''}{c.nm && !isCust ? ` • ${c.nm}` : ''}{c.src === 'WIP' ? ' • Production-ல் (Booked)' : ''}</div></td>
                     <td style={{ ...styles.td, fontWeight: 'bold' }}>{c.size === NO_SIZE ? '—' : c.size}</td>
                     <td style={{ ...styles.td, color: t > 0 ? '#059669' : '#b91c1c', fontWeight: 'bold' }}>{isCust ? (t > 0 ? (c.src === 'WIP' ? 'In Production' : 'Available') : 'None') : t}</td>
                     <td style={styles.td}><input aria-label={`Cart Pcs ${i + 1}`} type="number" min={1} step={1} value={c.qty || ''} onChange={e => edit(c.id, { qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} style={{ ...styles.tblInput, width: 70, borderColor: over ? '#dc2626' : undefined }} /></td>

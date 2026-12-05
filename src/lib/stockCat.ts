@@ -5,6 +5,10 @@ export const STOCK_CATS = ['Main Stock', 'Online Stock', 'Existing Stock', 'Othe
 export type StockCat = typeof STOCK_CATS[number];
 const PATH = 'store/stockcat.json';
 
+/** names shown on screen (the stored values stay as they are): Main = Stock Godown-1, Existing = Stock Godown-2, Others = Stock Godown-3 */
+export const CAT_LABEL: Record<string, string> = { 'Main Stock': 'Stock Godown-1', 'Online Stock': 'Online Stock', 'Existing Stock': 'Stock Godown-2', 'Others': 'Stock Godown-3' };
+export const catLabel = (c: string): string => CAT_LABEL[c] || c;
+
 /** not chosen yet: opening-stock batches (OPN-…) are "Existing", batches made through Cutting are "Main" */
 export const defaultCat = (code: string): StockCat => (/^OPN/i.test(String(code || '')) ? 'Existing Stock' : 'Main Stock');
 

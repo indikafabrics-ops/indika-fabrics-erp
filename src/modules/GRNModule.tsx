@@ -11,7 +11,7 @@ import { readTableFile } from '../lib/xlsx';
 import { logAction } from '../lib/audit';
 import { saveBatchNames, uniqueNames } from '../lib/batchNames';
 import { saveSupplierDetail, saveDesignInfo } from '../lib/masterStore';
-import { STOCK_CATS, saveStockCats, type StockCat } from '../lib/stockCat';
+import { STOCK_CATS, catLabel, saveStockCats, type StockCat } from '../lib/stockCat';
 import { gstChoices } from '../lib/settings';
 import { GST_REGEX, type OpeningBulkRow } from '../lib/constants';
 import { downloadCsv, num, r2, r3, money, todayStr } from '../lib/helpers';
@@ -958,7 +958,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
                       <option value="DAMAGE">Damage / Seconds (Pieces)</option>
                     </select>
                   ))}
-                  {row.stage === 'READY_GODOWN' && f('Stock பிரிவு', <select aria-label="Opening Stock Category" value={row.cat || ''} onChange={e => change(idx, 'cat', e.target.value)} style={styles.tblInput}><option value="">-- தானாக (Opening = Existing) --</option>{STOCK_CATS.map(c => <option key={c} value={c}>{c}</option>)}</select>)}
+                  {row.stage === 'READY_GODOWN' && f('Stock பிரிவு', <select aria-label="Opening Stock Category" value={row.cat || ''} onChange={e => change(idx, 'cat', e.target.value)} style={styles.tblInput}><option value="">-- தானாக (Opening = Existing) --</option>{STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}</select>)}
                   {f('Local Name (Opt)', <SelectNew value={row.localName || ''} onChange={v => change(idx, 'localName', v)} options={masters.localNames} placeholder="-- Local Name --" newLabel="+ New Name" style={styles.tblInput} />)}
                   {f('Model / Variety *', <SelectNew value={row.model} onChange={v => change(idx, 'model', v)} options={isFab ? masters.itemNames : masters.models} placeholder="-- Select --" newLabel="+ New" style={styles.tblInput} />)}
                   {f('Design (Opt)', <SelectNew value={row.designNo} onChange={v => change(idx, 'designNo', v)} options={row.model.trim() ? masters.designsFor(row.model) : masters.designs} placeholder={row.model.trim() ? '-- இந்த Model-ன் Design --' : '-- Design --'} newLabel="+ New Design" style={styles.tblInput} />)}

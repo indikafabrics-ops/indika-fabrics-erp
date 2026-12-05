@@ -19,7 +19,7 @@ import ReadyEdit from '../components/ReadyEdit';
 import PackingSlipPanel from './PackingSlipPanel';
 import { submitChange, isAdmin } from '../lib/approvals';
 import { confirmDeleteRow } from '../lib/deleteGuard';
-import { STOCK_CATS, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
+import { STOCK_CATS, catLabel, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
 import LocalNameEdit from '../components/LocalNameEdit';
 import { Collapsible, EmptyRow, ErrorBanner, Loading, StatCard, TableWrap, notify, styles } from '../components/ui';
 
@@ -192,7 +192,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   const changeCat = async (code: string, c: StockCat) => {
     const prev = cats;
     setCats(p => ({ ...p, [code]: c }));
-    try { await saveStockCats({ [code]: c }); logAction(`Stock பிரிவு: ${code} → ${c}`); } catch (err: any) { setCats(prev); notify('பிரிவு மாற்ற முடியவில்லை: ' + errMsg(err), 'err'); }
+    try { await saveStockCats({ [code]: c }); logAction(`Stock பிரிவு: ${code} → ${catLabel(c)}`); } catch (err: any) { setCats(prev); notify('பிரிவு மாற்ற முடியவில்லை: ' + errMsg(err), 'err'); }
   };
   const totalGodownPcs = readyList.reduce((s, r) => s + num(r.ready_pieces), 0);
   const totalShowroomPcs = transfers.reduce((s, t) => s + num(t.transferred_pieces), 0);
@@ -309,7 +309,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
           <h4 style={{ margin: 0, color: '#0f172a' }}>👕 Central Godown Ready Stock</h4>
           <input type="text" placeholder="🔍 Local Name / Batch / Model / Design..." value={rq} onChange={e => setRq(e.target.value)} style={{ ...styles.input, maxWidth: '260px' }} />
-          <ShareBar doc={{ title: 'Godown Ready Stock', headers: ['Batch', 'Stock பிரிவு', 'Local Name', 'Design', 'Model', 'Size', 'Color', 'Price', 'MRP', 'Pcs'], rows: readyShown.flatMap((r: any) => { const m = godownSizes(r); const ks = Object.keys(m).length ? Object.keys(m).sort(sortSizes) : [NO_SIZE]; return ks.map(k => { const rt = rateFor(infoOf(r), k); return [r.batch_code, catOf(cats, r.batch_code), nameFor(names, r.batch_code) || '-', designOf(r), r.model_name, k, colorOf(r), rt.price ? `₹${rt.price}` : '-', rt.mrp ? `₹${rt.mrp}` : '-', Object.keys(m).length ? m[k] : r.ready_pieces]; }); }), footer: [`மொத்தம்: ${readyShown.reduce((a: number, r: any) => a + num(r.ready_pieces), 0)} Pcs`, STOCK_CATS.map(c => `${c}: ${catPcs(c)}`).join(' | ')] }} />
+          <ShareBar doc={{ title: 'Godown Ready Stock', headers: ['Batch', 'Stock பிரிவு', 'Local Name', 'Design', 'Model', 'Size', 'Color', 'Price', 'MRP', 'Pcs'], rows: readyShown.flatMap((r: any) => { const m = godownSizes(r); const ks = Object.keys(m).length ? Object.keys(m).sort(sortSizes) : [NO_SIZE]; return ks.map(k => { const rt = rateFor(infoOf(r), k); return [r.batch_code, catLabel(catOf(cats, r.batch_code)), nameFor(names, r.batch_code) || '-', designOf(r), r.model_name, k, colorOf(r), rt.price ? `₹${rt.price}` : '-', rt.mrp ? `₹${rt.mrp}` : '-', Object.keys(m).length ? m[k] : r.ready_pieces]; }); }), footer: [`மொத்தம்: ${readyShown.reduce((a: number, r: any) => a + num(r.ready_pieces), 0)} Pcs`, STOCK_CATS.map(c => `${c}: ${catPcs(c)}`).join(' | ')] }} />
           <button type="button" onClick={busyExport} style={{ ...styles.secondaryBtn, fontSize: '12px' }}>⬇️ Busy Format Excel</button>
           <label style={{ background: '#fdf4ff', color: '#a21caf', border: '1px solid #e9a8f5', padding: '7px 12px', borderRadius: '6px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>
             {uploadingKey === '__bulk__' ? 'ஏற்றுகிறது...' : '📷 பல Photo ஒரே நேரத்தில் (File பெயர் = Design எண்)'}
@@ -318,7 +318,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
           <button type="button" aria-label="Stock tab All" onClick={() => setCatTab('ALL')} style={{ ...styles.secondaryBtn, background: catTab === 'ALL' ? '#1e293b' : '#e2e8f0', color: catTab === 'ALL' ? 'white' : '#475569' }}>எல்லாம் ({pcs(totalGodownPcs)})</button>
-          {STOCK_CATS.map(c => <button key={c} type="button" aria-label={`Stock tab ${c}`} onClick={() => setCatTab(c)} style={{ ...styles.secondaryBtn, background: catTab === c ? '#059669' : '#e2e8f0', color: catTab === c ? 'white' : '#475569' }}>{c} ({pcs(catPcs(c))})</button>)}
+          {STOCK_CATS.map(c => <button key={c} type="button" aria-label={`Stock tab ${c}`} onClick={() => setCatTab(c)} style={{ ...styles.secondaryBtn, background: catTab === c ? '#059669' : '#e2e8f0', color: catTab === c ? 'white' : '#475569' }}>{catLabel(c)} ({pcs(catPcs(c))})</button>)}
         </div>
         <TableWrap minWidth={1000}>
           <thead>
@@ -359,8 +359,8 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
                 <td style={styles.td}><strong>{r.batch_code}</strong></td>
                 <td style={styles.td}>
                   {canDelete && user
-                    ? <select aria-label={`Stock category ${r.batch_code}`} value={catOf(cats, r.batch_code)} onChange={e => changeCat(r.batch_code, e.target.value as StockCat)} style={{ ...styles.tblInput, padding: '4px', fontSize: 12 }}>{STOCK_CATS.map(c => <option key={c} value={c}>{c}</option>)}</select>
-                    : catOf(cats, r.batch_code)}
+                    ? <select aria-label={`Stock category ${r.batch_code}`} value={catOf(cats, r.batch_code)} onChange={e => changeCat(r.batch_code, e.target.value as StockCat)} style={{ ...styles.tblInput, padding: '4px', fontSize: 12 }}>{STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}</select>
+                    : catLabel(catOf(cats, r.batch_code))}
                 </td>
                 <td style={styles.td}>
                   <LocalNameEdit code={r.batch_code} name={nameFor(names, r.batch_code)} options={uniqueNames(names)} onSaved={n => setNames(p => ({ ...p, [r.batch_code]: n }))} />

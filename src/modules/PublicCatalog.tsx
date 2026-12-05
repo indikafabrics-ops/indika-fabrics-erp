@@ -39,7 +39,7 @@ export default function PublicCatalog() {
           loadStockCats().catch(() => ({} as Record<string, StockCat>))
         ]);
         const dm = designLookup(master);
-        const rows = ready.filter((r: any) => num(r.ready_pieces) > 0 && (single || !qList || qList === 'ALL' || catOf(cats, String(r.batch_code || '')) === qList));
+        const rows = ready.filter((r: any) => num(r.ready_pieces) > 0 && (qList && qList !== 'ALL' ? catOf(cats, String(r.batch_code || '')) === qList : catOf(cats, String(r.batch_code || '')) !== 'Online Stock'));
         const meta = await loadBatchMeta(rows.map((r: any) => ({ batch_code: r.batch_code || '', model_name: r.model_name })));
         const map = new Map<string, PCard>();
         const keyOf = (m: string, d: string) => `${String(m || '-').trim() || '-'}|${String(d || '-').trim() || '-'}`.toLowerCase();
@@ -59,7 +59,7 @@ export default function PublicCatalog() {
           const sizes = Object.keys(by).length ? by : { [NO_SIZE]: tot };
           Object.entries(sizes).forEach(([sz, q]) => c.sizeStock.set(sz, (c.sizeStock.get(sz) || 0) + q));
         });
-        if (single || !qList || qList === 'ALL') {
+        if (false) { // Showroom stock is retail — never shown in the public wholesale catalog
           computeShowroomLines(transfers).forEach(l => { if (l.pcs > 0) { const c = ensure(l.model, l.design); c.colors.set(l.color, (c.colors.get(l.color) || 0) + l.pcs); } });
           transfers.forEach((t: any) => {
             const q = num(t.transferred_pieces); if (!q) return;
