@@ -3,12 +3,12 @@ import { fetchAll } from './supabase';
 import { tr } from './i18n';
 
 export function normalizeRole(rawRole: any): UserRole {
-  const upper = String(rawRole || tr('வாடிக்கையாளர்', 'CUSTOMER')).toUpperCase();
-  if (upper === 'ADMIN') return tr('அட்மின்', 'ADMIN');
-  if (upper === 'OFFICE') return tr('ஆபீஸ்', 'OFFICE');
-  if (upper === 'SALESMAN') return tr('சேல்ஸ்மேன்', 'SALESMAN');
-  if (upper === 'SHOWROOM') return tr('ஷோரூம்', 'SHOWROOM');
-  return tr('வாடிக்கையாளர்', 'CUSTOMER');
+  const upper = String(rawRole || 'CUSTOMER').toUpperCase();
+  if (upper === 'ADMIN') return 'ADMIN';
+  if (upper === 'OFFICE') return 'OFFICE';
+  if (upper === 'SALESMAN') return 'SALESMAN';
+  if (upper === 'SHOWROOM') return 'SHOWROOM';
+  return 'CUSTOMER';
 }
 
 export function getDefaultMenusForRole(role: UserRole): MenuKey[] {

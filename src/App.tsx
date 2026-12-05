@@ -11,7 +11,7 @@ import { supabase, POMMYS_LOGO_URL, errMsg } from './lib/supabase';
 import { authSignIn, authSignOut } from './lib/authBridge';
 import { LOGIN_TABS, MENU_ITEMS, ADMIN_ONLY_MENUS, MENU_GROUP, GROUP_TITLE, type MenuGroup, type MenuKey, type UserRole } from './lib/constants';
 import { getEffectiveMenus, normalizeRole } from './lib/helpers';
-import { ToastHost, notify, styles } from './components/ui';
+import { ToastHost, LangSwitch, notify, styles } from './components/ui';
 import DashboardHome from './modules/DashboardHome';
 import GRNModule from './modules/GRNModule';
 import CuttingModule from './modules/CuttingModule';
@@ -20,6 +20,8 @@ import TradingModule from './modules/TradingModule';
 import StoreRoomModule from './modules/StoreRoomModule';
 import ReadyStockModule from './modules/ReadyStockModule';
 import CatalogModule from './modules/CatalogModule';
+import { useLang, setLang, tr } from './lib/i18n';
+import CatalogPhotosModule from './modules/CatalogPhotosModule';
 import NetPositionModule from './modules/NetPositionModule';
 import CostingModule from './modules/CostingModule';
 import TailorModule from './modules/TailorModule';
@@ -82,6 +84,7 @@ export default function App() {
 }
 
 function MainApp() {
+  const lang = useLang();
   const [user, setUser] = useState<any>(null);
   const [booting, setBooting] = useState<boolean>(() => readSession() !== null);
   const [tempSession, setTempSession] = useState<boolean>(() => !!readSession()?.temp);
@@ -124,7 +127,7 @@ function MainApp() {
     mark();
     const iv = window.setInterval(() => {
       const la = lastActive();
-      if (la && Date.now() - la > (tempSession ? TEMP_IDLE_LIMIT_MS() : IDLE_LIMIT_MS())) { void authSignOut(); writeSession(null); setUser(null); void cacheClearKeepOutbox(); notify('நீண்ட நேரம் செயலற்று இருந்ததால் பாதுகாப்புக்காக Logout ஆனது. மீண்டும் Login செய்யவும்.', 'info'); }
+      if (la && Date.now() - la > (tempSession ? TEMP_IDLE_LIMIT_MS() : IDLE_LIMIT_MS())) { void authSignOut(); writeSession(null); setUser(null); void cacheClearKeepOutbox(); notify(tr('நீண்ட நேரம் செயலற்று இருந்ததால் பாதுகாப்புக்காக வெளியேற்றப்பட்டீர்கள். மீண்டும் உள்நுழையவும்.', 'You were logged out for safety after a long idle time. Please log in again.'), 'info'); }
     }, 60000);
     return () => { ['click', 'keydown', 'touchstart'].forEach(e => window.removeEventListener(e, mark)); window.clearInterval(iv); };
   }, [user, tempSession]);
@@ -132,13 +135,15 @@ function MainApp() {
   return (
     <>
       <ToastHost />
+      <div key={lang} style={{ display: 'contents' }}>
       {booting ? (
-        <div style={{ display: 'flex', minHeight: '100vh', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontWeight: 'bold' }}>⏳ Loading...</div>
+        <div style={{ display: 'flex', minHeight: '100vh', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontWeight: 'bold' }}>⏳ {tr('ஏற்றுகிறது...', 'Loading...')}</div>
       ) : !user ? (
         <LoginScreen onLogin={handleLogin} />
       ) : (
         <Shell user={user} onLogout={handleLogout} />
       )}
+      </div>
     </>
   );
 }
@@ -150,6 +155,7 @@ function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) =>
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [myAdminPc, setMyAdminPc] = useState<boolean>(() => isAdminDevice());
+  const [showPw, setShowPw] = useState(false);
   const [unlocked, setUnlocked] = useState(false); // readOnly trick: Chrome does not auto-fill read-only fields
   const trustedPc = isAdminDevice();
   // Admin tab on a computer that is not the Admin's own: Chrome's saved (synced) password must not be filled
@@ -160,7 +166,7 @@ function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) =>
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     const wait = lockLeftMs();
-    if (wait > 0) { setError(`பல முறை தவறான முயற்சி — ${Math.ceil(wait / 60000)} நிமிடம் கழித்து மீண்டும் முயற்சிக்கவும்.`); return; }
+    if (wait > 0) { setError(tr(`பல முறை தவறான முயற்சி — ${Math.ceil(wait / 60000)} நிமிடம் கழித்து மீண்டும் முயற்சிக்கவும்.`, `Too many wrong attempts — try again after ${Math.ceil(wait / 60000)} minute(s).`)); return; }
     setLoading(true);
     setError('');
     try {
@@ -169,7 +175,7 @@ function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) =>
         .select('*')
         .eq('mobile_number', mobile.trim())
         .limit(5);
-      if (dbError) { setError('Server பிழை: ' + errMsg(dbError)); return; }
+      if (dbError) { setError(tr('சர்வர் பிழை: ', 'Server error: ') + errMsg(dbError)); return; }
       let found: any = null;
       for (const u of data || []) {
         if (await verifyPassword(password.trim(), u.password)) { found = await withShowroom(u); break; }
@@ -177,25 +183,25 @@ function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) =>
       if (!found) {
         const left = recordFail();
         logAction(`Login தோல்வி: ${mobile.trim().slice(0, 4)}******`);
-        setError(left > 0 ? `Mobile Number அல்லது Password தவறு! (இன்னும் ${left} முயற்சி)` : 'பல முறை தவறான முயற்சி — ' + getSettings().lockMinutes + ' நிமிடம் பூட்டப்பட்டது.');
+        setError(left > 0 ? tr(`மொபைல் எண் அல்லது கடவுச்சொல் தவறு! (இன்னும் ${left} முயற்சி)`, `Wrong mobile number or password! (${left} attempt(s) left)`) : tr('பல முறை தவறான முயற்சி — ' + getSettings().lockMinutes + ' நிமிடம் பூட்டப்பட்டது.', 'Too many wrong attempts — locked for ' + getSettings().lockMinutes + ' minute(s).'));
         return;
       }
       const actualRole = normalizeRole(found.role);
       if (actualRole !== selectedPortal) {
-        setError(`Access Denied: இந்தக் கணக்கு ${actualRole} கணக்கு. மேலே ${actualRole} Login தேர்வு செய்யவும்.`);
+        setError(tr(`அணுகல் மறுக்கப்பட்டது: இந்தக் கணக்கு ${actualRole} கணக்கு. மேலே ${actualRole} நுழைவைத் தேர்வு செய்யவும்.`, `Access denied: this is a ${actualRole} account. Choose the ${actualRole} login above.`));
         return;
       }
       // an old plain-text password is replaced by its hash now (the user notices nothing)
       if (!isHashed(found.password)) {
         try { await supabase.from('pommys_users').update({ password: await hashPassword(password.trim()) }).eq('id', found.id); } catch { /* retried at the next login */ }
       }
-      try { await authSignIn(mobile.trim(), password.trim()); } catch (ae: any) { setError('Secure login தோல்வி: ' + errMsg(ae)); return; }
+      try { await authSignIn(mobile.trim(), password.trim()); } catch (ae: any) { setError(tr('பாதுகாப்பான உள்நுழைவு தோல்வி: ', 'Secure login failed: ') + errMsg(ae)); return; }
       recordOk();
       const { password: _pw, ...safeUser } = found; // the password / hash never travels with the logged-in user
       setAuditUser(safeUser); logAction('Login');
       onLogin(safeUser, actualRole === 'ADMIN' ? myAdminPc : false);
     } catch (err: any) {
-      setError('இணைய இணைப்பு பிழை: ' + errMsg(err));
+      setError(tr('இணைய இணைப்புப் பிழை: ', 'Network error: ') + errMsg(err));
     } finally {
       setLoading(false);
     }
@@ -204,13 +210,14 @@ function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) =>
   return (
     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', background: '#f1f5f9', padding: 'max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)) 16px' }}>
       <div style={{ background: 'white', padding: '28px 22px', borderRadius: '14px', boxShadow: '0 10px 25px rgba(0,0,0,0.06)', width: '100%', maxWidth: '460px', textAlign: 'center' }}>
+        <div style={{ textAlign: 'right', marginBottom: 6 }}><LangSwitch /></div>
         <img
           src={POMMYS_LOGO_URL}
-          alt="Pommys Logo"
+          alt={tr('பொம்மிஸ் லோகோ', 'Pommys Logo')}
           style={{ height: '64px', marginBottom: '10px', objectFit: 'contain' }}
           onError={e => { const img = e.currentTarget; img.onerror = null; img.src = '/pommys-logo.png'; }}
         />
-        <p style={{ color: '#475569', margin: '0 0 18px 0', fontSize: '14px', fontWeight: 'bold' }}>Select Login Option</p>
+        <p style={{ color: '#475569', margin: '0 0 18px 0', fontSize: '14px', fontWeight: 'bold' }}>{tr('நுழைவு வகையைத் தேர்வு செய்யவும்', 'Select Login Option')}</p>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', marginBottom: '18px' }}>
           {LOGIN_TABS.map(tab => {
@@ -231,23 +238,24 @@ function LoginScreen({ onLogin }: { onLogin: (user: any, myAdminPc?: boolean) =>
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {blockFill ? (
             <>
-              <input key="adm-id" type="text" name="pm-adm-id" inputMode="tel" autoComplete="off" readOnly={!unlocked} onFocus={() => setUnlocked(true)} placeholder="User ID / Mobile Number" value={mobile} onChange={e => setMobile(e.target.value)} style={styles.input} required />
-              <input key="adm-pw" type="text" name="pm-adm-pw" autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={!unlocked} onFocus={() => setUnlocked(true)} placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} style={{ ...styles.input, WebkitTextSecurity: 'disc' } as any} required />
+              <input key="adm-id" type="text" name="pm-adm-id" inputMode="tel" autoComplete="off" readOnly={!unlocked} onFocus={() => setUnlocked(true)} placeholder={tr('பயனர் ஐடி / மொபைல் எண்', 'User ID / Mobile Number')} value={mobile} onChange={e => setMobile(e.target.value)} style={styles.input} required />
+              <input key="adm-pw" type="text" name="pm-adm-pw" autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={!unlocked} onFocus={() => setUnlocked(true)} placeholder={tr('கடவுச்சொல்', 'Password')} value={password} onChange={e => setPassword(e.target.value)} aria-label={tr('கடவுச்சொல்', 'Password')} style={{ ...styles.input, ...(showPw ? {} : { WebkitTextSecurity: 'disc' }) } as any} required />
             </>
           ) : (
             <>
-              <input key="std-id" type="text" inputMode="tel" autoComplete="username" placeholder="User ID / Mobile Number" value={mobile} onChange={e => setMobile(e.target.value)} style={styles.input} required />
-              <input key="std-pw" type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} style={styles.input} required />
+              <input key="std-id" type="text" inputMode="tel" autoComplete="username" placeholder={tr('பயனர் ஐடி / மொபைல் எண்', 'User ID / Mobile Number')} value={mobile} onChange={e => setMobile(e.target.value)} style={styles.input} required />
+              <input key="std-pw" type={showPw ? 'text' : 'password'} autoComplete="current-password" aria-label={tr('கடவுச்சொல்', 'Password')} placeholder={tr('கடவுச்சொல்', 'Password')} value={password} onChange={e => setPassword(e.target.value)} style={styles.input} required />
             </>
           )}
           {selectedPortal === 'ADMIN' && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#334155', textAlign: 'left', cursor: 'pointer' }}>
               <input type="checkbox" checked={myAdminPc} onChange={e => setMyAdminPc(e.target.checked)} />
-              <span>இது என் Admin கணினி (இங்கு மட்டும் தானாக Login ஆகும்; மற்ற கணினிகளில் ஒவ்வொரு முறையும் Password கேட்கும்)</span>
+              <span>{tr('இது என் நிர்வாகி கணினி (இங்கு மட்டும் தானாக உள்நுழையும்; மற்ற கணினிகளில் ஒவ்வொரு முறையும் கடவுச்சொல் கேட்கும்)', 'This is my own Admin computer (auto-login here only; other computers always ask for the password)')}</span>
             </label>
           )}
-          {error && <p style={{ color: '#ef4444', fontSize: '13px', margin: 0, fontWeight: 'bold' }}>{error}</p>}
-          <button type="submit" disabled={loading} style={styles.primaryBtn}>{loading ? 'Authenticating...' : `Login as ${selectedPortal}`}</button>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#475569', textAlign: 'left', cursor: 'pointer' }}><input type="checkbox" checked={showPw} onChange={e => setShowPw(e.target.checked)} /> {tr('கடவுச்சொல்லைக் காட்டு', 'Show password')}</label>
+          {error && <p role="alert" style={{ color: '#ef4444', fontSize: '13px', margin: 0, fontWeight: 'bold' }}>{error}</p>}
+          <button type="submit" disabled={loading} style={styles.primaryBtn}>{loading ? tr('சரிபார்க்கிறது...', 'Authenticating...') : tr(`${selectedPortal} ஆக நுழை`, `Login as ${selectedPortal}`)}</button>
         </form>
       </div>
     </div>
@@ -268,12 +276,18 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
   useEffect(() => {
     if (role !== 'ADMIN') return;
     let alive = true;
-    const run = () => pendingCount().then(n => { if (alive) setPending(n); });
+    const run = () => pendingCount().then(n => { if (alive) setPending(n); }).catch(() => undefined);
     run();
     const t = setInterval(run, 30000);
     return () => { alive = false; clearInterval(t); };
   }, [role, activeMenu]);
   const currentMeta = allowedMenus.find(m => m.key === activeMenu) || allowedMenus[0];
+  useEffect(() => { document.title = `${showHelp ? tr('உதவி', 'Help / Guide') : (currentMeta?.label || 'Pommys')} — Pommys ERP`.replace(/^[^\p{L}\p{N}]+/u, ''); }, [showHelp, currentMeta]);
+  useEffect(() => {
+    if (!isCompact || !sidebarOpen) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setSidebarOpen(false); };
+    window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc);
+  }, [isCompact, sidebarOpen]);
   const hasQuick = effectiveKeys.includes('grn') || effectiveKeys.includes('cutting') || effectiveKeys.includes('reports');
 
   // menu history: ← Back button + the browser/phone Back key both return to the previous page
@@ -312,6 +326,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
   }, []);
 
   const page = (key: MenuKey) => {
+    if (!allowedMenus.some(m => m.key === key)) return <div style={styles.card}>🔒 {tr('இந்தப் பக்கத்துக்கு உங்களுக்கு அனுமதி இல்லை.', 'You do not have permission to open this page.')}</div>;
     switch (key) {
       case 'dashboard': return <DashboardHome onNavigate={select} allowedMenus={allowedMenus} />;
       case 'grn': return <GRNModule />;
@@ -320,6 +335,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'storeroom': return <StoreRoomModule user={user} />;
       case 'readystock': return <ReadyStockModule user={user} canDelete={role === 'ADMIN' || role === 'OFFICE'} />;
       case 'catalog': return <CatalogModule hideCostRate={role === 'CUSTOMER' || role === 'SHOWROOM'} hideStockQty={role === 'CUSTOMER'} canEdit={role !== 'CUSTOMER' && role !== 'SHOWROOM'} mrpOnly={role === 'SHOWROOM'} hideMrp={role === 'CUSTOMER'} />;
+      case 'catphotos': return <CatalogPhotosModule />;
       case 'costing': return <CostingModule />;
       case 'networth': return <NetPositionModule />;
       case 'tailor': return <TailorModule user={user} />;
@@ -345,7 +361,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
         <div onClick={() => setSidebarOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.55)', zIndex: 998 }} />
       )}
 
-      <div style={{
+      <div className="no-print" inert={isCompact && !sidebarOpen} aria-hidden={isCompact && !sidebarOpen ? true : undefined} style={{
         width: '265px', maxWidth: '82vw', background: '#0f172a', color: 'white', display: 'flex', flexDirection: 'column', flexShrink: 0,
         ...(isCompact
           ? { position: 'fixed', top: 0, left: 0, bottom: 0, zIndex: 999, transform: sidebarOpen ? 'translateX(0)' : 'translateX(-105%)', transition: 'transform 0.25s ease-in-out', boxShadow: sidebarOpen ? '8px 0 24px rgba(0,0,0,0.35)' : 'none', paddingTop: 'env(safe-area-inset-top)' }
@@ -353,15 +369,16 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       }}>
         <div style={{ padding: '16px', borderBottom: '1px solid #1e293b', textAlign: 'center', background: 'white', position: 'relative' }}>
           {isCompact && (
-            <button type="button" onClick={() => setSidebarOpen(false)} aria-label="Close Menu"
+            <button type="button" onClick={() => setSidebarOpen(false)} aria-label={tr('மெனுவை மூடு', 'Close Menu')}
               style={{ position: 'absolute', top: '10px', right: '10px', background: '#f1f5f9', color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '6px', width: '30px', height: '30px', fontWeight: 'bold', cursor: 'pointer' }}>✕</button>
           )}
-          <img src={POMMYS_LOGO_URL} alt="Pommys Logo" style={{ height: '42px', objectFit: 'contain' }}
+          <img src={POMMYS_LOGO_URL} alt={tr('பொம்மிஸ் லோகோ', 'Pommys Logo')} style={{ height: '42px', objectFit: 'contain' }}
             onError={e => { const img = e.currentTarget; img.onerror = null; img.src = '/pommys-logo.png'; }} />
           <div style={{ fontSize: '12px', color: '#475569', marginTop: '6px', fontWeight: 'bold' }}>{user?.full_name || 'User'} ({role})</div>
+          <div style={{ marginTop: 8 }}><LangSwitch /></div>
         </div>
 
-        <div style={{ flex: 1, padding: '10px 0', display: 'flex', flexDirection: 'column', gap: '2px', overflowY: 'auto' }}>
+        <div role="navigation" aria-label={tr('முதன்மை மெனு', 'Main menu')} style={{ flex: 1, padding: '10px 0', display: 'flex', flexDirection: 'column', gap: '2px', overflowY: 'auto' }}>
           {(['main', 'entry', 'report', 'admin'] as MenuGroup[]).map(g => {
             const items = allowedMenus.filter(m => MENU_GROUP[m.key] === g);
             if (!items.length) return null;
@@ -369,42 +386,42 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
               <div key={g} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                 {GROUP_TITLE[g] && <div style={{ padding: '12px 18px 4px', fontSize: '11px', letterSpacing: '1px', color: g === 'entry' ? '#fbbf24' : g === 'report' ? '#38bdf8' : '#94a3b8', fontWeight: 'bold', borderTop: '1px solid #1e293b', marginTop: '6px' }}>{GROUP_TITLE[g]}</div>}
                 {items.map(item => (
-                  <div key={item.key} style={styles.menuItem(activeMenu === item.key)} onClick={() => select(item.key)}>{item.label}{item.key === 'approvals' && pending > 0 && <span style={{ marginLeft: '8px', background: '#dc2626', color: 'white', borderRadius: '10px', padding: '1px 8px', fontSize: '11px', fontWeight: 'bold' }}>{pending}</span>}</div>
+                  <div key={item.key} role="button" tabIndex={0} aria-current={activeMenu === item.key && !showHelp ? 'page' : undefined} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(item.key); } }} style={styles.menuItem(activeMenu === item.key)} onClick={() => select(item.key)}>{item.label}{item.key === 'approvals' && pending > 0 && <span style={{ marginLeft: '8px', background: '#dc2626', color: 'white', borderRadius: '10px', padding: '1px 8px', fontSize: '11px', fontWeight: 'bold' }}>{pending}</span>}</div>
                 ))}
               </div>
             );
           })}
-          {effectiveKeys.includes('guide') && <div style={styles.menuItem(showHelp)} onClick={() => { setShowHelp(true); if (isCompact) setSidebarOpen(false); }}>📖 உதவி / Guide</div>}
+          {effectiveKeys.includes('guide') && <div role="button" tabIndex={0} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowHelp(true); if (isCompact) setSidebarOpen(false); } }} style={styles.menuItem(showHelp)} onClick={() => { setShowHelp(true); if (isCompact) setSidebarOpen(false); }}>{tr('📖 உதவி', '📖 Help / Guide')}</div>}
         </div>
 
         <div style={{ padding: '14px 16px max(14px, env(safe-area-inset-bottom)) 16px', borderTop: '1px solid #1e293b' }}>
-          <button type="button" onClick={onLogout} style={styles.logoutBtn}>Logout</button>
+          <button type="button" onClick={onLogout} style={styles.logoutBtn}>{tr('வெளியேறு', 'Logout')}</button>
         </div>
       </div>
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, width: '100%' }}>
-        <div style={{ background: 'white', padding: isCompact ? 'max(12px, env(safe-area-inset-top)) 14px 12px 14px' : '14px 24px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: 50 }}>
+        <div className="no-print" style={{ background: 'white', padding: isCompact ? 'max(12px, env(safe-area-inset-top)) 14px 12px 14px' : '14px 24px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: 50 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 auto' }}>
             {isCompact && (
-              <button type="button" onClick={() => setSidebarOpen(true)} aria-label="Open Menu"
-                style={{ background: '#0f172a', color: 'white', border: 'none', borderRadius: '8px', padding: '8px 12px', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>☰ Menu</button>
+              <button type="button" onClick={() => setSidebarOpen(true)} aria-label={tr('மெனுவைத் திற', 'Open Menu')}
+                style={{ background: '#0f172a', color: 'white', border: 'none', borderRadius: '8px', padding: '8px 12px', fontSize: '15px', fontWeight: 'bold', cursor: 'pointer', flexShrink: 0 }}>☰ {tr('மெனு', 'Menu')}</button>
             )}
-            <h3 style={{ margin: 0, color: '#0f172a', fontSize: isCompact ? '15px' : '18px', lineHeight: 1.3, wordBreak: 'break-word' }}>{showHelp ? '📖 உதவி / Guide' : currentMeta?.title}</h3>
+            <h3 style={{ margin: 0, color: '#0f172a', fontSize: isCompact ? '15px' : '18px', lineHeight: 1.3, wordBreak: 'break-word' }}>{showHelp ? tr('📖 உதவி', '📖 Help / Guide') : currentMeta?.title}</h3>
           </div>
 
           {hasQuick && (
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              {effectiveKeys.includes('grn') && <button type="button" onClick={() => select('grn')} style={{ ...styles.secondaryBtn, padding: '6px 10px', fontSize: '12px' }}>+ Entry / Stock</button>}
-              {effectiveKeys.includes('cutting') && <button type="button" onClick={() => select('cutting')} style={{ ...styles.secondaryBtn, padding: '6px 10px', fontSize: '12px' }}>+ Cutting</button>}
-              {effectiveKeys.includes('reports') && <button type="button" onClick={() => select('reports')} style={{ ...styles.secondaryBtn, padding: '6px 10px', fontSize: '12px' }}>Reports</button>}
+              {effectiveKeys.includes('grn') && <button type="button" onClick={() => select('grn')} style={{ ...styles.secondaryBtn, padding: '6px 10px', fontSize: '12px' }}>+ {tr('பதிவு / ஸ்டாக்', 'Entry / Stock')}</button>}
+              {effectiveKeys.includes('cutting') && <button type="button" onClick={() => select('cutting')} style={{ ...styles.secondaryBtn, padding: '6px 10px', fontSize: '12px' }}>+ {tr('கட்டிங்', 'Cutting')}</button>}
+              {effectiveKeys.includes('reports') && <button type="button" onClick={() => select('reports')} style={{ ...styles.secondaryBtn, padding: '6px 10px', fontSize: '12px' }}>{tr('அறிக்கைகள்', 'Reports')}</button>}
             </div>
           )}
         </div>
 
         <OfflineBanner />
-        <div style={{ flex: 1, padding: isCompact ? '14px 12px 60px 12px' : '22px', overflowY: 'auto', minWidth: 0 }}>
+        <div id="main-content" role="main" style={{ flex: 1, padding: isCompact ? '14px 12px 60px 12px' : '22px', overflowY: 'auto', minWidth: 0 }}>
           {trail.length > 0 && !showHelp && (
-            <button type="button" onClick={goBack} style={{ ...styles.secondaryBtn, marginBottom: '12px', padding: '6px 14px', fontWeight: 'bold' }}>← Back{trail[trail.length - 1] ? ` (${(MENU_ITEMS.find(m => m.key === trail[trail.length - 1])?.label || '').replace(/^\S+\s/, '')})` : ''}</button>
+            <button type="button" onClick={goBack} style={{ ...styles.secondaryBtn, marginBottom: '12px', padding: '6px 14px', fontWeight: 'bold' }}>← {tr('பின்', 'Back')}{trail[trail.length - 1] ? ` (${(MENU_ITEMS.find(m => m.key === trail[trail.length - 1])?.label || '').replace(/^\S+\s/, '')})` : ''}</button>
           )}
           {/* key = remount on menu change so every module loads fresh data */}
           <div key={showHelp ? 'help' : activeMenu}><ErrorBoundary>{showHelp ? <HelpModule allowed={effectiveKeys} /> : page(activeMenu)}</ErrorBoundary></div>
