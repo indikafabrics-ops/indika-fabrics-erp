@@ -145,7 +145,7 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 420 }}>
               <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('சைஸ்', 'Size'), tr('இருப்பு', 'Stock'), mode === 'showroom' ? 'MRP' : tr('விலை', 'Rate'), tr('பீஸ்', 'Pcs')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
               <tbody>
-                {sizes.map(s => {
+                {sizes.filter(s => free(s) > 0).map(s => {
                   const rep = usable(s)[0] || rowsOf.find(x => x.size === s)!;
                   const rt = rateFor(infoOf(rep.r), s);
                   const f = free(s);

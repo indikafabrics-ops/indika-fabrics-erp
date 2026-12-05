@@ -110,7 +110,7 @@ const SECTIONS: Section[] = [
   {
     key: 'catalog', icon: '📒', title: tr('கேட்டலாக் (சேல்ஸ்மேன் மாதிரி அட்டை)', 'Catalog (salesman sample card)'),
     steps: [
-      tr('"சேல்ஸ்மேன் & வாடிக்கையாளர் கேட்டலாக்" → "👕 ஆடைகள்": டிசைன் வாரியாகப் படத்துடன் அட்டை தெரியும்.', '"Salesman & Customer Catalog" → "👕 Garments": cards with pictures appear design-wise.'),
+      tr('"கேட்டலாக்" → "👕 ஆடைகள்": டிசைன் வாரியாகப் படத்துடன் அட்டை தெரியும்.', '"Catalog" → "👕 Garments": cards with pictures appear design-wise.'),
       tr('தேடல் பெட்டியில் மாடல்/டிசைன் தட்டச்சு செய்யலாம்; நிறம்-ஐப் பட்டியலிலிருந்து தேர்ந்து வடிகட்டலாம்.', 'You can type Model/Design in the search box; choose a Color from the list to filter.'),
       tr('படத்தைத் தொட்டால் பெரிதாகும். "📲 வாட்ஸ்அப்-ல் பகிர்" அழுத்தினால் டிசைன் + படம் இணைப்பு வாடிக்கையாளருக்குச் செல்லும்.', 'Touch a picture to enlarge it. Pressing "📲 Share on WhatsApp" sends the design + photo link to the customer.'),
       tr('"🖨️ பிரிண்ட் / PDF" அழுத்தினால் படங்களுடன் அச்சுத் தாள் வரும்; PDF ஆகச் சேமித்து வாட்ஸ்அப்-ல் அனுப்பலாம்.', 'Pressing "🖨️ Print / PDF" gives a printable sheet with pictures; save it as PDF and send on WhatsApp.')

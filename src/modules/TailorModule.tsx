@@ -853,7 +853,8 @@ function BatchTab({ entries, tx, names, modelOf }: { entries: any[]; tx: TailorS
     const pend = r2(rs.filter(e => e.status === 'Issued').reduce((a, e) => a + r2(num(e.pieces) * num(e.rate_per_pc)), 0));
     return { w, rs, iss, rec, amt, pend };
   });
-  const batchWage = sizeWage(rows.map(e => { const x = tx.rows[String(e.id)]; const rec = e.status === 'Received'; return { pcs: rec ? recPcsOf(e, x) : 0, sizes: rec ? (x?.recSizes || x?.sizes) : undefined, rate: num(e.rate_per_pc) }; }).filter(r => r.pcs > 0));
+  const wageOf = (rs: any[]) => sizeWage(rs.map(e => { const x = tx.rows[String(e.id)]; const rec = e.status === 'Received'; return { pcs: rec ? recPcsOf(e, x) : 0, sizes: rec ? (x?.recSizes || x?.sizes) : undefined, rate: num(e.rate_per_pc) }; }).filter(r => r.pcs > 0));
+  const batchWage = wageOf(rows);
   const doc = {
     title: `${tr('பேட்ச் சம்பளம்', 'Batch wages')} — ${cur ? label(cur) : ''}`, headers: [tr('தேதி', 'Date'), tr('தையல்காரர்', 'Tailor'), tr('பேட்ச்', 'Batch'), tr('வேலை', 'Work'), tr('சைஸ்', 'Size'), tr('வழங்கியது', 'Issued'), tr('பெற்றது', 'Received'), tr('கூலி', 'Rate'), tr('தொகை ₹', 'Amount ₹'), tr('நிலை', 'Status')],
     rows: groups.flatMap(g => [...g.rs.map(e => { const x = tx.rows[String(e.id)]; return [dateOf(e, x) || '-', e.tailor_name, e.batch_code, x?.work || '-', sizeLines(x?.sizes).join(', ') || '-', num(e.pieces), e.status === 'Received' ? recPcsOf(e, x) : 0, num(e.rate_per_pc), money((e.status === 'Received' ? recPcsOf(e, x) : 0) * num(e.rate_per_pc)), e.status === 'Received' ? tr('பெற்றது', 'Received') : tr('வழங்கியது', 'Issued')]; }), [`${g.w} — ${tr('மொத்தம்', 'Total')}`, '', '', '', '', g.iss, g.rec, '', money(g.amt), '']]),
@@ -888,7 +889,19 @@ function BatchTab({ entries, tx, names, modelOf }: { entries: any[]; tx: TailorS
             <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td} colSpan={5}>{tr('எல்லா வேலை மொத்தம்', 'All work total')}</td><td style={styles.td}>{issued}</td><td style={styles.td}>{got}</td><td style={styles.td} /><td style={styles.td}>₹ {money(wages)}</td><td style={styles.td} /></tr>
           </tbody>
         </TableWrap>
-        <SizeWageTable list={batchWage} title={tr('சைஸ் வாரியாக (பெற்றவை): எண்ணிக்கை, கூலி, சம்பளத் தொகை', 'Size-wise (received): pieces, rate and wage amount')} />
+        {/* separate totals: first WORK-wise, then SIZE-wise inside every work, then SIZE-wise for the whole batch */}
+        {groups.length > 0 && <div style={{ marginTop: 14 }}>
+          <div style={{ fontWeight: 700, color: '#5b21b6', marginBottom: 6 }}>{tr('🧵 வேலை வாரி மொத்தம்', '🧵 Work-wise total')}</div>
+          <TableWrap minWidth={520}>
+            <thead><tr style={{ background: '#5b21b6', color: 'white' }}>{[tr('வேலை', 'Work'), tr('வழங்கியது', 'Issued'), tr('பெற்றது', 'Received'), tr('சம்பளம் ₹ (பெற்றவை)', 'Wages ₹ (received)'), tr('பாக்கி ₹ (வழங்கியவை)', 'Pending ₹ (issued)')].map((h, i) => <th key={i} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <tbody>
+              {groups.map(g => <tr key={'ws' + g.w} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{g.w}</td><td style={styles.td}>{g.iss}</td><td style={styles.td}>{g.rec}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>₹ {money(g.amt)}</td><td style={styles.td}>₹ {money(g.pend)}</td></tr>)}
+              <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>{tr('மொத்தம்', 'Total')}</td><td style={styles.td}>{issued}</td><td style={styles.td}>{got}</td><td style={styles.td}>₹ {money(wages)}</td><td style={styles.td}>₹ {money(pending)}</td></tr>
+            </tbody>
+          </TableWrap>
+        </div>}
+        {groups.map(g => <SizeWageTable key={'sw' + g.w} list={wageOf(g.rs)} title={`🧵 ${g.w} — ${tr('சைஸ் வாரியாக (பெற்றவை): எண்ணிக்கை, கூலி, சம்பளத் தொகை', 'Size-wise (received): pieces, rate and wage amount')}`} />)}
+        {groups.length > 1 && <SizeWageTable list={batchWage} title={tr('எல்லா வேலைகளும் சேர்த்து — சைஸ் வாரி மொத்தம்', 'All works together — size-wise total')} />}
         <div style={{ marginTop: '10px', fontSize: '14px', display: 'flex', gap: '18px', flexWrap: 'wrap' }}>
           <div>{tr('கொடுத்த சம்பளம் (பெற்றவை)', 'Wages payable (received)')}: <b>₹ {money(wages)}</b></div>
           <div>{tr('பாக்கி (வழங்கியவை)', 'Balance (issued)')}: <b>₹ {money(pending)}</b></div>

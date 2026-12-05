@@ -347,7 +347,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     w.document.close();
   };
 
-  const sizeKeys = (card: GarmentCard) => { const inStock = Array.from(card.sizeStock.keys()); const all = hideStockQty && inStock.length ? inStock : Array.from(new Set([...inStock, ...card.rates.map(r => r.size)])); return all.sort(sortSizes); };
+  const sizeKeys = (card: GarmentCard) => { const inStock = Array.from(card.sizeStock.keys()); const all = hideStockQty && inStock.length ? inStock : Array.from(new Set([...inStock, ...card.rates.map(r => r.size)])); /* sizes with no stock are never shown */ const have = all.filter(sz => { const st = card.sizeStock.get(sz); return !!st && (cartKind ? st.godown > 0 : st.godown + st.showroom > 0); }); return have.sort(sortSizes); };
   const visSizes = (card: GarmentCard) => { const all = sizeKeys(card); return fSize ? all.filter(sz => sz === fSize) : all; };
   const sizePcs = (card: GarmentCard, sz: string) => { const st = card.sizeStock.get(sz); return st ? st.godown + st.showroom : 0; };
   /** each size has its OWN rate; the design's general price is used only for a size that has none */
