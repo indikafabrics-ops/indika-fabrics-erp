@@ -94,7 +94,7 @@ export const confirmReceived = (no: string, by: string) => updateOrder(no, o => 
 export const approveBySalesman = (no: string, by: string) => updateOrder(no, o => (o.status === 'SUBMITTED' && !o.salesmanOk ? { ...o, salesmanOk: { by, at: new Date().toISOString() }, events: ev(o, 'SALESMAN_OK', by) } : null));
 /** Office / Admin corrects a pending order (Pcs, Colour, Rate, Remarks, add / delete lines) before approving it */
 export const editOrder = (no: string, by: string, patch: { lines: SlipLine[]; note: string; expected?: string }, summary: string) => updateOrder(no, o => (o.status === 'SUBMITTED' && patch.lines.length > 0 ? { ...o, lines: patch.lines, note: patch.note, expected: patch.expected || undefined, events: ev(o, 'EDIT', by, summary) } : null));
-export const cancelOrder = (no: string, by: string) => updateOrder(no, o => (o.status === 'SUBMITTED' ? { ...o, status: 'CANCELLED', events: ev(o, 'CANCEL', by) } : null));
+export const cancelOrder = (no: string, by: string, reason = '') => updateOrder(no, o => (o.status === 'SUBMITTED' ? { ...o, status: 'CANCELLED', reason: reason || o.reason, events: ev(o, 'CANCEL', by, reason || undefined) } : null));
 
 /** an item is the same item whatever batch / colour it was taken from */
 export const lineKey = (l: Pick<SlipLine, 'model' | 'design' | 'size'>) => `${l.model}|${l.design}|${l.size}`;

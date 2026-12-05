@@ -12,6 +12,7 @@ import { loadTailorX, saveTailorX, renameUnit, saveUnitInfo, removeUnit, unitOf,
 import { confirmDeleteRow } from '../lib/deleteGuard';
 import { safeDeleteRow } from '../lib/recycle';
 import RowActions from '../components/RowActions';
+import TailorPayPanel from '../components/TailorPayPanel';
 import ShareBar from '../components/ShareBar';
 import SizeAdder from '../components/SizeAdder';
 import { EmptyRow, ErrorBanner, Loading, SelectNew, TableWrap, notify, styles, Collapsible, useCap, MoreRow } from '../components/ui';
@@ -536,6 +537,8 @@ function SalaryTab({ entries, tx, names, tailorNames, modelOf }: { entries: any[
     return { e, x, d, p, amount: r2(p * num(e.rate_per_pc)), sizes: m && sumSizes(m) === p ? m : undefined };
   }).filter(r => (!unitF || unitOfRow(r.x) === unitF) && (!from || !r.d || r.d >= from) && (!to || !r.d || r.d <= to))
     .sort((a, b) => a.e.tailor_name.localeCompare(b.e.tailor_name) || String(a.d).localeCompare(String(b.d)));
+  // all-time wages of the selected tailor (for the payment balance; not limited by the date range)
+  const earnedAll = who ? r2(entries.filter(e => e.status === 'Received' && e.tailor_name === who).reduce((a, e) => a + r2(recPcsOf(e, tx.rows[String(e.id)]) * num(e.rate_per_pc)), 0)) : 0;
   const totalPcs = rows.reduce((a, r) => a + r.p, 0);
   const total = rows.reduce((a, r) => a + r.amount, 0);
   // Advance / deduction belong to ONE tailor – they are ignored when "all tailors" is shown
@@ -598,6 +601,7 @@ function SalaryTab({ entries, tx, names, tailorNames, modelOf }: { entries: any[
         {(adv > 0 || ded > 0) && <div>{tr('முன்பணம் + பிடித்தம்', 'Advance + Deduction')}: <b>− ₹ {money(adv + ded)}</b></div>}
         {who && <div style={{ color: '#047857', fontSize: '16px' }}>{tr('நிகரச் சம்பளம்', 'Net wages')}: <b>₹ {money(net)}</b></div>}
       </div>
+      {who && <TailorPayPanel who={who} earned={earnedAll} />}
     </div>
   );
 }

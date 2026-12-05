@@ -77,7 +77,9 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
     });
     const top = list.filter(x => x.sold > 0).sort((a, b) => b.sold - a.sold);
     const makeMore = top.filter(x => x.cover < 20).slice(0, 8);
-    const dead = list.filter(x => x.stock > 0 && (!x.last || x.last < ago(60))).sort((a, b) => b.stock - a.stock);
+    // no sale record at all (sales are made in Busy, not entered here) → every item would look "dead"; say nothing instead of something false
+    const noSales = sales.length === 0;
+    const dead = noSales ? [] : list.filter(x => x.stock > 0 && (!x.last || x.last < ago(60))).sort((a, b) => b.stock - a.stock);
     const deadPcs = dead.reduce((a, x) => a + x.stock, 0);
     const deadValue = dead.reduce((a, x) => a + x.stock * x.cost, 0);
 
@@ -112,7 +114,7 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
 
     // model level plan
     const modelMap = new Map<string, { model: string; cut: number; sold: number; stock: number; wip: number }>();
-    const mOf = (m: any) => { const k = String(m || '-').trim(); let v = modelMap.get(k); if (!v) { v = { model: k, cut: 0, sold: 0, stock: 0, wip: 0 }; modelMap.set(k, v); } return v; };
+    const mOf = (m: any) => { const k = String(m || '-').trim().replace(/\s*-\s*[A-Z0-9 ]*\sSIZE$/i, '').trim() || '-'; let v = modelMap.get(k); if (!v) { v = { model: k, cut: 0, sold: 0, stock: 0, wip: 0 }; modelMap.set(k, v); } return v; };
     cutWin.forEach(c => { mOf(c.product_model).cut += num(c.total_pieces); });
     list.forEach(x => { const m = mOf(x.model); m.sold += x.sold; m.stock += x.stock; });
     wipRows.forEach((w: any) => { mOf(w.model_name).wip += num(w.total_pieces); });
@@ -140,6 +142,8 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
     wipRows.forEach((w: any) => {
       const st = String(w.current_status || '-'); const age = ageOf(localDate(w.created_at));
       const v = stages.get(st) || { stage: st, pcs: 0, n: 0, ageSum: 0, maxAge: 0, stuck: 0 };
+      // opening-balance records (OPN-…) carry the import date, not a real start date → counted in pieces, never as "stuck"
+      if (String(w.batch_code || '').startsWith('OPN-')) { v.pcs += num(w.total_pieces); stages.set(st, v); return; }
       v.pcs += num(w.total_pieces); v.n += 1; v.ageSum += age; v.maxAge = Math.max(v.maxAge, age); if (age > sd) v.stuck += num(w.total_pieces); stages.set(st, v);
     });
     const stageRows = Array.from(stages.values()).sort((a, b) => b.pcs - a.pcs);
@@ -182,6 +186,7 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
       plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr(`கடந்த ${D} நாள் விற்பனை ${pc(soldNow)} பீஸ் (முந்தைய ${D} நாளை விட ${soldPrev > 0 ? (ch >= 0 ? '+' : '') + ch.toFixed(0) + '%' : 'ஒப்பிட முடியவில்லை'}).`, `Sales in the last ${D} days: ${pc(soldNow)} pcs (${soldPrev > 0 ? (ch >= 0 ? '+' : '') + ch.toFixed(0) + '% vs the previous ' + D + ' days' : 'no earlier period to compare'}).`) });
     }
     if (makeMore.length) plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr(`🔥 நன்றாக விற்கும், ஸ்டாக் 20 நாளுக்குள் தீரும்: ${names(makeMore)} — இவற்றை உடனே அதிகம் வெட்டுங்கள்.`, `🔥 Selling well and stock lasts under 20 days: ${names(makeMore)} — cut more of these now.`) });
+    if (noSales) plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr('ℹ️ ERP-ல் விற்பனைப் பதிவு எதுவும் இல்லை (விற்பனை Busy-யில் நடக்கிறது). அதனால் விற்பனை, முடங்கிய ஸ்டாக், ஷோரூம், லாப அட்டவணைகள் காலியாகத் தெரியும் — Busy விற்பனை அறிக்கையை ஏற்றினால் இவை இயங்கும்.', 'ℹ️ No sales are recorded in the ERP (sales happen in Busy), so the sales, dead-stock, showroom and profit tables stay empty until a Busy sales report is imported.') });
     if (dead.length) plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr(`🐌 60 நாளாக விற்காத ஸ்டாக் ${pc(deadPcs)} பீஸ் (காஸ்ட் ≈ ₹${money(deadValue)}) முடங்கியுள்ளது — தள்ளுபடி / வேறு கடைக்கு மாற்றம் / காம்போ செய்யுங்கள்.`, `🐌 ${pc(deadPcs)} pcs (cost ≈ ₹${money(deadValue)}) have not sold for 60 days — discount, move to a better shop, or bundle.`) });
     const lowSize = sizeRows.filter(s => s.sp >= 8 && s.gap < -8);
     const overSize = sizeRows.filter(s => s.tp >= 8 && s.gap > 8);
@@ -200,7 +205,7 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
     if (raise.length) plan2.push({ area: tr('லாபம்', 'Profit'), text: tr(`💡 அதிகம் விற்கும் ஆனால் சராசரிக்குக் குறைந்த லாபம்: ${names(raise)} — பீஸுக்கு ₹10 உயர்த்தினால் இதே விற்பனையில் ${D} நாளுக்கு சுமார் ₹${money(raiseGain)} கூடுதல்.`, `💡 Fast sellers with below-average margin: ${names(raise)} — ₹10 more per piece adds about ₹${money(raiseGain)} per ${D} days at the same sales.`) });
     if (estProfit > 0) plan2.push({ area: tr('லாபம்', 'Profit'), text: tr(`📊 கடந்த ${D} நாள் மதிப்பிட்ட லாபம் ≈ ₹${money(estProfit)} (${pc(coveredPcs)} / ${pc(soldNow)} பீஸுக்கு விலை & காஸ்ட் தெரியும்).`, `📊 Estimated profit in the last ${D} days ≈ ₹${money(estProfit)} (price & cost known for ${pc(coveredPcs)} of ${pc(soldNow)} pcs sold).`) });
 
-    return { D, from, soldNow, soldPrev, weeks, top, makeMore, dead, deadPcs, deadValue, sizeRows, shops, shopAvg, cutNow, cutBefore, wipPcs, plan, yields, bestY, stageRows, stuckPcs, sd, tailors, margins, lowList, lm, contrib, estProfit, coveredPcs, avgPct, raise, plan2, list };
+    return { noSales, D, from, soldNow, soldPrev, weeks, top, makeMore, dead, deadPcs, deadValue, sizeRows, shops, shopAvg, cutNow, cutBefore, wipPcs, plan, yields, bestY, stageRows, stuckPcs, sd, tailors, margins, lowList, lm, contrib, estProfit, coveredPcs, avgPct, raise, plan2, list };
   }, [data, calcBatch, days, lowMargin, stuckDays]);
 
   const chg = (a: number, b: number) => (b > 0 ? `${a >= b ? '▲' : '▼'} ${Math.abs(((a - b) / b) * 100).toFixed(0)}%` : tr('ஒப்பீடு இல்லை', 'no earlier data'));
@@ -235,7 +240,7 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
         <StatCard label={tr(`விற்பனை (${R.D} நாள்)`, `Sales (${R.D} days)`)} value={`${pc(R.soldNow)} ${tr('பீஸ்', 'pcs')}`} color="#2563eb" sub={chg(R.soldNow, R.soldPrev)} />
         <StatCard label={tr(`கட்டிங் (${R.D} நாள்)`, `Cutting (${R.D} days)`)} value={`${pc(R.cutNow)} ${tr('பீஸ்', 'pcs')}`} color="#7c3aed" sub={chg(R.cutNow, R.cutBefore)} />
         <StatCard label={tr('மதிப்பிட்ட லாபம்', 'Estimated profit')} value={`₹ ${money(R.estProfit)}`} color="#059669" sub={tr(`சராசரி லாபம் ${R.avgPct.toFixed(0)}%`, `average margin ${R.avgPct.toFixed(0)}%`)} />
-        <StatCard label={tr('முடங்கிய ஸ்டாக் (60 நாள்)', 'Dead stock (60 days)')} value={`${pc(R.deadPcs)} ${tr('பீஸ்', 'pcs')}`} color="#dc2626" sub={`₹ ${money(R.deadValue)}`} />
+        <StatCard label={tr('முடங்கிய ஸ்டாக் (60 நாள்)', 'Dead stock (60 days)')} value={R.noSales ? '—' : `${pc(R.deadPcs)} ${tr('பீஸ்', 'pcs')}`} color="#dc2626" sub={R.noSales ? tr('விற்பனைத் தரவு இல்லை', 'no sales data') : `₹ ${money(R.deadValue)}`} />
         <StatCard label={tr('புரொடக்ஷனில் உள்ளவை', 'In production')} value={`${pc(R.wipPcs)} ${tr('பீஸ்', 'pcs')}`} color="#d97706" sub={tr(`${pc(R.stuckPcs)} தேங்கியவை`, `${pc(R.stuckPcs)} stuck`)} />
       </div>
 
@@ -266,7 +271,7 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
       <div style={{ fontWeight: 700, margin: '14px 0 6px' }}>{tr('🐌 60 நாளாக விற்காதவை (முடங்கிய ஸ்டாக்)', '🐌 Not sold for 60 days (dead stock)')}</div>
       <TableWrap minWidth={560}>
         <thead><tr style={head('#991b1b')}>{[tr('மாடல்', 'Model'), tr('டிசைன்', 'Design'), tr('ஸ்டாக்', 'Stock'), tr('கடைசி விற்பனை', 'Last sale'), tr('காஸ்ட் மதிப்பு ₹', 'Cost value ₹')].map(th)}</tr></thead>
-        <tbody>{R.dead.length === 0 ? <EmptyRow cols={5} text={tr('முடங்கிய ஸ்டாக் இல்லை 👍', 'No dead stock 👍')} /> : R.dead.slice(0, 12).map(x => (
+        <tbody>{R.dead.length === 0 ? <EmptyRow cols={5} text={R.noSales ? tr('விற்பனைத் தரவு இல்லாததால் கணக்கிட முடியாது.', 'Cannot be worked out without sales data.') : tr('முடங்கிய ஸ்டாக் இல்லை 👍', 'No dead stock 👍')} /> : R.dead.slice(0, 12).map(x => (
           <tr key={x.k} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{x.model}</td><td style={styles.td}>{x.design}</td><td style={styles.td}>{pc(x.stock)}</td><td style={styles.td}>{x.last || tr('விற்றதே இல்லை', 'never')}</td><td style={styles.td}>{x.cost > 0 ? money(x.stock * x.cost) : '-'}</td></tr>))}</tbody>
       </TableWrap>
 
@@ -305,7 +310,7 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
       <TableWrap minWidth={520}>
         <thead><tr style={head('#6d28d9')}>{[tr('ஸ்டேஜ்', 'Stage'), tr('பீஸ்', 'Pcs'), tr('சராசரி நாள்', 'Avg days'), tr('அதிகபட்ச நாள்', 'Max days'), tr('தேங்கிய பீஸ்', 'Stuck pcs')].map(th)}</tr></thead>
         <tbody>{R.stageRows.length === 0 ? <EmptyRow cols={5} text={tr('புரொடக்ஷனில் எதுவும் இல்லை.', 'Nothing in production.')} /> : R.stageRows.map(s => (
-          <tr key={s.stage} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{s.stage}</td><td style={styles.td}>{pc(s.pcs)}</td><td style={styles.td}>{(s.ageSum / s.n).toFixed(0)}</td><td style={styles.td}>{s.maxAge}</td><td style={{ ...styles.td, color: s.stuck > 0 ? '#b91c1c' : '#166534', fontWeight: 'bold' }}>{pc(s.stuck)}</td></tr>))}</tbody>
+          <tr key={s.stage} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{s.stage}</td><td style={styles.td}>{pc(s.pcs)}</td><td style={styles.td}>{s.n ? (s.ageSum / s.n).toFixed(0) : '-'}</td><td style={styles.td}>{s.maxAge}</td><td style={{ ...styles.td, color: s.stuck > 0 ? '#b91c1c' : '#166534', fontWeight: 'bold' }}>{pc(s.stuck)}</td></tr>))}</tbody>
       </TableWrap>
 
       <div style={{ fontWeight: 700, margin: '14px 0 6px' }}>{tr('🧑‍🏭 தையல்காரரிடம் திரும்பாத வேலை', '🧑‍🏭 Work still with tailors')}</div>

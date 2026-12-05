@@ -153,11 +153,13 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
     } catch (err: any) { notify(tr('நிராகரிப்பு தோல்வி: ', 'Reject failed: ') + errMsg(err), 'err'); } finally { setBusy(false); }
   });
   const cancel = once('OrdersModule.tsx:cancel:151', async (o: Order) => {
-    if (!window.confirm(tr(`ஆர்டர் ${o.no} (${o.party}) ரத்து செய்யவா?`, `Cancel Order ${o.no} (${o.party})?`))) return;
+    const reason = window.prompt(tr(`ஆர்டர் ${o.no} (${o.party}) ஏன் ரத்து செய்யப்படுகிறது? (காரணம்)`, `Why cancel Order ${o.no} (${o.party})? (reason)`), '');
+    if (reason === null) return;
+    if (!reason.trim()) return notify(tr('காரணத்தை உள்ளிடவும்.', 'Enter the reason.'), 'err');
     setBusy(true);
     try {
-      const r = await cancelOrder(o.no, me);
-      if (!r) notify(tr('நிலை மாறிவிட்டது; ரத்தாகவில்லை.', 'The status has changed; not cancelled.'), 'err'); else { logAction(`Order ${o.no} Cancel`); notify(tr(`ஆர்டர் ${o.no} ரத்து செய்யப்பட்டது.`, `Order ${o.no} cancelled.`)); }
+      const r = await cancelOrder(o.no, me, reason.trim());
+      if (!r) notify(tr('நிலை மாறிவிட்டது; ரத்தாகவில்லை.', 'The status has changed; not cancelled.'), 'err'); else { logAction(`Order ${o.no} Cancel: ${reason.trim()}`); notify(tr(`ஆர்டர் ${o.no} ரத்து செய்யப்பட்டது.`, `Order ${o.no} cancelled.`)); }
       await load();
     } catch (err: any) { notify(tr('ரத்து தோல்வி: ', 'Cancel failed: ') + errMsg(err), 'err'); } finally { setBusy(false); }
   });
@@ -219,7 +221,7 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
                     {o.kind === 'INDENT' && eff.slipNos.length > 0 && <div style={{ fontSize: 11, color: o.received ? '#166534' : '#b45309' }}>{o.received ? `✔ ${tr('பெறப்பட்டது', 'Received')} (${o.received.by})` : tr('⏳ ஷோரூமுக்கு அனுப்பப்பட்டது', '⏳ Sent to the Showroom')}</div>}
                     {eff.reopened && <div style={{ fontSize: 11, color: '#b45309' }}>{tr('சீட்டு நீக்கப்பட்டது — மீண்டும் உருவாக்கலாம்', 'Slip removed — it can be made again')}</div>}
                     {locked && <div style={{ fontSize: 11, color: '#1e40af' }}>{o.lockedBy} {tr('எடுத்துள்ளார்', 'has taken it')}</div>}
-                    {o.status === 'REJECTED' && o.reason && <div style={{ fontSize: 11, color: '#991b1b' }}>{tr('காரணம்', 'Reason')}: {o.reason}</div>}
+                    {(o.status === 'REJECTED' || o.status === 'CANCELLED') && o.reason && <div style={{ fontSize: 11, color: '#991b1b' }}>{tr('காரணம்', 'Reason')}: {o.reason}</div>}
                   </td>
                   <td style={styles.td}>
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>

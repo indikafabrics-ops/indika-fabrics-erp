@@ -507,9 +507,12 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
 
   const allColors = uniqueSorted(cards.flatMap(c => Array.from(c.colors.values()).map(l => l.color)));
   const allModels = uniqueSorted(cards.map(c => c.model));
-  const allDesigns = uniqueSorted(cards.filter(c => !fModel || c.model === fModel).map(c => c.design));
-  const allMaterials = uniqueSorted(cards.map(c => c.material).filter(Boolean));
-  const allFits = uniqueSorted(cards.map(c => c.fit).filter(Boolean));
+  // the same word typed two ways (V NECK / V-NECK, Regular / REGULAR) is ONE entry in the filter lists
+  const nk = (v: any) => String(v ?? '').toLowerCase().replace(/[\s\-_.]+/g, '');
+  const dedupe = (a: string[]) => { const m = new Map<string, string>(); a.forEach(v => { const k = nk(v); if (!m.has(k)) m.set(k, v); }); return Array.from(m.values()); };
+  const allDesigns = dedupe(uniqueSorted(cards.filter(c => !fModel || c.model === fModel).map(c => c.design)));
+  const allMaterials = dedupe(uniqueSorted(cards.map(c => c.material).filter(Boolean)));
+  const allFits = dedupe(uniqueSorted(cards.map(c => c.fit).filter(Boolean)));
   const allSizes = Array.from(new Set(cards.flatMap(c => sizeKeys(c)))).sort(sortSizes);
   const q = search.trim().toLowerCase();
   // lowest selling rate of a card (for Rate sort)
@@ -519,9 +522,9 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     return { card, lines };
   }).filter(x => x.lines.length > 0
     && (!fModel || x.card.model === fModel)
-    && (!fDesign || x.card.design === fDesign)
-    && (!fMaterial || x.card.material === fMaterial)
-    && (!fFit || x.card.fit === fFit)
+    && (!fDesign || nk(x.card.design) === nk(fDesign))
+    && (!fMaterial || nk(x.card.material) === nk(fMaterial))
+    && (!fFit || nk(x.card.fit) === nk(fFit))
     && (!noPhotoOnly || (!!x.card.name && !x.card.image))
     && (!fSize || (sizeKeys(x.card).includes(fSize) && (hideStockQty || !inStockOnly || sizePcs(x.card, fSize) > 0)))
     && (!q || `${x.card.model} ${x.card.design} ${x.lines.map(l => l.color).join(' ')}${hideStockQty ? '' : ` ${Array.from(x.card.names).join(' ')} ${Array.from(x.card.batches).join(' ')}`}`.toLowerCase().includes(q)));

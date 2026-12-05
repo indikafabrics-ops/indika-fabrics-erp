@@ -7,6 +7,7 @@ import { loadOutstanding, outstandingFor, type Outstanding } from '../lib/outsta
 import { loadOrderStock } from '../lib/orderStock';
 import { recPcsOf, dateOf as tDate } from '../lib/tailorX';
 import { nameFor } from '../lib/batchNames';
+import { loadPays, payTotals, type TailorPay } from '../lib/tailorPay';
 import ShareBar from '../components/ShareBar';
 import { StatCard, TableWrap, EmptyRow, Loading, styles } from '../components/ui';
 import type { Cell } from '../lib/share';
@@ -44,6 +45,7 @@ export default function BusinessReports({ data, calcBatch }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [slips, setSlips] = useState<PackingSlip[]>([]);
   const [outs, setOuts] = useState<Outstanding>([]);
+  const [pays, setPays] = useState<TailorPay[]>([]);
   const [demand, setDemand] = useState<{ k: string; model: string; design: string; pending: number; ready: number; wip: number }[]>([]);
   const [busy, setBusy] = useState(true);
   const [err, setErr] = useState('');
@@ -52,7 +54,7 @@ export default function BusinessReports({ data, calcBatch }: Props) {
     let alive = true;
     (async () => {
       try {
-        const [o, s, ou, rd, wp] = await Promise.all([loadOrders(), loadSlipsAll(), loadOutstanding().catch(() => [] as Outstanding), loadOrderStock('READY').catch(() => null), loadOrderStock('WIP').catch(() => null)]);
+        const [o, s, ou, rd, wp, py] = await Promise.all([loadOrders(), loadSlipsAll(), loadOutstanding().catch(() => [] as Outstanding), loadOrderStock('READY').catch(() => null), loadOrderStock('WIP').catch(() => null), loadPays().catch(() => [] as TailorPay[])]);
         if (!alive) return;
         const ready = new Map<string, number>(), wip = new Map<string, number>();
         const add = (m: Map<string, number>, d: any) => { if (d) d.stock.forEach((x: any) => { const k = itemKey(x.r.model_name, d.designOf(x.r)); m.set(k, (m.get(k) || 0) + num(x.left)); }); };
@@ -64,7 +66,7 @@ export default function BusinessReports({ data, calcBatch }: Props) {
           orderBalance(x, s).filter(b => b.left > 0).forEach(b => { const k = itemKey(b.model, b.design); const v = pend.get(k) || { model: b.model, design: b.design, pending: 0 }; v.pending += b.left; pend.set(k, v); });
         });
         setDemand(Array.from(pend.entries()).map(([k, v]) => ({ k, ...v, ready: ready.get(k) || 0, wip: wip.get(k) || 0 })));
-        setOrders(o); setSlips(s); setOuts(ou);
+        setOrders(o); setSlips(s); setOuts(ou); setPays(py);
       } catch (e: any) { if (alive) setErr(errMsg(e)); }
       if (alive) setBusy(false);
     })();
@@ -96,7 +98,8 @@ export default function BusinessReports({ data, calcBatch }: Props) {
     });
     return rows;
   }, [data, calcBatch, slips]);
-  const plShow = pl.filter((r: any) => (!onlySold || r.soldPcs > 0) && (!q || `${r.code} ${r.name} ${r.model}`.toLowerCase().includes(q.toLowerCase())));
+  const anySold = pl.some((r: any) => r.soldPcs > 0);
+  const plShow = pl.filter((r: any) => (!(onlySold && anySold) || r.soldPcs > 0) && (!q || `${r.code} ${r.name} ${r.model}`.toLowerCase().includes(q.toLowerCase())));
   const plTot = plShow.reduce((a: any, r: any) => ({ cost: a.cost + r.cost, rev: a.rev + r.revenue, real: a.real + r.realised, plan: a.plan + r.planned, gap: a.gap + r.priceGap, dmg: a.dmg + r.dmgLoss }), { cost: 0, rev: 0, real: 0, plan: 0, gap: 0, dmg: 0 });
 
   // ============ 2. Tailor performance ============
@@ -118,13 +121,17 @@ export default function BusinessReports({ data, calcBatch }: Props) {
       }
       m.set(name, v);
     });
+    // all-time wages earned (received work, any date) → balance after money already paid / advanced / deducted
+    const earned = new Map<string, number>();
+    (data.tailor || []).filter((t: any) => t.status === 'Received').forEach((t: any) => { const n = String(t.tailor_name || '-').trim(); earned.set(n, (earned.get(n) || 0) + recPcsOf(t, data.tx?.[String(t.id)]) * num(t.rate_per_pc)); });
     return Array.from(m.values()).map(v => {
+      const earnedAll = earned.get(v.name) || 0; const out = payTotals(pays, v.name).out;
       const avg = v.days.length ? v.days.reduce((a: number, b: number) => a + b, 0) / v.days.length : null;
       const shortPct = v.recv + v.short > 0 ? (v.short / (v.recv + v.short)) * 100 : 0;
       const grade = v.lateOpen > 0 || shortPct > 3 || (avg !== null && avg > lateD) ? 'warn' : v.recv > 0 && shortPct <= 1 && (avg === null || avg <= lateD) ? 'good' : 'ok';
-      return { ...v, avg, shortPct, grade };
+      return { ...v, avg, shortPct, grade, earnedAll, out, balance: earnedAll - out };
     }).sort((a, b) => b.issued - a.issued);
-  }, [data, from, lateD]);
+  }, [data, from, lateD, pays]);
 
   // ============ 3. Fabric yield ============
   const yld = useMemo(() => {
@@ -269,8 +276,8 @@ export default function BusinessReports({ data, calcBatch }: Props) {
     rows: plShow.map((r: any) => [`${r.code} ${r.name}`.trim(), r.model, r.total, Math.round(r.cost), Math.round(r.planned), r.soldPcs, Math.round(r.revenue), Math.round(r.realised), Math.round(r.priceGap)]) as Cell[][],
     footer: [tr(`மொத்தம்: செலவு ₹${money(plTot.cost)} | விற்பனை ₹${money(plTot.rev)} | உண்மை லாபம் ₹${money(plTot.real)}`, `Total: cost ₹${money(plTot.cost)} | revenue ₹${money(plTot.rev)} | realised profit ₹${money(plTot.real)}`)] };
   const tailorDoc = { title: tr('தையல்காரர் செயல்திறன்', 'Tailor Performance'), subtitle: `${from} → ${today()}`,
-    headers: [tr('தையல்காரர்', 'Tailor'), tr('கொடுத்தது', 'Issued'), tr('பெற்றது', 'Received'), tr('நிலுவை', 'Pending'), tr('குறைவு %', 'Short %'), tr('சராசரி நாள்', 'Avg days'), tr('தாமத நிலுவை', 'Late pcs'), tr('கூலி ₹', 'Wages ₹'), tr('நிலுவை கூலி ₹', 'Pending wage ₹')],
-    rows: tailor.map(t => [t.name, t.issued, t.recv, t.pending, t.shortPct.toFixed(1), t.avg === null ? '-' : t.avg.toFixed(1), t.lateOpen, Math.round(t.wages), Math.round(t.pendWages)]) as Cell[][] };
+    headers: [tr('தையல்காரர்', 'Tailor'), tr('கொடுத்தது', 'Issued'), tr('பெற்றது', 'Received'), tr('நிலுவை', 'Pending'), tr('குறைவு %', 'Short %'), tr('சராசரி நாள்', 'Avg days'), tr('தாமத நிலுவை', 'Late pcs'), tr('கூலி ₹', 'Wages ₹'), tr('நிலுவை கூலி ₹', 'Pending wage ₹'), tr('பாக்கி ₹ (இதுவரை)', 'Balance ₹ (all time)')],
+    rows: tailor.map(t => [t.name, t.issued, t.recv, t.pending, t.shortPct.toFixed(1), t.avg === null ? '-' : t.avg.toFixed(1), t.lateOpen, Math.round(t.wages), Math.round(t.pendWages), Math.round(t.balance)]) as Cell[][] };
   const yDoc = { title: tr('துணி yield அறிக்கை', 'Fabric Yield Report'), headers: [tr('பேட்ச்', 'Batch'), tr('மாடல்', 'Model'), tr('துணி மீ', 'Fabric M'), tr('பீஸ்', 'Pcs'), tr('பீஸ்/100மீ', 'Pcs/100m'), tr('எண்ட் பிட் மீ', 'End bit M'), tr('சேதம் மீ', 'Damage M'), tr('வீண் %', 'Waste %')],
     rows: yld.batches.map((r: any) => [`${r.code} ${r.name}`.trim(), r.model, Math.round(r.meters), r.pcs, r.y100.toFixed(1), r.end.toFixed(1), r.dm.toFixed(1), r.wastePct.toFixed(1)]) as Cell[][] };
   const oDoc = { title: tr('ஆர்டர் நிறைவேற்ற அறிக்கை', 'Order Fulfilment Report'), subtitle: `${from} → ${today()}`,
@@ -316,21 +323,30 @@ export default function BusinessReports({ data, calcBatch }: Props) {
 
       {sub === 'tailor' && (<div>
         {bar(tailorDoc, periodBox(true))}
-        {tailor.length > 0 && (() => { const good = tailor.filter(t => t.grade === 'good').slice(0, 3).map(t => t.name); const warn = tailor.filter(t => t.grade === 'warn').slice(0, 3).map(t => t.name); return (
-          <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
-            {good.length > 0 && <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '8px 10px', fontSize: 13 }}>👍 {tr('நம்பகமானவர்கள் (சரியான நேரம், குறைவு இல்லை): ', 'Reliable (on time, no shortage): ')}<b>{good.join(', ')}</b></div>}
-            {warn.length > 0 && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '8px 10px', fontSize: 13 }}>⚠️ {tr('கவனிக்க (தாமதம் / குறைவு): ', 'Watch (late / short): ')}<b>{warn.join(', ')}</b></div>}
-          </div>); })()}
-        <TableWrap minWidth={980}>
-          <thead><tr style={head('#6d28d9')}>{[tr('தையல்காரர்', 'Tailor'), tr('வேலை', 'Jobs'), tr('கொடுத்தது', 'Issued'), tr('பெற்றது', 'Received'), tr('நிலுவை', 'Pending'), tr('குறைவு பீஸ்', 'Short pcs'), tr('குறைவு %', 'Short %'), tr('சராசரி நாள்', 'Avg days'), tr('தாமதம்', 'Late jobs'), tr('தாமத நிலுவை', 'Late pcs'), tr('பழமையான நாள்', 'Oldest'), tr('பெற்ற கூலி ₹', 'Wages ₹'), tr('நிலுவை கூலி ₹', 'Pending wage ₹'), tr('நிலை', 'Grade')].map(th)}</tr></thead>
-          <tbody>{tailor.length === 0 ? <EmptyRow cols={14} text={tr('இந்தக் காலத்தில் தையல் பதிவு இல்லை.', 'No stitching records in this period.')} /> : tailor.map(t => (
+        {tailor.length > 0 && (() => {
+          const timed = tailor.filter(t => t.avg !== null && t.recv >= 40);
+          const fast = timed.slice().sort((a, b) => (a.avg as number) - (b.avg as number)).slice(0, 3);
+          const slow = timed.slice().sort((a, b) => (b.avg as number) - (a.avg as number)).slice(0, 3);
+          const heavy = tailor.filter(t => t.pending > 0).sort((a, b) => b.pending - a.pending).slice(0, 3);
+          const warn = tailor.filter(t => t.grade === 'warn').slice(0, 3).map(t => t.name);
+          const line = (bg: string, bd: string, label: string, items: string[]) => items.length > 0 && <div style={{ background: bg, border: `1px solid ${bd}`, borderRadius: 8, padding: '8px 10px', fontSize: 13 }}>{label}<b>{items.join(', ')}</b></div>;
+          return (
+            <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
+              {line('#f0fdf4', '#bbf7d0', tr('⚡ வேகமாக முடிப்பவர்கள் (சராசரி நாள்): ', '⚡ Fastest finishers (avg days): '), fast.map(t => `${t.name} (${(t.avg as number).toFixed(1)})`))}
+              {line('#fffbeb', '#fde68a', tr('🐢 மெதுவாக முடிப்பவர்கள்: ', '🐢 Slowest finishers: '), slow.filter(t => !fast.some(f => f.name === t.name)).map(t => `${t.name} (${(t.avg as number).toFixed(1)})`))}
+              {line('#eff6ff', '#bfdbfe', tr('📦 அதிக நிலுவை வைத்திருப்பவர்கள் (பீஸ்): ', '📦 Most pieces pending: '), heavy.map(t => `${t.name} (${pc(t.pending)})`))}
+              {line('#fef2f2', '#fecaca', tr('⚠️ கவனிக்க (தாமதம் / குறைவு): ', '⚠️ Watch (late / short): '), warn)}
+            </div>); })()}
+        <TableWrap minWidth={1120}>
+          <thead><tr style={head('#6d28d9')}>{[tr('தையல்காரர்', 'Tailor'), tr('வேலை', 'Jobs'), tr('கொடுத்தது', 'Issued'), tr('பெற்றது', 'Received'), tr('நிலுவை', 'Pending'), tr('குறைவு பீஸ்', 'Short pcs'), tr('குறைவு %', 'Short %'), tr('சராசரி நாள்', 'Avg days'), tr('தாமதம்', 'Late jobs'), tr('தாமத நிலுவை', 'Late pcs'), tr('பழமையான நாள்', 'Oldest'), tr('பெற்ற கூலி ₹', 'Wages ₹'), tr('நிலுவை கூலி ₹', 'Pending wage ₹'), tr('கொடுத்தது ₹ (இதுவரை)', 'Paid ₹ (all time)'), tr('பாக்கி ₹ (இதுவரை)', 'Balance ₹ (all time)'), tr('நிலை', 'Grade')].map(th)}</tr></thead>
+          <tbody>{tailor.length === 0 ? <EmptyRow cols={16} text={tr('இந்தக் காலத்தில் தையல் பதிவு இல்லை.', 'No stitching records in this period.')} /> : tailor.map(t => (
             <tr key={t.name} style={{ borderBottom: '1px solid #e2e8f0' }}>
               <td style={{ ...styles.td, fontWeight: 'bold' }}>{t.name}</td><td style={styles.td}>{t.jobs}</td><td style={styles.td}>{pc(t.issued)}</td><td style={styles.td}>{pc(t.recv)}</td><td style={styles.td}>{pc(t.pending)}</td>
               <td style={styles.td}>{pc(t.short)}</td><td style={{ ...styles.td, color: t.shortPct > 3 ? '#b91c1c' : undefined, fontWeight: t.shortPct > 3 ? 'bold' : undefined }}>{t.shortPct.toFixed(1)}%</td>
               <td style={styles.td}>{t.avg === null ? '-' : t.avg.toFixed(1)}</td><td style={styles.td}>{t.lateDone}</td><td style={{ ...styles.td, color: t.lateOpen > 0 ? '#b91c1c' : undefined }}>{pc(t.lateOpen)}</td><td style={styles.td}>{t.oldest || '-'}</td>
-              <td style={styles.td}>{money(t.wages)}</td><td style={styles.td}>{money(t.pendWages)}</td><td style={styles.td}>{t.grade === 'good' ? '👍' : t.grade === 'warn' ? '⚠️' : '✅'}</td></tr>))}</tbody>
+              <td style={styles.td}>{money(t.wages)}</td><td style={styles.td}>{money(t.pendWages)}</td><td style={styles.td}>{t.out ? money(t.out) : '-'}</td><td style={{ ...styles.td, fontWeight: 'bold', color: t.balance > 0 ? '#b91c1c' : '#166534' }}>{money(t.balance)}</td><td style={styles.td}>{t.grade === 'good' ? '👍' : t.grade === 'warn' ? '⚠️' : '✅'}</td></tr>))}</tbody>
         </TableWrap>
-        {note(tr(`குறைவு = கொடுத்த பீஸை விட பெற்ற பீஸ் குறைந்தது. தாமதம் = ${lateD} நாளுக்கு மேல். கூலி = பெற்ற பீஸ் × கூலி. கூலி கொடுத்த பணம் தையல்காரர் கணக்கில் பதிவாகாததால் "கூலிப் பாக்கி" தனியாகக் காட்ட முடியாது — இங்கு "பெற்ற கூலி" என்பது இதுவரை பெற்ற வேலைக்கான மொத்தக் கூலி.`, `Short = received fewer pieces than issued. Late = over ${lateD} days. Wages = received pcs × rate. Wage payments are not recorded in the Tailor ledger, so a true "wage balance" cannot be shown — "Wages" here is the total earned for work received.`))}
+        {note(tr(`குறைவு = கொடுத்த பீஸை விட பெற்ற பீஸ் குறைந்தது. தாமதம் = ${lateD} நாளுக்கு மேல். கூலி = பெற்ற பீஸ் × கூலி. பாக்கி = இதுவரை பெற்ற வேலைக்கான மொத்தக் கூலி − (தையல்காரர் → சம்பளம் பக்கத்தில் பதிந்த கொடுத்தது + முன்பணம் + பிடித்தம்). கூலி கொடுத்ததைப் பதியாதவர்களுக்கு பாக்கி = மொத்தக் கூலி.`, `Short = received fewer pieces than issued. Late = over ${lateD} days. Wages = received pcs × rate. Balance = total wages for all work received − (paid + advance + deduction entered on the Tailor → Wages page). Where no payment was entered, balance = total wages.`))}
       </div>)}
 
       {sub === 'yield' && (<div>
