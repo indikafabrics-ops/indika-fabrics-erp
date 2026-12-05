@@ -16,6 +16,7 @@ import { gstChoices } from '../lib/settings';
 import { GST_REGEX, type OpeningBulkRow } from '../lib/constants';
 import { downloadCsv, num, r2, r3, money, todayStr } from '../lib/helpers';
 import { extractTextFromBillFile, parseBillTextToFields } from '../lib/bill';
+import { tr, getLang } from '../lib/i18n';
 import { ImagePreview, SelectNew, notify, styles } from '../components/ui';
 
 type InwardType = 'OWN_FABRIC' | 'RMG' | 'JOB_WORK';
@@ -53,10 +54,10 @@ export default function GRNModule() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <button type="button" onClick={() => setMode('GRN')} style={{ ...styles.secondaryBtn, background: mode === 'GRN' ? '#0f172a' : '#e2e8f0', color: mode === 'GRN' ? 'white' : '#334155' }}>
-          📥 Purchase & GRN Entry
+          {tr(`📥 கொள்முதல் & ஜிஆர்என் பதிவு`, `📥 Purchase & GRN Entry`)}
         </button>
         <button type="button" onClick={() => setMode('OPENING')} style={{ ...styles.secondaryBtn, background: mode === 'OPENING' ? '#059669' : '#e2e8f0', color: mode === 'OPENING' ? 'white' : '#334155' }}>
-          ⚡ Quick Opening & Trading Stock (Multi-Row)
+          {tr(`⚡ விரைவு தொடக்க & டிரேடிங் ஸ்டாக் (பல வரிசை)`, `⚡ Quick Opening & Trading Stock (Multi-Row)`)}
         </button>
       </div>
       {/* both stay mounted so half-filled data is not lost when switching tabs */}
@@ -181,13 +182,13 @@ function GRNForm({ masters }: { masters: Masters }) {
 
   const saveSupplierNow = async () => {
     const name = String(bill.supplierName).trim();
-    if (!name) return notify('முதலில் Supplier பெயர் தேர்வு செய்யவும்.', 'err');
+    if (!name) return notify(tr('முதலில் சப்ளையர் பெயரைத் தேர்வு செய்யவும்.', 'First select the supplier name.'), 'err');
     try {
       await saveSupplierDetail({ name, place: bill.supplierPlace, address: bill.supplierAddress, state: bill.supplierState, gst: String(bill.supplierGst).toUpperCase(), mobile: bill.supplierMobile, email: bill.supplierEmail, contact: bill.supplierContact });
-      notify(`✅ "${name}" விவரங்கள் சேமிக்கப்பட்டன. இனி தேர்ந்தால் தானாக நிரம்பும்.`);
+      notify(tr(`✅ "${name}" விவரங்கள் சேமிக்கப்பட்டன. இனி தேர்ந்தால் தானாக நிரம்பும்.`, `✅ Details of "${name}" saved. They will auto-fill when selected next time.`));
       await masters.reload();
     } catch (err: any) {
-      notify('Supplier சேமிக்க முடியவில்லை: ' + errMsg(err), 'err');
+      notify(tr('சப்ளையர் சேமிக்க முடியவில்லை: ', 'Could not save the supplier: ') + errMsg(err), 'err');
     }
   };
 
@@ -203,7 +204,7 @@ function GRNForm({ masters }: { masters: Masters }) {
     try {
       const text = await extractTextFromBillFile(file);
       if (!text) {
-        setExtractionNote('⚠️ Bill-லிருந்து தானாகப் படிக்க முடியவில்லை — மஞ்சள் நிற Doubt கட்டங்களை Manual ஆக நிரப்பவும்.');
+        setExtractionNote(tr('⚠️ பில்லிலிருந்து தானாகப் படிக்க முடியவில்லை — மஞ்சள் நிற சந்தேகக் கட்டங்களைக் கைமுறையாக நிரப்பவும்.', '⚠️ Could not read the bill automatically — fill the yellow doubt boxes manually.'));
         setDoubtFields({ supplierName: true, billNo: true, billDate: true, itemDetails: true, itemRate: true, totalMeter: true });
         return;
       }
@@ -237,7 +238,7 @@ function GRNForm({ masters }: { masters: Masters }) {
       });
 
       setDoubtFields({ ...parsed.doubtFields, supplierName: !knownSupplier });
-      setExtractionNote('✅ கிடைத்த விவரங்கள் தானாக நிரப்பப்பட்டுள்ளன. மஞ்சள் நிற (Doubt) கட்டங்களை மட்டும் சரிபார்த்து நிரப்பவும்.');
+      setExtractionNote(tr('✅ கிடைத்த விவரங்கள் தானாக நிரப்பப்பட்டுள்ளன. மஞ்சள் நிற (சந்தேக) கட்டங்களை மட்டும் சரிபார்த்து நிரப்பவும்.', '✅ Details found were filled in automatically. Check only the yellow (doubt) boxes.'));
     } finally {
       setExtractingBill(false);
     }
@@ -253,28 +254,29 @@ function GRNForm({ masters }: { masters: Masters }) {
     if (saving) return; // a double tap must not save the bill twice
     const supplierName = String(bill.supplierName).trim();
     const billNo = String(bill.billNo).trim();
-    if (!supplierName || !billNo) return notify('Supplier Name மற்றும் Bill No. இரண்டும் தேவை.', 'err');
+    if (!supplierName || !billNo) return notify(tr('சப்ளையர் பெயர் மற்றும் பில் எண் இரண்டும் தேவை.', 'Both Supplier Name and Bill No. are required.'), 'err');
 
     const gstNo = String(bill.supplierGst).trim().toUpperCase();
-    if (gstNo && !GST_REGEX.test(gstNo)) return notify('GST Number தவறாக உள்ளது (15 எழுத்து வடிவம்). சரிபார்க்கவும் அல்லது காலியாக விடவும்.', 'err');
+    if (gstNo && !GST_REGEX.test(gstNo)) return notify(tr('GST எண் தவறாக உள்ளது (15 எழுத்து வடிவம்). சரிபார்க்கவும் அல்லது காலியாக விடவும்.', 'GST number is invalid (15-character format). Check it or leave it blank.'), 'err');
 
     if (isLockedDate(bill.billDate)) return notify(lockMessage(bill.billDate), 'err');
     const todayIso = todayStr();
-    if (bill.billDate && String(bill.billDate) > todayIso) return notify('Bill Date எதிர்காலத் தேதியாக உள்ளது. சரிபார்க்கவும்.', 'err');
-    if (bill.lrDate && String(bill.lrDate) > todayIso) return notify('LR Date எதிர்காலத் தேதியாக உள்ளது. சரிபார்க்கவும்.', 'err');
+    if (bill.billDate && String(bill.billDate) > todayIso) return notify(tr('பில் தேதி எதிர்காலத் தேதியாக உள்ளது. சரிபார்க்கவும்.', 'Bill date is in the future. Please check.'), 'err');
+    if (bill.lrDate && String(bill.lrDate) > todayIso) return notify(tr('LR தேதி எதிர்காலத் தேதியாக உள்ளது. சரிபார்க்கவும்.', 'LR date is in the future. Please check.'), 'err');
     const used = items.filter(it => calc(it).qty > 0);
-    if (used.length === 0) return notify(`குறைந்தது ஒரு வரியில் ${isRMG ? 'Total Pcs' : 'Total Mtr'} உள்ளிடவும்.`, 'err');
+    if (used.length === 0) return notify(tr(`குறைந்தது ஒரு வரியில் ${isRMG ? 'மொத்த பீஸ்' : 'மொத்த மீட்டர்'} உள்ளிடவும்.`, `Enter ${isRMG ? 'Total Pcs' : 'Total Mtr'} in at least one row.`), 'err');
 
     for (const it of used) {
       const c = calc(it);
       const label = it.itemDetails || it.designNo || 'Item';
-      if ([it.damage, it.shortage, it.returnEntry, it.itemRate].some(v => num(v) < 0)) return notify(`"${label}": எதிர்மறை (minus) எண் உள்ளிட முடியாது.`, 'err');
-      if (num(it.damage) + num(it.shortage) + num(it.returnEntry) > c.qty) return notify(`"${label}": Damage + Short + Return அளவு Total-ஐ விட அதிகமாக உள்ளது.`, 'err');
+      if ([it.damage, it.shortage, it.returnEntry, it.itemRate].some(v => num(v) < 0)) return notify(tr(`"${label}": எதிர்மறை (மைனஸ்) எண் உள்ளிட முடியாது.`, `"${label}": negative (minus) numbers are not allowed.`), 'err');
+      if (num(it.damage) + num(it.shortage) + num(it.returnEntry) > c.qty) return notify(tr(`"${label}": சேதம் + குறைவு + திரும்பல் அளவு மொத்தத்தை விட அதிகமாக உள்ளது.`, `"${label}": Damage + Short + Return exceeds the Total.`), 'err');
+      if (isRMG && [it.totalPieces, it.damage, it.shortage, it.returnEntry].some(v => num(v) !== Math.floor(num(v)))) return notify(tr(`"${label}": ரெடிமேட் பீஸ் முழு எண்ணாக இருக்க வேண்டும் (தசமம் கூடாது).`, `"${label}": Ready-made Pcs must be whole numbers (no decimals).`), 'err');
     }
 
     if (!isJobWork) {
       const noRate = used.filter(it => !(num(it.itemRate) > 0));
-      if (noRate.length > 0 && !window.confirm(`${noRate.length} வரியில் Rate இல்லை / 0 ஆக உள்ளது (${noRate.map(it => it.itemDetails || it.designNo || 'Item').slice(0, 3).join(', ')}).\n\nRate இல்லாமல் Stock மதிப்பு ₹0 ஆகக் காட்டும். அப்படியே சேமிக்கவா?`)) return;
+      if (noRate.length > 0 && !window.confirm(tr(`${noRate.length} வரியில் விலை இல்லை / 0 ஆக உள்ளது (${noRate.map(it => it.itemDetails || it.designNo || 'Item').slice(0, 3).join(', ')}).\n\nவிலை இல்லாமல் இருப்பு மதிப்பு ₹0 ஆகக் காட்டும். அப்படியே சேமிக்கவா?`, `${noRate.length} row(s) have no rate / 0 (${noRate.map(it => it.itemDetails || it.designNo || 'Item').slice(0, 3).join(', ')}).\n\nWithout a rate the stock value shows ₹0. Save anyway?`))) return;
     }
     // near-duplicate Design names (e.g. "D 101" vs "D-101") make the stock report split – ask first
     const norm = (x: string) => x.toLowerCase().replace(/[\s\-_./]/g, '');
@@ -282,7 +284,7 @@ function GRNForm({ masters }: { masters: Masters }) {
       const dn = String(it.designNo || '').trim();
       if (!dn || masters.designs.includes(dn)) continue;
       const twin = masters.designs.find(x => norm(x) === norm(dn));
-      if (twin && !window.confirm(`Design "${dn}" ஏற்கனவே "${twin}" என்ற பெயரில் உள்ளது. அதையே பயன்படுத்தவா?\n\nOK = "${twin}" பயன்படுத்து • Cancel = "${dn}" புதிய Design`)) continue;
+      if (twin && !window.confirm(tr(`டிசைன் "${dn}" ஏற்கனவே "${twin}" என்ற பெயரில் உள்ளது. அதையே பயன்படுத்தவா?\n\nOK = "${twin}" பயன்படுத்து • Cancel = "${dn}" புதிய டிசைன்`, `Design "${dn}" already exists as "${twin}". Use that one?\n\nOK = use "${twin}" • Cancel = "${dn}" as a new design`))) continue;
       if (twin) it.designNo = twin;
     }
 
@@ -291,7 +293,7 @@ function GRNForm({ masters }: { masters: Masters }) {
     try {
       const { data: dup } = await supabase.from('pommys_grn_bills').select('id').eq('supplier_name', supplierName).eq('bill_no', billNo).limit(1);
       if (dup && dup.length > 0) {
-        const again = window.confirm(`"${supplierName}" — Bill No. ${billNo} ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது.\nமீண்டும் சேர்த்தால் Stock இரட்டிப்பாகும். தொடரவா?`);
+        const again = window.confirm(tr(`"${supplierName}" — பில் எண் ${billNo} ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது.\nமீண்டும் சேர்த்தால் இருப்பு இரட்டிப்பாகும். தொடரவா?`, `"${supplierName}" — Bill No. ${billNo} is already recorded.\nAdding it again will double the stock. Continue?`));
         if (!again) return;
       }
 
@@ -314,6 +316,10 @@ function GRNForm({ masters }: { masters: Masters }) {
       if (billError) throw billError;
       billId = billData.id;
 
+      // Ready Stock batch codes must be unique even when the same Bill No comes from two suppliers (or the bill is entered again)
+      const takenCodes = new Set<string>();
+      if (isRMG) { try { const ex = await fetchAll('pommys_ready_stock', 'batch_code', q => q.ilike('batch_code', `GRN-${billNo}-%`)); ex.forEach((x: any) => takenCodes.add(String(x.batch_code))); } catch { /* the suffix below still avoids our own duplicates */ } }
+      const uniqueCode = (base: string) => { let c = base; let n = 2; while (takenCodes.has(c)) { c = `${base}-${n++}`; } takenCodes.add(c); return c; };
       const stockItems: any[] = [];
       const exceptionRows: any[] = [];
       const readyRows: any[] = [];
@@ -349,9 +355,9 @@ function GRNForm({ masters }: { masters: Masters }) {
         }
 
         // Ready-made (trading) goods are NOT fabric: they go to Ready Stock, never to the cutting list
-        if (isRMG) {
+        if (isRMG && c.net > 0) {
           readyRows.push({
-            batch_code: `GRN-${billNo}-${idx + 1}`,
+            batch_code: uniqueCode(`GRN-${billNo}-${idx + 1}`),
             model_name: `Trading: ${itemName}`,
             design_no: design,
             color,
@@ -389,20 +395,26 @@ function GRNForm({ masters }: { masters: Masters }) {
       let warn = '';
       if (readyRows.length > 0) {
         const { error } = await supabase.from('pommys_ready_stock').insert(readyRows);
-        if (error) warn += ` ⚠️ Ready Stock பதிவு தோல்வி: ${errMsg(error)}`;
+        if (error) {
+          // the pieces would exist nowhere (fabric rows hold 0 available) → take the whole bill back so nothing is half-saved
+          await supabase.from('pommys_fabric_stock').delete().eq('bill_id', billId);
+          await supabase.from('pommys_grn_bills').delete().eq('id', billId);
+          billId = null;
+          throw new Error(tr('தயார் இருப்புப் பதிவு தோல்வி — பில் முழுவதும் திரும்பப் பெறப்பட்டது; மீண்டும் முயற்சிக்கவும். (', 'Ready Stock entry failed — the whole bill was rolled back; please try again. (') + errMsg(error) + ')');
+        }
       }
       if (exceptionRows.length > 0) {
         const { error } = await supabase.from('pommys_exceptions_stock').insert(exceptionRows);
-        if (error) warn += ` ⚠️ Damage பதிவு தோல்வி: ${errMsg(error)}`;
+        if (error) warn += tr(` ⚠️ சேதப் பதிவு தோல்வி: ${errMsg(error)}`, ` ⚠️ Damage record failed: ${errMsg(error)}`);
       }
-      if (imageFailures > 0) warn += ` ⚠️ ${imageFailures} Photo Upload ஆகவில்லை.`;
+      if (imageFailures > 0) warn += tr(` ⚠️ ${imageFailures} படம் ஏறவில்லை.`, ` ⚠️ ${imageFailures} photo(s) failed to upload.`);
 
       try {
         await saveSupplierDetail({ name: supplierName, place: bill.supplierPlace, address: bill.supplierAddress, state: bill.supplierState, gst: gstNo, mobile: bill.supplierMobile, email: bill.supplierEmail, contact: bill.supplierContact });
-      } catch { warn += ' ⚠️ Supplier விவரம் சேமிக்கப்படவில்லை.'; }
+      } catch { warn += tr(' ⚠️ சப்ளையர் விவரம் சேமிக்கப்படவில்லை.', ' ⚠️ Supplier details were not saved.'); }
 
       logAction(`Purchase GRN சேமிப்பு: ${supplierName} / Bill ${bill.billNo} (${items.length} Item)`);
-      notify(`🎉 GRN சேமிக்கப்பட்டது! Stock புதுப்பிக்கப்பட்டது.${warn}`, warn ? 'warn' : 'ok');
+      notify(tr(`🎉 GRN சேமிக்கப்பட்டது! இருப்பு புதுப்பிக்கப்பட்டது.${warn}`, `🎉 GRN saved! Stock updated.${warn}`), warn ? 'warn' : 'ok');
       setBill(emptyBill());
       setItems([emptyItem()]);
       setBillFile(null);
@@ -412,7 +424,7 @@ function GRNForm({ masters }: { masters: Masters }) {
       setFormKey(k => k + 1);
       await masters.reload();
     } catch (err: any) {
-      notify('Save தோல்வி: ' + errMsg(err), 'err');
+      notify(tr('சேமிப்பு தோல்வி: ', 'Save failed: ') + errMsg(err), 'err');
     } finally {
       setSaving(false);
     }
@@ -435,49 +447,49 @@ function GRNForm({ masters }: { masters: Masters }) {
       <div style={{ background: '#f0fdf4', border: '1px solid #86efac', padding: '14px 16px', borderRadius: '10px', marginBottom: '18px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <div>
-            <div style={{ fontWeight: 'bold', color: '#166534', fontSize: '14px' }}>📄 Upload Bill (Photo / PDF) — Auto-Fill (விருப்பம்)</div>
+            <div style={{ fontWeight: 'bold', color: '#166534', fontSize: '14px' }}>{tr('📄 பில் ஏற்று (படம் / PDF) — தானாக நிரப்பு (விருப்பம்)', '📄 Upload Bill (Photo / PDF) — Auto-Fill (optional)')}</div>
             <div style={{ fontSize: '12px', color: '#15803d', marginTop: '2px' }}>
-              Bill Upload செய்தால் விவரங்கள் தானாக நிரப்பப்படும்; மஞ்சள் நிற (⚠️ Doubt) கட்டங்களை மட்டும் சரிபார்க்கவும்.
+              {tr('பில்லை ஏற்றினால் விவரங்கள் தானாக நிரப்பப்படும்; மஞ்சள் நிற (⚠️ சந்தேக) கட்டங்களை மட்டும் சரிபார்க்கவும்.', 'Upload the bill and the details fill in automatically; check only the yellow (⚠️ doubt) boxes.')}
             </div>
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <input type="file" accept="image/*,application/pdf" onChange={handleBillFileUpload} style={{ fontSize: '12px', maxWidth: '230px' }} />
             {billPreviewUrl && (
               <button type="button" onClick={() => setPreview(billPreviewUrl)} style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', padding: '7px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
-                👁️ View Bill
+                {tr(`👁️ பில் பார்`, `👁️ View Bill`)}
               </button>
             )}
           </div>
         </div>
         {(extractingBill || extractionNote) && (
           <div style={{ marginTop: '10px', fontSize: '12px', fontWeight: 'bold', color: extractingBill ? '#b45309' : '#0f172a' }}>
-            {extractingBill ? '⏳ Bill-லிருந்து விவரங்கள் எடுக்கப்படுகின்றன...' : extractionNote}
+            {extractingBill ? tr('⏳ பில்லிலிருந்து விவரங்கள் எடுக்கப்படுகின்றன...', '⏳ Reading details from the bill...') : extractionNote}
           </div>
         )}
       </div>
 
       {/* Inward type */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px', background: '#f0f9ff', border: '1px solid #bae6fd', padding: '14px 16px', borderRadius: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        <h4 style={{ margin: 0, color: '#0369a1', fontSize: '15px' }}>Inward Type:</h4>
+        <h4 style={{ margin: 0, color: '#0369a1', fontSize: '15px' }}>{tr('வரவு வகை:', 'Inward Type:')}</h4>
         <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
-          {radio('OWN_FABRIC', '🏭 Own Fabric')}
-          {radio('RMG', '👕 RMG / Trading (Ready-made)')}
-          {radio('JOB_WORK', '✂️ Job Work')}
+          {radio('OWN_FABRIC', tr('🏭 சொந்தத் துணி', '🏭 Own Fabric'))}
+          {radio('RMG', tr('👕 RMG / டிரேடிங் (ரெடிமேட்)', '👕 RMG / Trading (Ready-made)'))}
+          {radio('JOB_WORK', tr('✂️ ஜாப் வொர்க்', '✂️ Job Work'))}
         </div>
       </div>
 
-      <h4 style={{ color: '#0f172a', marginBottom: '14px', paddingBottom: '8px', borderBottom: '2px solid #f1f5f9' }}>A) Supplier & Bill Details</h4>
+      <h4 style={{ color: '#0f172a', marginBottom: '14px', paddingBottom: '8px', borderBottom: '2px solid #f1f5f9' }}>{tr('A) சப்ளையர் & பில் விவரம்', 'A) Supplier & Bill Details')}</h4>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px', marginBottom: '24px' }}>
         <div>
           <label style={styles.label}>
-            {isJobWork ? 'Client / Supplier Name *' : 'Supplier Name *'}
-            {doubtFields.supplierName && <span style={{ color: '#b45309', marginLeft: '6px' }}>(⚠️ Doubt - Verify)</span>}
+            {isJobWork ? tr('வாடிக்கையாளர் / சப்ளையர் பெயர் *', 'Client / Supplier Name *') : tr('சப்ளையர் பெயர் *', 'Supplier Name *')}
+            {doubtFields.supplierName && <span style={{ color: '#b45309', marginLeft: '6px' }}>{tr(`(⚠️ சந்தேகம் - சரிபார்க்கவும்)`, `(⚠️ Doubt - Verify)`)}</span>}
           </label>
           <SelectNew
             value={bill.supplierName}
             onChange={handleSupplierChange}
             options={masters.supplierNames}
-            placeholder="-- Select Supplier --"
+            placeholder={tr('-- சப்ளையர் தேர்வு --', '-- Select Supplier --')}
             newLabel="+ Add New Party"
             style={doubtStyle('supplierName', styles.input)}
           />
@@ -485,57 +497,57 @@ function GRNForm({ masters }: { masters: Masters }) {
         {supName && (
           <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '8px 12px', fontSize: 13, color: '#334155' }}>
             <span>🏢 <b>{supName}</b>{[bill.supplierPlace, bill.supplierGst, bill.supplierMobile].filter(Boolean).map(x => ` • ${x}`).join('')}</span>
-            <button type="button" aria-label="Toggle supplier details" onClick={() => setSupOpen(o => !o)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{supDetailsOpen ? '▲ விவரம் மூடு' : '✏️ Supplier விவரம் / மாற்று'}</button>
+            <button type="button" aria-label={tr('சப்ளையர் விவரங்களை மாற்று', 'Toggle supplier details')} onClick={() => setSupOpen(o => !o)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{supDetailsOpen ? tr('▲ விவரம் மூடு', '▲ Hide details') : tr('✏️ சப்ளையர் விவரம் / மாற்று', '✏️ Supplier details / edit')}</button>
           </div>
         )}
         {supDetailsOpen && (<>
         <div>
-          <label style={styles.label}>Supplier Place</label>
-          <input type="text" name="supplierPlace" value={bill.supplierPlace} onChange={handleBillChange} placeholder="Surat / Tiruppur..." style={styles.input}  aria-label="Surat / Tiruppur..."/>
+          <label style={styles.label}>{tr('சப்ளையர் ஊர்', 'Supplier Place')}</label>
+          <input type="text" name="supplierPlace" value={bill.supplierPlace} onChange={handleBillChange} placeholder={tr('சூரத் / திருப்பூர்...', 'Surat / Tiruppur...')} style={styles.input}  aria-label={tr('சூரத் / திருப்பூர்...', 'Surat / Tiruppur...')}/>
         </div>
         <div>
-          <label style={styles.label}>Supplier GST No.</label>
-          <input type="text" name="supplierGst" value={bill.supplierGst} onChange={e => setBill((p: any) => ({ ...p, supplierGst: e.target.value.toUpperCase() }))} placeholder="Optional" maxLength={15} style={styles.input} />
+          <label style={styles.label}>{tr('சப்ளையர் GST எண்', 'Supplier GST No.')}</label>
+          <input type="text" name="supplierGst" value={bill.supplierGst} onChange={e => setBill((p: any) => ({ ...p, supplierGst: e.target.value.toUpperCase() }))} placeholder={tr('விருப்பம்', 'Optional')} maxLength={15} style={styles.input} />
         </div>
-        <div><label style={styles.label}>Mobile</label><input type="text" name="supplierMobile" value={bill.supplierMobile} onChange={handleBillChange} placeholder="Optional" style={styles.input}  aria-label="Optional"/></div>
-        <div><label style={styles.label}>State</label><input type="text" name="supplierState" value={bill.supplierState} onChange={handleBillChange} placeholder="Gujarat / Tamil Nadu..." style={styles.input}  aria-label="Gujarat / Tamil Nadu..."/></div>
-        <div><label style={styles.label}>Email</label><input type="text" name="supplierEmail" value={bill.supplierEmail} onChange={handleBillChange} placeholder="Optional" style={styles.input}  aria-label="Optional"/></div>
-        <div><label style={styles.label}>Contact Person</label><input type="text" name="supplierContact" value={bill.supplierContact} onChange={handleBillChange} placeholder="Optional" style={styles.input}  aria-label="Optional"/></div>
+        <div><label style={styles.label}>{tr('மொபைல்', 'Mobile')}</label><input type="text" name="supplierMobile" value={bill.supplierMobile} onChange={handleBillChange} placeholder={tr('விருப்பம்', 'Optional')} style={styles.input}  aria-label={tr('விருப்பம்', 'Optional')}/></div>
+        <div><label style={styles.label}>{tr('மாநிலம்', 'State')}</label><input type="text" name="supplierState" value={bill.supplierState} onChange={handleBillChange} placeholder={tr('குஜராத் / தமிழ்நாடு...', 'Gujarat / Tamil Nadu...')} style={styles.input}  aria-label={tr('குஜராத் / தமிழ்நாடு...', 'Gujarat / Tamil Nadu...')}/></div>
+        <div><label style={styles.label}>{tr('மின்னஞ்சல்', 'Email')}</label><input type="text" name="supplierEmail" value={bill.supplierEmail} onChange={handleBillChange} placeholder={tr('விருப்பம்', 'Optional')} style={styles.input}  aria-label={tr('விருப்பம்', 'Optional')}/></div>
+        <div><label style={styles.label}>{tr('தொடர்பு நபர்', 'Contact Person')}</label><input type="text" name="supplierContact" value={bill.supplierContact} onChange={handleBillChange} placeholder={tr('விருப்பம்', 'Optional')} style={styles.input}  aria-label={tr('விருப்பம்', 'Optional')}/></div>
         <div style={{ gridColumn: '1 / -1' }}>
-          <label style={styles.label}>Address</label>
+          <label style={styles.label}>{tr('முகவரி', 'Address')}</label>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <input type="text" name="supplierAddress" value={bill.supplierAddress} onChange={handleBillChange} placeholder="Full address (optional)" style={{ ...styles.input, flex: '1 1 320px' }}  aria-label="Full address (optional)"/>
-            <button type="button" onClick={saveSupplierNow} style={{ ...styles.secondaryBtn, whiteSpace: 'nowrap' }}>💾 Supplier விவரம் சேமி</button>
+            <input type="text" name="supplierAddress" value={bill.supplierAddress} onChange={handleBillChange} placeholder={tr('முழு முகவரி (விருப்பம்)', 'Full address (optional)')} style={{ ...styles.input, flex: '1 1 320px' }}  aria-label={tr('முழு முகவரி (விருப்பம்)', 'Full address (optional)')}/>
+            <button type="button" onClick={saveSupplierNow} style={{ ...styles.secondaryBtn, whiteSpace: 'nowrap' }}>{tr('💾 சப்ளையர் விவரம் சேமி', '💾 Save supplier details')}</button>
           </div>
-          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '3px' }}>ஒரு முறை நிரப்பிச் சேமித்தால், அடுத்த முறை Supplier-ஐத் தேர்ந்ததும் எல்லா விவரமும் தானாக நிரம்பும் (Bill Save செய்யும்போதும் சேமிக்கப்படும்).</div>
+          <div style={{ fontSize: '11px', color: '#64748b', marginTop: '3px' }}>{tr('ஒரு முறை நிரப்பிச் சேமித்தால், அடுத்த முறை சப்ளையரைத் தேர்ந்ததும் எல்லா விவரமும் தானாக நிரம்பும் (பில்லைச் சேமிக்கும்போதும் சேமிக்கப்படும்).', 'Fill and save once; next time all details fill in automatically when you select the supplier (also saved when the bill is saved).')}</div>
         </div>
         </>)}
         <div>
           <label style={styles.label}>
-            {isJobWork ? 'Challan No. *' : 'Bill No. *'}
-            {doubtFields.billNo && <span style={{ color: '#b45309', marginLeft: '6px' }}>(⚠️ Doubt)</span>}
+            {isJobWork ? tr('சலான் எண் *', 'Challan No. *') : tr('பில் எண் *', 'Bill No. *')}
+            {doubtFields.billNo && <span style={{ color: '#b45309', marginLeft: '6px' }}>{tr(`(⚠️ சந்தேகம்)`, `(⚠️ Doubt)`)}</span>}
           </label>
           <input type="text" name="billNo" value={bill.billNo} onChange={handleBillChange} style={doubtStyle('billNo', styles.input)} />
         </div>
         <div>
           <label style={styles.label}>
-            {isJobWork ? 'Challan Date' : 'Bill Date'}
-            {doubtFields.billDate && <span style={{ color: '#b45309', marginLeft: '6px' }}>(⚠️ Doubt)</span>}
+            {isJobWork ? tr('சலான் தேதி', 'Challan Date') : tr('பில் தேதி', 'Bill Date')}
+            {doubtFields.billDate && <span style={{ color: '#b45309', marginLeft: '6px' }}>{tr(`(⚠️ சந்தேகம்)`, `(⚠️ Doubt)`)}</span>}
           </label>
           <input type="date" name="billDate" value={bill.billDate} onChange={handleBillChange} style={doubtStyle('billDate', styles.input)} />
         </div>
-        <div><label style={styles.label}>No. of Bales</label><input type="number" min="0" name="noOfBales" value={bill.noOfBales} onChange={e => setBaleCount(e.target.value)} style={styles.input} /></div>
-        <div><label style={styles.label}>LR No.</label><input type="text" name="lrNo" value={bill.lrNo} onChange={handleBillChange} style={styles.input} /></div>
-        {(bill.baleList as string[]).length === 0 && <div><label style={styles.label}>Bale No(s).</label><input type="text" name="baleNo" value={bill.baleNo} placeholder="Ex: B-101" onChange={handleBillChange} style={styles.input}  aria-label="Ex: B-101"/></div>}
+        <div><label style={styles.label}>{tr('பேல்களின் எண்ணிக்கை', 'No. of Bales')}</label><input type="number" min="0" name="noOfBales" value={bill.noOfBales} onChange={e => setBaleCount(e.target.value)} style={styles.input} /></div>
+        <div><label style={styles.label}>{tr('LR எண்', 'LR No.')}</label><input type="text" name="lrNo" value={bill.lrNo} onChange={handleBillChange} style={styles.input} /></div>
+        {(bill.baleList as string[]).length === 0 && <div><label style={styles.label}>{tr('பேல் எண்(கள்)', 'Bale No(s).')}</label><input type="text" name="baleNo" value={bill.baleNo} placeholder={tr('எ.கா. B-101', 'Ex: B-101')} onChange={handleBillChange} style={styles.input}  aria-label="Ex: B-101"/></div>}
       </div>
       {(bill.baleList as string[]).length > 0 && (
         <div style={{ marginBottom: '22px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px' }}>
-          <div style={{ fontWeight: 'bold', fontSize: '13px', color: '#0f172a', marginBottom: '8px' }}>📦 Bale எண்கள் (ஒன்றன்கீழ் ஒன்றாக நிரப்பவும்)</div>
+          <div style={{ fontWeight: 'bold', fontSize: '13px', color: '#0f172a', marginBottom: '8px' }}>{tr('📦 பேல் எண்கள் (ஒன்றன்கீழ் ஒன்றாக நிரப்பவும்)', '📦 Bale numbers (fill one below the other)')}</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxWidth: '360px' }}>
             {(bill.baleList as string[]).map((b, i) => (
               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ width: '64px', fontSize: '12px', color: '#475569', fontWeight: 'bold' }}>Bale {i + 1}</span>
-                <input type="text" value={b} onChange={e => setBaleAt(i, e.target.value)} placeholder="Bale No." style={styles.input} />
+                <span style={{ width: '64px', fontSize: '12px', color: '#475569', fontWeight: 'bold' }}>{tr(`பேல் ${i + 1}`, `Bale ${i + 1}`)}</span>
+                <input type="text" value={b} onChange={e => setBaleAt(i, e.target.value)} placeholder={tr('பேல் எண்', 'Bale No.')} style={styles.input} />
               </div>
             ))}
           </div>
@@ -543,9 +555,9 @@ function GRNForm({ masters }: { masters: Masters }) {
       )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', paddingBottom: '8px', borderBottom: '2px solid #f1f5f9', flexWrap: 'wrap', gap: '10px' }}>
-        <h4 style={{ color: '#0f172a', margin: 0 }}>B) Inventory Breakdown (Damage / Short / Return கழிக்கப்படும்)</h4>
+        <h4 style={{ color: '#0f172a', margin: 0 }}>{tr('B) இருப்பு விவரம் (சேதம் / குறைவு / திரும்பல் கழிக்கப்படும்)', 'B) Inventory Breakdown (Damage / Short / Return are deducted)')}</h4>
         <button type="button" onClick={handleAddColorVariant} style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', padding: '6px 12px', borderRadius: '6px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>
-          + Same Item, Another Color
+          {tr('+ அதே பொருள், மற்றொரு நிறம்', '+ Same Item, Another Color')}
         </button>
       </div>
 
@@ -561,52 +573,52 @@ function GRNForm({ masters }: { masters: Masters }) {
           return (
             <div key={idx} style={{ border: '1px solid #cbd5e1', borderRadius: '10px', padding: '14px', background: idx % 2 === 0 ? '#f8fafc' : 'white' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                <strong style={{ color: '#0f172a' }}>Item {idx + 1}</strong>
+                <strong style={{ color: '#0f172a' }}>{tr('பொருள்', 'Item')} {idx + 1}</strong>
                 {items.length > 1 && (
-                  <button type="button" title="Remove" onClick={() => setItems(items.filter((_, i) => i !== idx))} style={{ background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '6px', padding: '4px 10px', cursor: 'pointer', fontWeight: 'bold' }}>✕ நீக்கு</button>
+                  <button type="button" title={tr('நீக்கு', 'Remove')} onClick={() => setItems(items.filter((_, i) => i !== idx))} style={{ background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '6px', padding: '4px 10px', cursor: 'pointer', fontWeight: 'bold' }}>{tr('✕ நீக்கு', '✕ Remove')}</button>
                 )}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
-                {fld('Item *', <SelectNew value={item.itemDetails} onChange={v => handleItemName(idx, v)} options={masters.itemNames} placeholder="-- Item --" newLabel="+ New Item" style={first ? doubtStyle('itemDetails', styles.input) : styles.input} />)}
-                {!isRMG && fld('Quality', tblSelect(item.quality, v => handleItemChange(idx, 'quality', v), masters.qualities, '-- Quality --', '+ New', styles.input))}
-                {!isRMG && fld('Width', tblSelect(item.width, v => handleItemChange(idx, 'width', v), masters.widths, '-- Width --', '+ New', styles.input))}
-                {!isRMG && fld('Fold', tblSelect(item.meterFold, v => handleItemChange(idx, 'meterFold', v), masters.folds, '-- Fold --', '+ New', styles.input))}
-                {isRMG && fld('Size', tblSelect(item.sizeDetails, v => handleItemChange(idx, 'sizeDetails', v), masters.sizes, '-- Size --', '+ New', styles.input))}
-                {fld('Design No', <SelectNew value={item.designNo} onChange={v => handleItemChange(idx, 'designNo', v)} options={masters.designs} placeholder="-- Design --" newLabel="+ New Design" style={first ? doubtStyle('designNo', styles.input) : styles.input} />)}
-                {fld('Color', tblSelect(item.color, v => handleItemChange(idx, 'color', v), masters.colors, '-- Color --', '+ New Color', styles.input))}
-                {fld('Image (Opt)', (
+                {fld(tr('பொருள் *', 'Item *'), <SelectNew value={item.itemDetails} onChange={v => handleItemName(idx, v)} options={masters.itemNames} placeholder={tr('-- பொருள் --', '-- Item --')} newLabel="+ New Item" style={first ? doubtStyle('itemDetails', styles.input) : styles.input} />)}
+                {!isRMG && fld(tr('தரம்', 'Quality'), tblSelect(item.quality, v => handleItemChange(idx, 'quality', v), masters.qualities, tr('-- தரம் --', '-- Quality --'), tr('+ புதிது', '+ New'), styles.input))}
+                {!isRMG && fld(tr('அகலம்', 'Width'), tblSelect(item.width, v => handleItemChange(idx, 'width', v), masters.widths, tr('-- அகலம் --', '-- Width --'), tr('+ புதிது', '+ New'), styles.input))}
+                {!isRMG && fld(tr('ஃபோல்ட்', 'Fold'), tblSelect(item.meterFold, v => handleItemChange(idx, 'meterFold', v), masters.folds, tr('-- ஃபோல்ட் --', '-- Fold --'), tr('+ புதிது', '+ New'), styles.input))}
+                {isRMG && fld(tr('சைஸ்', 'Size'), tblSelect(item.sizeDetails, v => handleItemChange(idx, 'sizeDetails', v), masters.sizes, tr('-- சைஸ் --', '-- Size --'), tr('+ புதிது', '+ New'), styles.input))}
+                {fld(tr('டிசைன் எண்', 'Design No'), <SelectNew value={item.designNo} onChange={v => handleItemChange(idx, 'designNo', v)} options={masters.designs} placeholder={tr('-- டிசைன் --', '-- Design --')} newLabel={tr('+ புதிய டிசைன்', '+ New Design')} style={first ? doubtStyle('designNo', styles.input) : styles.input} />)}
+                {fld(tr('நிறம்', 'Color'), tblSelect(item.color, v => handleItemChange(idx, 'color', v), masters.colors, tr('-- நிறம் --', '-- Color --'), tr('+ புதிய நிறம்', '+ New Color'), styles.input))}
+                {fld(tr('படம் (விருப்பம்)', 'Image (Opt)'), (
                   <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
                     <input type="file" accept="image/*" onChange={e => updateItem(idx, { imageFile: e.target.files ? e.target.files[0] : null })} style={{ width: '150px', fontSize: '11px' }} />
-                    {item.imageFile && <button type="button" onClick={() => setPreview(URL.createObjectURL(item.imageFile))} style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', padding: '3px 6px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer' }}>Preview</button>}
+                    {item.imageFile && <button type="button" onClick={() => setPreview(URL.createObjectURL(item.imageFile))} style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', padding: '3px 6px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer' }}>{tr('முன்னோட்டம்', 'Preview')}</button>}
                   </div>
                 ))}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '10px', marginTop: '10px', alignItems: 'end' }}>
-                {!isJobWork && fld('Rate', (
+                {!isJobWork && fld(tr('விலை', 'Rate'), (
                   <>
                     <input type="number" min="0" step="any" value={item.itemRate} onChange={e => handleItemChange(idx, 'itemRate', e.target.value)} style={{ ...(first ? doubtStyle('itemRate', styles.input) : styles.input), ...(rise ? { borderColor: '#f59e0b', background: '#fffbeb' } : {}) }} />
-                    {rise && <div style={{ fontSize: '10px', color: '#b45309', fontWeight: 'bold', marginTop: '2px' }}>⬆ கடந்த முறை ₹{lastRate}</div>}
+                    {rise && <div style={{ fontSize: '10px', color: '#b45309', fontWeight: 'bold', marginTop: '2px' }}>{tr('⬆ கடந்த முறை', '⬆ Last time')} ₹{lastRate}</div>}
                   </>
                 ))}
-                {!isJobWork && fld('Discount %', <input type="number" min="0" max="100" step="any" placeholder="0" value={item.discount} onChange={e => handleItemChange(idx, 'discount', e.target.value)} style={styles.input} />)}
-                {!isJobWork && fld('GST %', (
+                {!isJobWork && fld(tr('தள்ளுபடி %', 'Discount %'), <input type="number" min="0" max="100" step="any" placeholder="0" value={item.discount} onChange={e => handleItemChange(idx, 'discount', e.target.value)} style={styles.input} />)}
+                {!isJobWork && fld(tr('GST %', 'GST %'), (
                   <select value={item.gstPercentage} onChange={e => handleItemChange(idx, 'gstPercentage', e.target.value)} style={styles.input}>
                     {gstChoices().map(g => <option key={g} value={g}>{g}%</option>)}
                   </select>
                 ))}
-                {fld(isRMG ? 'Total Pcs *' : 'Total Mtr *', (
+                {fld(isRMG ? tr('மொத்த பீஸ் *', 'Total Pcs *') : tr('மொத்த மீட்டர் *', 'Total Mtr *'), (
                   <input type="number" min="0" step="any" value={isRMG ? item.totalPieces : item.totalMeter}
                     onChange={e => handleItemChange(idx, isRMG ? 'totalPieces' : 'totalMeter', e.target.value)}
                     style={first && doubtFields.totalMeter ? doubtStyle('totalMeter', { ...styles.input, border: '1px solid #f59e0b' }) : { ...styles.input, border: '1px solid #3b82f6', background: '#eff6ff' }} />
                 ))}
-                {fld('Damage', <input type="number" min="0" step="any" value={item.damage} onChange={e => handleItemChange(idx, 'damage', e.target.value)} style={styles.input} />)}
-                {fld('Short', <input type="number" min="0" step="any" value={item.shortage} onChange={e => handleItemChange(idx, 'shortage', e.target.value)} style={styles.input} />)}
-                {fld('Return', <input type="number" min="0" step="any" placeholder="Qty" value={item.returnEntry} onChange={e => handleItemChange(idx, 'returnEntry', e.target.value)} style={styles.input} />)}
+                {fld(tr('சேதம்', 'Damage'), <input type="number" min="0" step="any" value={item.damage} onChange={e => handleItemChange(idx, 'damage', e.target.value)} style={styles.input} />)}
+                {fld(tr('குறைவு', 'Short'), <input type="number" min="0" step="any" value={item.shortage} onChange={e => handleItemChange(idx, 'shortage', e.target.value)} style={styles.input} />)}
+                {fld(tr('திரும்பல்', 'Return'), <input type="number" min="0" step="any" placeholder={tr('எண்ணிக்கை', 'Qty')} value={item.returnEntry} onChange={e => handleItemChange(idx, 'returnEntry', e.target.value)} style={styles.input} />)}
               </div>
               <div style={{ display: 'flex', gap: '18px', flexWrap: 'wrap', marginTop: '10px', fontSize: '13px', alignItems: 'center' }}>
-                {!isJobWork && c.discAmt > 0 && <span style={{ color: '#b45309' }}>Discount: <b>− ₹ {money(c.discAmt)}</b> (Net Rate ₹{r3(c.netRate)})</span>}
-                {!isJobWork && <span>Total Value: <b style={{ color: '#334155' }}>₹ {money(c.total)}</b></span>}
-                <span style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '6px', padding: '3px 10px' }}>Net Stock: <b style={{ color: c.net > 0 ? '#059669' : '#ef4444' }}>{r3(c.net)}</b></span>
+                {!isJobWork && c.discAmt > 0 && <span style={{ color: '#b45309' }}>{tr(`தள்ளுபடி:`, `Discount:`)} <b>− ₹ {money(c.discAmt)}</b> {tr(`(நிகர ரேட் ₹${r3(c.netRate)})`, `(Net Rate ₹${r3(c.netRate)})`)}</span>}
+                {!isJobWork && <span>{tr('மொத்த மதிப்பு', 'Total Value')}: <b style={{ color: '#334155' }}>₹ {money(c.total)}</b></span>}
+                <span style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '6px', padding: '3px 10px' }}>{tr(`நிகர ஸ்டாக்:`, `Net Stock:`)} <b style={{ color: c.net > 0 ? '#059669' : '#ef4444' }}>{r3(c.net)}</b></span>
               </div>
             </div>
           );
@@ -614,9 +626,9 @@ function GRNForm({ masters }: { masters: Masters }) {
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '14px', borderRadius: '8px', border: '1px solid #e2e8f0', flexWrap: 'wrap', gap: '12px' }}>
-        <button type="button" onClick={() => setItems([...items, emptyItem()])} style={styles.secondaryBtn}>+ Add Row</button>
-        {!isJobWork && <div style={{ fontSize: '16px', color: '#0f172a' }}>{totalDiscount > 0 && <span style={{ fontSize: '13px', color: '#b45309', marginRight: '12px' }}>Discount − ₹ {money(totalDiscount)}</span>}Grand Total (with GST): <strong style={{ color: '#dc2626' }}>₹ {money(grandTotal)}</strong></div>}
-        <button type="button" onClick={handleSave} disabled={saving} style={styles.successBtn}>{saving ? 'Saving...' : '💾 Save & Update Stock'}</button>
+        <button type="button" onClick={() => setItems([...items, emptyItem()])} style={styles.secondaryBtn}>{tr('+ வரி சேர்', '+ Add Row')}</button>
+        {!isJobWork && <div style={{ fontSize: '16px', color: '#0f172a' }}>{totalDiscount > 0 && <span style={{ fontSize: '13px', color: '#b45309', marginRight: '12px' }}>{tr('தள்ளுபடி', 'Discount')} − ₹ {money(totalDiscount)}</span>}{tr('மொத்தத் தொகை (GST உடன்):', 'Grand Total (with GST):')} <strong style={{ color: '#dc2626' }}>₹ {money(grandTotal)}</strong></div>}
+        <button type="button" onClick={handleSave} disabled={saving} style={styles.successBtn}>{saving ? tr('சேமிக்கிறது...', 'Saving...') : tr('💾 சேமி & இருப்பைப் புதுப்பி', '💾 Save & Update Stock')}</button>
       </div>
 
       {preview && <ImagePreview src={preview} onClose={() => setPreview(null)} />}
@@ -659,7 +671,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
     if (x.includes('trading')) return 'TRADING';
     if (x.includes('endbit')) return 'END_BIT';
     if (x.includes('damage') || x.includes('second')) return 'DAMAGE';
-    if (x.includes('fabric') || x.includes('துணி')) return 'FABRIC';
+    if (x.includes('fabric') || x.includes(tr('துணி', 'Fabric'))) return 'FABRIC';
     if (x.includes('cutpart')) return 'CUTPARTS';
     if (x.includes('qc') || x.includes('check')) return 'QC';
     if (x.includes('pack')) return 'PACKING';
@@ -677,34 +689,34 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
     const photoFor = new Map<number, File>();
     matched.forEach(m => m.targets.forEach(t => photoFor.set(t.i, m.file)));
     setRows(prev => prev.map((r, i) => (photoFor.has(i) ? { ...r, photo: photoFor.get(i)! } : r)));
-    notify(`📷 ${matched.length} Photo பொருந்தின (${photoFor.size} வரிகளுக்கு).${unmatched.length ? ` பொருந்தாதவை: ${unmatched.slice(0, 5).join(', ')}` : ''} Design எண் இல்லாத வரிகளுக்கு Photo சேர்க்க முடியாது.`, unmatched.length ? 'warn' : 'ok');
+    notify(tr(`📷 ${matched.length} படம் பொருந்தின (${photoFor.size} வரிகளுக்கு).${unmatched.length ? ` பொருந்தாதவை: ${unmatched.slice(0, 5).join(', ')}` : ''} டிசைன் எண் இல்லாத வரிகளுக்குப் படம் சேர்க்க முடியாது.`, `📷 ${matched.length} photo(s) matched (for ${photoFor.size} rows).${unmatched.length ? ` Unmatched: ${unmatched.slice(0, 5).join(', ')}` : ''} Photos cannot be added to rows without a Design no.`), unmatched.length ? 'warn' : 'ok');
   };
 
   const downloadTemplate = () => {
     downloadCsv('pommys-opening-stock-template.csv', [
-      ['Stage', 'Stock பிரிவு', 'Model', 'Design', 'Color', 'Color 2', 'Material', 'Fit', 'Size', 'Showroom', 'Qty', 'Rate/Price', 'MRP', 'Batch', 'Local Name'],
-      ['Ready Godown', 'Existing Stock', 'Nighty', 'D-101', 'Red', 'White', 'Cotton', 'Regular', 'M', '', 120, 450, 599, '', ''],
-      ['Ready Godown', 'Main Stock', 'Nighty', 'D-102', 'Assorted', '', 'Cotton', 'Loose', 'L', '', 80, 450, 599, '', ''],
+      ['Stage', tr('ஸ்டாக் பிரிவு', 'Stock section'), 'Model', 'Design', 'Color', 'Color 2', 'Material', 'Fit', 'Size', 'Showroom', 'Qty', 'Rate/Price', 'MRP', 'Batch', 'Local Name'],
+      ['Ready Godown', 'Stock Godown-2', 'Nighty', 'D-101', 'Red', 'White', 'Cotton', 'Regular', 'M', '', 120, 450, 599, '', ''],
+      ['Ready Godown', 'Stock Godown-1', 'Nighty', 'D-102', 'Assorted', '', 'Cotton', 'Loose', 'L', '', 80, 450, 599, '', ''],
       ['Fabric', '', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 250.5, 95, '', '', ''],
       ['WIP', '', 'Kurti', 'K-9', 'Black', '', '', '', '', '', 60, '', '', '', ''],
       ['End Bit', '', 'Cotton Print', 'D-55', 'Green', '', '', '', '', '', 3.5, '', '', '', ''],
       ['Damage', '', 'Nighty', 'D-101', 'Red', '', '', '', '', '', 4, '', '', '', '']
     ]);
-    notify('Template download ஆனது. Stage: Fabric / Cutparts / WIP / QC / Packing / Ready Godown / End Bit / Damage. Stock பிரிவு (Ready Godown-க்கு மட்டும்): Main / Online / Existing / Others.', 'ok');
+    notify(tr('வார்ப்புரு பதிவிறக்கமானது. Stage: Fabric / Cutparts / WIP / QC / Packing / Ready Godown / End Bit / Damage. இருப்புப் பிரிவு (Ready Godown-க்கு மட்டும்): Godown-1 / Online / Godown-2 / Godown-3.', 'Template downloaded. Stage: Fabric / Cutparts / WIP / QC / Packing / Ready Godown / End Bit / Damage. Stock category (Ready Godown only): Godown-1 / Online / Godown-2 / Godown-3.'), 'ok');
   };
 
   /** 'Main' / 'online stock' / 'existing' / 'others' (any spelling) → one of the four Stock பிரிவு names */
   const catFromText = (t: string): StockCat | undefined => {
     const x = t.toLowerCase();
     if (!x) return undefined;
-    return x.includes('main') ? 'Main Stock' : x.includes('online') ? 'Online Stock' : x.includes('exist') ? 'Existing Stock' : x.includes('other') ? 'Others' : undefined;
+    return x.includes('main') || /godown\s*-?\s*1/.test(x) ? 'Main Stock' : x.includes('online') ? 'Online Stock' : x.includes('exist') || /godown\s*-?\s*2/.test(x) ? 'Existing Stock' : x.includes('other') || /godown\s*-?\s*3/.test(x) ? 'Others' : undefined;
   };
 
   const importFile = async (f: File | null) => {
     if (!f) return;
     try {
       const t = await readTableFile(f, parseCsv);
-      if (t.length < 2) return notify('கோப்பில் தரவு இல்லை.', 'err');
+      if (t.length < 2) return notify(tr('கோப்பில் தரவு இல்லை.', 'The file has no data.'), 'err');
       const hi = t.findIndex(r => r.some(c => /qty|quantity|pcs|meter/i.test(c)) && r.some(c => /model|item|variety|design|stage|type/i.test(c)));
       const header = t[hi >= 0 ? hi : 0].map(c => c.toLowerCase());
       const find = (re: RegExp) => header.findIndex(c => re.test(c));
@@ -712,7 +724,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
         stage: (() => { const a = find(/^stage|^type/); return a >= 0 ? a : header.findIndex(c => /stock/.test(c) && !/பிரிவு|categ|division/.test(c)); })(), cat: find(/பிரிவு|categ|division/), model: find(/model|item|variety|name/), design: find(/design/), color: find(/^colou?r$|^colou?r\s*1/), color2: find(/colou?r\s*2|second/), material: find(/material|fabric type|quality/), fit: find(/^fit/), size: find(/^size/),
         showroom: find(/showroom|shop|branch/), qty: find(/qty|quantity|pcs|piece|meter|mtr/), localName: find(/local|nick|short name/), rate: find(/rate|selling|^price/), mrp: find(/mrp/), batch: find(/batch|code|ref/)
       };
-      if (ci.model < 0 || ci.qty < 0) return notify('Model மற்றும் Qty column கோப்பில் தேவை. Template-ஐப் பாருங்கள்.', 'err');
+      if (ci.model < 0 || ci.qty < 0) return notify(tr('கோப்பில் Model மற்றும் Qty நெடுவரிசை தேவை. வார்ப்புருவைப் பாருங்கள்.', 'The file needs Model and Qty columns. See the template.'), 'err');
       const get = (r: string[], i: number) => (i >= 0 ? (r[i] || '').trim() : '');
       const known = masters.showroomNames;
       const imported: OpeningBulkRow[] = [];
@@ -732,10 +744,10 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
         }
         imported.push({ stage, model, designNo: get(r, ci.design), color: get(r, ci.color), color2: get(r, ci.color2), material: get(r, ci.material), fit: get(r, ci.fit), size: get(r, ci.size), qty: String(qty), rate: get(r, ci.rate), mrp: get(r, ci.mrp), showroom, batchCode: get(r, ci.batch), localName: get(r, ci.localName), cat: catFromText(get(r, ci.cat)) });
       });
-      if (imported.length === 0) return notify('இறக்குமதி செய்யக்கூடிய வரிகள் இல்லை (Stage பெயர்கள் சரியா?).', 'err');
+      if (imported.length === 0) return notify(tr('இறக்குமதி செய்யக்கூடிய வரிகள் இல்லை (Stage பெயர்கள் சரியா?).', 'No importable rows (are the Stage names correct?).'), 'err');
       setRows(prev => [...prev.filter(r => num(r.qty) > 0 || r.model.trim()), ...imported]);
       setFormKey(k => k + 1);
-      notify(`✅ ${imported.length} வரிகள் ஏற்றப்பட்டன. கீழே சரிபார்த்து (Photo சேர்த்து) Save செய்யவும்.${skipped ? ` ${skipped} வரி Stage புரியாததால் தவிர்க்கப்பட்டன.` : ''}${showroomRows ? ` 🏬 ${showroomRows} Showroom / Trading வரிகள் தவிர்க்கப்பட்டன — அவற்றை Busy Upload-ல் ஏற்றவும்.` : ''}${noShowroom ? ` ${noShowroom} வரியில் Showroom பொருந்தவில்லை; தேர்வு செய்யவும்.` : ''}`, skipped || noShowroom || showroomRows ? 'warn' : 'ok');
+      notify(tr(`✅ ${imported.length} வரிகள் ஏற்றப்பட்டன. கீழே சரிபார்த்து (படம் சேர்த்து) சேமிக்கவும்.${skipped ? ` ${skipped} வரி Stage புரியாததால் தவிர்க்கப்பட்டன.` : ''}${showroomRows ? ` 🏬 ${showroomRows} ஷோரூம் / டிரேடிங் வரிகள் தவிர்க்கப்பட்டன — அவற்றை Busy Upload-ல் ஏற்றவும்.` : ''}${noShowroom ? ` ${noShowroom} வரியில் ஷோரூம் பொருந்தவில்லை; தேர்வு செய்யவும்.` : ''}`, `✅ ${imported.length} rows loaded. Check below (add photos) and save.${skipped ? ` ${skipped} row(s) skipped — Stage not recognised.` : ''}${showroomRows ? ` 🏬 ${showroomRows} Showroom / Trading row(s) skipped — load them in Busy Upload.` : ''}${noShowroom ? ` ${noShowroom} row(s) had no matching showroom; please select one.` : ''}`), skipped || noShowroom || showroomRows ? 'warn' : 'ok');
     } catch (err: any) {
       notify(errMsg(err), 'err');
     }
@@ -775,7 +787,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
       if (row.size?.trim()) sizeUpdates[batchText] = { [row.size.trim()]: numQty };
     } else if (row.stage === 'READY_SHOWROOM') {
       const chosen = row.showroom.trim();
-      if (!chosen) throw new Error('Showroom Opening Stock-க்கு Showroom தேர்வு செய்யவும் (முதலில் "Ready Stock"-ல் Showroom சேர்க்கவும்).');
+      if (!chosen) throw new Error(tr('ஷோரூம் தொடக்க இருப்புக்கு ஷோரூமைத் தேர்வு செய்யவும் (முதலில் "Ready Stock"-ல் ஷோரூம் சேர்க்கவும்).', 'Select a showroom for Showroom Opening Stock (first add the showroom under "Ready Stock").'));
       const { error } = await supabase.from('pommys_showroom_transfers').insert([{
         challan_no: `OPN-${rnd()}`, transfer_date: today, showroom_name: chosen, batch_code: batchText,
         design_no: designText, color: colorText, model_name: modelText, size_details: row.size?.trim() || 'Opening Stock',
@@ -821,7 +833,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
       const k = [r.stage, norm(r.model), norm(r.designNo), norm(r.color), norm(r.color2), norm(r.size), norm(r.showroom)].join('|');
       seen.set(k, (seen.get(k) || 0) + 1);
     });
-    seen.forEach((n, k) => { if (n > 1) { const [st, m, d, c, , sz] = k.split('|'); out.push(`இந்த Form-லேயே ${n} முறை: ${st} • ${m} ${d} ${c} ${sz}`.trim()); } });
+    seen.forEach((n, k) => { if (n > 1) { const [st, m, d, c, , sz] = k.split('|'); out.push(tr(`இந்தப் படிவத்திலேயே ${n} முறை: ${st} • ${m} ${d} ${c} ${sz}`, `${n} times in this form itself: ${st} • ${m} ${d} ${c} ${sz}`).trim()); } });
     try {
       const need = (st: string) => valid.some(r => r.stage === st);
       const [rs, wip, trf] = await Promise.all([
@@ -833,13 +845,13 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
       valid.forEach(r => {
         const model = norm(r.model), design = norm(r.designNo || '-'), color = norm(colourOf(r));
         if (r.stage === 'READY_GODOWN' && rs.some((x: any) => norm(x.model_name) === model && norm(x.design_no) === design && norm(x.color) === color))
-          out.push(`Godown-ல் ஏற்கனவே Opening உள்ளது: ${r.model} ${r.designNo} ${colourOf(r)}`);
+          out.push(tr(`கிடங்கில் ஏற்கனவே தொடக்க இருப்பு உள்ளது: ${r.model} ${r.designNo} ${colourOf(r)}`, `Opening already exists in the Godown: ${r.model} ${r.designNo} ${colourOf(r)}`));
         if (r.stage === 'READY_SHOWROOM' && trf.some((x: any) => norm(x.model_name) === model && norm(x.design_no) === design && norm(x.color) === color && (!r.showroom || norm(x.showroom_name) === norm(r.showroom))))
-          out.push(`${r.showroom || 'Showroom'}-ல் ஏற்கனவே Opening உள்ளது: ${r.model} ${r.designNo} ${colourOf(r)}`);
+          out.push(tr(`${r.showroom || 'ஷோரூம்'}-ல் ஏற்கனவே தொடக்க இருப்பு உள்ளது: ${r.model} ${r.designNo} ${colourOf(r)}`, `Opening already exists in ${r.showroom || 'Showroom'}: ${r.model} ${r.designNo} ${colourOf(r)}`));
         if (['CUTPARTS', 'WIP', 'QC', 'PACKING'].includes(r.stage)) {
           const status = r.stage === 'CUTPARTS' ? 'Cutting' : r.stage === 'QC' ? 'QC Check' : r.stage === 'PACKING' ? 'Packing' : 'Stitching';
           const label = norm(`${r.model.trim()}${r.designNo.trim() ? ` - ${r.designNo.trim()}` : ''}${colourOf(r) !== '-' ? ` (${colourOf(r)})` : ''}`);
-          if (wip.some((x: any) => x.current_status === status && norm(x.model_name) === label)) out.push(`${status}-ல் ஏற்கனவே Opening உள்ளது: ${r.model} ${r.designNo} ${colourOf(r)}`);
+          if (wip.some((x: any) => x.current_status === status && norm(x.model_name) === label)) out.push(tr(`${status}-ல் ஏற்கனவே தொடக்க இருப்பு உள்ளது: ${r.model} ${r.designNo} ${colourOf(r)}`, `Opening already exists in ${status}: ${r.model} ${r.designNo} ${colourOf(r)}`));
         }
       });
     } catch { /* the check is only a help */ }
@@ -849,13 +861,14 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
   const handleSave = once('GRNModule.tsx:handleSave:839', async (e: FormEvent) => {
     e.preventDefault();
     const valid = rows.filter(r => num(r.qty) > 0);
-    if (valid.length === 0) return notify('குறைந்தது ஒரு வரியில் Qty (> 0) உள்ளிடவும்.', 'err');
+    if (valid.length === 0) return notify(tr('குறைந்தது ஒரு வரியில் எண்ணிக்கை (> 0) உள்ளிடவும்.', 'Enter a quantity (> 0) in at least one row.'), 'err');
     const noModel = valid.find(r => !r.model.trim());
-    if (noModel) return notify('எல்லா வரிகளிலும் Model / Variety தேர்வு செய்யவும்.', 'err');
+    if (noModel) return notify(tr('எல்லா வரிகளிலும் மாடல் / வகையைத் தேர்வு செய்யவும்.', 'Select a Model / Variety in every row.'), 'err');
+    { const frac = valid.find(r => r.stage !== 'FABRIC' && r.stage !== 'END_BIT' && num(r.qty) !== Math.floor(num(r.qty))); if (frac) return notify(tr(`${frac.model}: பீஸ் முழு எண்ணாக இருக்க வேண்டும் (துணி / எண்ட் பிட் மட்டும் தசமம் அனுமதி).`, `${frac.model}: Pcs must be whole numbers (only Fabric / End Bit may have decimals).`), 'err'); }
 
     setSaving(true);
     const dups = await findDuplicates(valid);
-    if (dups.length && !window.confirm(`⚠️ இரட்டிப்பு Opening Entry இருக்கலாம்:\n\n${dups.slice(0, 8).join('\n')}${dups.length > 8 ? `\n… +${dups.length - 8}` : ''}\n\nஆனாலும் Save செய்யவா?`)) { setSaving(false); return; }
+    if (dups.length && !window.confirm(tr(`⚠️ இரட்டிப்பு தொடக்க இருப்புப் பதிவு இருக்கலாம்:\n\n${dups.slice(0, 8).join('\n')}${dups.length > 8 ? `\n… +${dups.length - 8}` : ''}\n\nஆனாலும் சேமிக்கவா?`, `⚠️ Possible duplicate Opening entries:\n\n${dups.slice(0, 8).join('\n')}${dups.length > 8 ? `\n… +${dups.length - 8}` : ''}\n\nSave anyway?`))) { setSaving(false); return; }
     const failed: OpeningBulkRow[] = [];
     let saved = 0, photos = 0, photoFail = 0;
     const localNames: Record<string, string> = {};
@@ -880,19 +893,19 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
       if (readyOnes.length) await saveDesignInfo(readyOnes.map(r => ({ model: r.stage === 'TRADING' ? `Trading: ${r.model.trim()}` : r.model.trim(), design: r.designNo.trim() || '-', material: r.material, fit: r.fit, sizes: r.size, price: num(r.rate), mrp: num(r.mrp), rates: r.size.trim() && (num(r.rate) > 0 || num(r.mrp) > 0) ? { [r.size.trim()]: { price: num(r.rate) || undefined, mrp: num(r.mrp) || undefined } } : undefined })));
     } catch { /* details are optional */ }
     try { await saveBatchNames(localNames); } catch { /* optional */ }
-    try { await saveStockCats(catMap); } catch { notify('Stock பிரிவு சேமிக்க முடியவில்லை (Ready Stock பக்கத்தில் மாற்றலாம்).', 'warn'); }
-    try { if (Object.keys(sizeUpdates).length) await saveSizeUpdates(sizeUpdates); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை (Pcs சேமிக்கப்பட்டுள்ளது).', 'warn'); }
+    try { await saveStockCats(catMap); } catch { notify(tr('இருப்புப் பிரிவு சேமிக்க முடியவில்லை (Ready Stock பக்கத்தில் மாற்றலாம்).', 'Could not save the stock category (you can change it on the Ready Stock page).'), 'warn'); }
+    try { if (Object.keys(sizeUpdates).length) await saveSizeUpdates(sizeUpdates); } catch { notify(tr('சைஸ் விவரம் சேமிக்க முடியவில்லை (பீஸ் சேமிக்கப்பட்டுள்ளது).', 'Could not save size details (the pieces are saved).'), 'warn'); }
     Object.keys(sizeUpdates).forEach(k => delete sizeUpdates[k]);
     if (saved > 0) logAction(`Opening Stock சேமிப்பு: ${saved} வரி`);
     setSaving(false);
 
     if (failed.length === 0) {
-      notify(`✅ ${saved} Stock வரி(கள்) சேமிக்கப்பட்டன!${photos ? ` 📷 ${photos} Photo.` : ''}${photoFail ? ` ⚠️ ${photoFail} Photo ஏறவில்லை (Ready Stock பக்கத்தில் மீண்டும் சேர்க்கலாம்).` : ''}`);
+      notify(tr(`✅ ${saved} இருப்பு வரி(கள்) சேமிக்கப்பட்டன!${photos ? ` 📷 ${photos} படம்.` : ''}${photoFail ? ` ⚠️ ${photoFail} படம் ஏறவில்லை (Ready Stock பக்கத்தில் மீண்டும் சேர்க்கலாம்).` : ''}`, `✅ ${saved} stock row(s) saved!${photos ? ` 📷 ${photos} photo(s).` : ''}${photoFail ? ` ⚠️ ${photoFail} photo(s) failed (add again on the Ready Stock page).` : ''}`));
       setRows([makeEmptyRow()]);
       setFormKey(k => k + 1);
     } else {
       // keep ONLY the failed rows so a second click never saves the good rows twice
-      notify(`${saved} வரி சேமிக்கப்பட்டன; ${failed.length} வரி தோல்வி: ${firstError}`, 'err');
+      notify(tr(`${saved} வரி சேமிக்கப்பட்டன; ${failed.length} வரி தோல்வி: ${firstError}`, `${saved} row(s) saved; ${failed.length} failed: ${firstError}`), 'err');
       setRows(failed);
       setFormKey(k => k + 1);
     }
@@ -903,26 +916,26 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
     <div style={styles.card} key={formKey}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
         <div>
-          <h4 style={{ margin: 0, color: '#0f172a' }}>⚡ Quick Opening Stock</h4>
+          <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`⚡ விரைவு தொடக்க ஸ்டாக்`, `⚡ Quick Opening Stock`)}</h4>
           <div style={{ fontSize: '12px', color: '#475569', marginTop: '3px' }}>
-            Fabric, Cutparts, WIP, QC, Packing, Godown Ready, End Bits, Damage — பல வரிகளை ஒரே நேரத்தில் சேர்த்து Save செய்யலாம். (ஒரு Stock-ஐ ஒரு முறை மட்டும் உள்ளிடவும்.)
+            {tr('Fabric, Cutparts, WIP, QC, Packing, Godown Ready, End Bits, Damage — பல வரிகளை ஒரே நேரத்தில் சேர்த்துச் சேமிக்கலாம். (ஒரு இருப்பை ஒரு முறை மட்டும் உள்ளிடவும்.)', 'Fabric, Cutparts, WIP, QC, Packing, Godown Ready, End Bits, Damage — add many rows and save together. (Enter each stock only once.)')}
           </div>
           <div style={{ fontSize: '12px', color: '#1e40af', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 6, padding: '6px 10px', marginTop: 6 }}>
-            🏬 <b>Showroom Stock</b> இங்கே உள்ளிட வேண்டாம் — Busy Stock Report-ஐ "Busy Stock Upload" menu-வில் Upload செய்யுங்கள். ERP-ல் தயாரான புதிய Item-ஐ "Ready Stock" → Transfer மூலம் அனுப்புங்கள். Showroom Stock-ஐப் பார்க்க / Entry / Edit / Delete செய்ய: "Busy Stock Upload" → "🏬 Showroom Stock" tab.
+            {getLang() === 'ta' ? <>🏬 <b>{tr(`ஷோரூம் இருப்பை`, `Showroom stock`)}</b> {tr(`இங்கே உள்ளிட வேண்டாம் — பிசி இருப்பு அறிக்கையை "பிசி ஸ்டாக் அப்லோடு" பட்டியலில் ஏற்றுங்கள். இஆர்பியில் தயாரான புதிய பொருளை "ரெடி ஸ்டாக்" → டிரான்ஸ்ஃபர் மூலம் அனுப்புங்கள். ஷோரூம் இருப்பைப் பார்க்க / பதிய / திருத்த / நீக்க: "பிசி ஸ்டாக் அப்லோடு" → "🏬 ஷோரூம் ஸ்டாக்" தாவல்.`, `Do not enter here — upload the Busy stock report in the "Busy Stock Upload" list. Send new items made in the ERP via "Ready Stock" → Transfer. To view / add / edit / delete showroom stock: "Busy Stock Upload" → "🏬 Showroom Stock" tab.`)}</> : <>🏬 Do <b>not</b> enter Showroom Stock here — upload the Busy Stock Report under "Busy Stock Upload". Send new items made in the ERP via "Ready Stock" → Transfer. To view / enter / edit / delete Showroom Stock: "Busy Stock Upload" → "🏬 Showroom Stock" tab.</>}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <label style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #6ee7b7', padding: '7px 12px', borderRadius: '6px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>
-            📊 Excel / CSV Upload
+            {tr(`📊 எக்செல் / CSV அப்லோடு`, `📊 Excel / CSV Upload`)}
             <input type="file" accept=".xlsx,.csv,.txt,.tsv,text/csv" style={{ display: 'none' }} onChange={e => { importFile(e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
           </label>
           <label style={{ background: '#fdf4ff', color: '#a21caf', border: '1px solid #e9a8f5', padding: '7px 12px', borderRadius: '6px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>
-            📷 பல Photo ஒரே நேரத்தில்
+            {tr('📷 பல படங்கள் ஒரே நேரத்தில்', '📷 Many photos at once')}
             <input type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={e => { bulkPhotos(e.target.files); e.target.value = ''; }} />
           </label>
-          <button type="button" onClick={downloadTemplate} style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', padding: '7px 12px', borderRadius: '6px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>⬇️ Template</button>
+          <button type="button" onClick={downloadTemplate} style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', padding: '7px 12px', borderRadius: '6px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>{tr(`⬇️ டெம்ப்ளேட்`, `⬇️ Template`)}</button>
         <button type="button" onClick={() => setRows(prev => [...prev, makeEmptyRow()])} style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #93c5fd', padding: '7px 12px', borderRadius: '6px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>
-          + Add Row
+          {tr('+ வரி சேர்', '+ Add Row')}
         </button>
         </div>
       </div>
@@ -938,55 +951,55 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
             return (
               <div key={idx} style={{ border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px', background: idx % 2 === 0 ? '#f8fafc' : 'white' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px', flexWrap: 'wrap' }}>
-                  <strong style={{ color: '#0f172a' }}>வரி {idx + 1}</strong>
+                  <strong style={{ color: '#0f172a' }}>{tr('வரி', 'Row')} {idx + 1}</strong>
                   <div style={{ display: 'flex', gap: '6px' }}>
-                    <button type="button" onClick={() => sameItemNewSize(idx)} title="அதே Item, அடுத்த Size" style={{ background: '#dcfce7', color: '#15803d', border: 'none', borderRadius: '4px', padding: '4px 9px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>+ அடுத்த Size</button>
-                    <button type="button" onClick={() => duplicate(idx)} title="Duplicate row" style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', borderRadius: '4px', padding: '4px 9px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>+Copy</button>
-                    {rows.length > 1 && <button type="button" onClick={() => remove(idx)} style={{ background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '4px', padding: '4px 9px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>✕ நீக்கு</button>}
+                    <button type="button" onClick={() => sameItemNewSize(idx)} title={tr('அதே பொருள், அடுத்த சைஸ்', 'Same item, next size')} style={{ background: '#dcfce7', color: '#15803d', border: 'none', borderRadius: '4px', padding: '4px 9px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>{tr('+ அடுத்த சைஸ்', '+ Next size')}</button>
+                    <button type="button" onClick={() => duplicate(idx)} title={tr('வரியை நகலெடு', 'Duplicate row')} style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', borderRadius: '4px', padding: '4px 9px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>{tr(`+நகல்`, `+Copy`)}</button>
+                    {rows.length > 1 && <button type="button" onClick={() => remove(idx)} style={{ background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: '4px', padding: '4px 9px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}>{tr('✕ நீக்கு', '✕ Remove')}</button>}
                   </div>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
-                  {f('Stock Type / Stage *', (
+                  {f(tr('இருப்பு வகை / நிலை *', 'Stock Type / Stage *'), (
                     <select value={row.stage} onChange={e => change(idx, 'stage', e.target.value)} style={styles.tblInput}>
-                      <option value="FABRIC">Fabric (Meters - Godown)</option>
-                      <option value="CUTPARTS">Cutparts (Pieces)</option>
-                      <option value="WIP">On-Process WIP / Stitching (Pieces)</option>
-                      <option value="QC">QC Check (Pieces)</option>
-                      <option value="PACKING">Packing (Pieces)</option>
-                      <option value="READY_GODOWN">Ready Goods (Central Godown)</option>
-                      <option value="END_BIT">End Bits (Meters)</option>
-                      <option value="DAMAGE">Damage / Seconds (Pieces)</option>
+                      <option value="FABRIC">{tr('துணி (மீட்டர் - கிடங்கு)', 'Fabric (Meters - Godown)')}</option>
+                      <option value="CUTPARTS">{tr('கட்பார்ட்ஸ் (பீஸ்)', 'Cutparts (Pieces)')}</option>
+                      <option value="WIP">{tr('செயல்பாட்டில் WIP / தையல் (பீஸ்)', 'On-Process WIP / Stitching (Pieces)')}</option>
+                      <option value="QC">{tr('QC சோதனை (பீஸ்)', 'QC Check (Pieces)')}</option>
+                      <option value="PACKING">{tr('பேக்கிங் (பீஸ்)', 'Packing (Pieces)')}</option>
+                      <option value="READY_GODOWN">{tr('தயார் பொருட்கள் (மைய கிடங்கு)', 'Ready Goods (Central Godown)')}</option>
+                      <option value="END_BIT">{tr('எண்ட் பிட்ஸ் (மீட்டர்)', 'End Bits (Meters)')}</option>
+                      <option value="DAMAGE">{tr('சேதம் / செகண்ட்ஸ் (பீஸ்)', 'Damage / Seconds (Pieces)')}</option>
                     </select>
                   ))}
-                  {row.stage === 'READY_GODOWN' && f('Stock பிரிவு', <select aria-label="Opening Stock Category" value={row.cat || ''} onChange={e => change(idx, 'cat', e.target.value)} style={styles.tblInput}><option value="">-- தானாக (Opening = Existing) --</option>{STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}</select>)}
-                  {f('Local Name (Opt)', <SelectNew value={row.localName || ''} onChange={v => change(idx, 'localName', v)} options={masters.localNames} placeholder="-- Local Name --" newLabel="+ New Name" style={styles.tblInput} />)}
-                  {f('Model / Variety *', <SelectNew value={row.model} onChange={v => change(idx, 'model', v)} options={isFab ? masters.itemNames : masters.models} placeholder="-- Select --" newLabel="+ New" style={styles.tblInput} />)}
-                  {f('Design (Opt)', <SelectNew value={row.designNo} onChange={v => change(idx, 'designNo', v)} options={row.model.trim() ? masters.designsFor(row.model) : masters.designs} placeholder={row.model.trim() ? '-- இந்த Model-ன் Design --' : '-- Design --'} newLabel="+ New Design" style={styles.tblInput} />)}
-                  {f('Color (Assorted தேர்வு உண்டு)', <SelectNew value={row.color} onChange={v => change(idx, 'color', v)} options={masters.colors} placeholder="-- Color --" newLabel="+ New Color" style={styles.tblInput} />)}
-                  {f('Color 2 (Opt)', <SelectNew value={row.color2 || ''} onChange={v => change(idx, 'color2', v)} options={masters.colors} placeholder="-- 2nd Color --" newLabel="+ New Color" style={styles.tblInput} />)}
-                  {f('Material', <SelectNew value={row.material || ''} onChange={v => change(idx, 'material', v)} options={masters.materials} placeholder="-- Material --" newLabel="+ New" style={styles.tblInput} />)}
-                  {f('Fit', <SelectNew value={row.fit || ''} onChange={v => change(idx, 'fit', v)} options={masters.fits} placeholder="-- Fit --" newLabel="+ New" style={styles.tblInput} />)}
-                  {f('Size', <SelectNew value={row.size || ''} onChange={v => change(idx, 'size', v)} options={masters.sizes} placeholder="-- Size --" newLabel="+ New Size" style={styles.tblInput} />)}
-                  {needsShowroom && f('Showroom', (
+                  {row.stage === 'READY_GODOWN' && f(tr('இருப்புப் பிரிவு', 'Stock Category'), <select aria-label={tr('தொடக்க ஸ்டாக் பிரிவு', 'Opening Stock Category')} value={row.cat || ''} onChange={e => change(idx, 'cat', e.target.value)} style={styles.tblInput}><option value="">{tr('-- தானாக (Opening = Existing) --', '-- Auto (Opening = Existing) --')}</option>{STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}</select>)}
+                  {f(tr('உள்ளூர் பெயர் (விருப்பம்)', 'Local Name (Opt)'), <SelectNew value={row.localName || ''} onChange={v => change(idx, 'localName', v)} options={masters.localNames} placeholder={tr('-- உள்ளூர் பெயர் --', '-- Local Name --')} newLabel={tr('+ புதிய பெயர்', '+ New Name')} style={styles.tblInput} />)}
+                  {f(tr('மாடல் / வகை *', 'Model / Variety *'), <SelectNew value={row.model} onChange={v => change(idx, 'model', v)} options={isFab ? masters.itemNames : masters.models} placeholder={tr('-- தேர்வு --', '-- Select --')} newLabel={tr('+ புதிது', '+ New')} style={styles.tblInput} />)}
+                  {f(tr('டிசைன் (விருப்பம்)', 'Design (Opt)'), <SelectNew value={row.designNo} onChange={v => change(idx, 'designNo', v)} options={row.model.trim() ? masters.designsFor(row.model) : masters.designs} placeholder={row.model.trim() ? tr('-- இந்த மாடலின் டிசைன் --', '-- Design of this model --') : tr('-- டிசைன் --', '-- Design --')} newLabel={tr('+ புதிய டிசைன்', '+ New Design')} style={styles.tblInput} />)}
+                  {f(tr('நிறம் (Assorted தேர்வு உண்டு)', 'Color (Assorted available)'), <SelectNew value={row.color} onChange={v => change(idx, 'color', v)} options={masters.colors} placeholder={tr('-- நிறம் --', '-- Color --')} newLabel={tr('+ புதிய நிறம்', '+ New Color')} style={styles.tblInput} />)}
+                  {f(tr('நிறம் 2 (விருப்பம்)', 'Color 2 (Opt)'), <SelectNew value={row.color2 || ''} onChange={v => change(idx, 'color2', v)} options={masters.colors} placeholder={tr('-- 2-ஆம் நிறம் --', '-- 2nd Color --')} newLabel="+ New Color" style={styles.tblInput} />)}
+                  {f(tr('மெட்டீரியல்', 'Material'), <SelectNew value={row.material || ''} onChange={v => change(idx, 'material', v)} options={masters.materials} placeholder={tr('-- மெட்டீரியல் --', '-- Material --')} newLabel={tr('+ புதிது', '+ New')} style={styles.tblInput} />)}
+                  {f(tr('ஃபிட்', 'Fit'), <SelectNew value={row.fit || ''} onChange={v => change(idx, 'fit', v)} options={masters.fits} placeholder={tr('-- ஃபிட் --', '-- Fit --')} newLabel={tr('+ புதிது', '+ New')} style={styles.tblInput} />)}
+                  {f(tr('சைஸ்', 'Size'), <SelectNew value={row.size || ''} onChange={v => change(idx, 'size', v)} options={masters.sizes} placeholder={tr('-- சைஸ் --', '-- Size --')} newLabel={tr('+ புதிய சைஸ்', '+ New Size')} style={styles.tblInput} />)}
+                  {needsShowroom && f(tr('ஷோரூம்', 'Showroom'), (
                     <select value={row.showroom} onChange={e => change(idx, 'showroom', e.target.value)} style={styles.tblInput}>
-                      <option value="">{isTrading ? 'Central Godown' : '-- Select Showroom --'}</option>
+                      <option value="">{isTrading ? tr('மைய கிடங்கு', 'Central Godown') : tr('-- ஷோரூம் தேர்வு --', '-- Select Showroom --')}</option>
                       {masters.showroomNames.map(sr => <option key={sr} value={sr}>{sr}</option>)}
                     </select>
                   ))}
-                  {f(isReady ? 'Selling Price ₹ (Opt)' : 'Rate ₹ (Opt)', <input type="number" min="0" step="any" placeholder="Optional" value={row.rate} onChange={e => change(idx, 'rate', e.target.value)} style={styles.tblInput} />)}
-                  {f('MRP ₹ (Opt)', <input type="number" min="0" step="any" placeholder="Optional" value={row.mrp || ''} onChange={e => change(idx, 'mrp', e.target.value)} style={styles.tblInput} />)}
-                  {f('Photo', <PhotoPick file={row.photo || null} onChange={ph => setRows(prev => prev.map((r, i) => (i === idx ? { ...r, photo: ph } : r)))} label="📷" size={34} />)}
-                  {f('Qty (Mtr / Pcs) *', <input type="number" min="0" step="any" placeholder="Qty *" value={row.qty} onChange={e => change(idx, 'qty', e.target.value)} style={{ ...styles.tblInput, borderColor: '#059669', background: '#f0fdf4' }} />)}
+                  {f(isReady ? 'Selling Price ₹ (Opt)' : 'Rate ₹ (Opt)', <input type="number" min="0" step="any" placeholder={tr('விருப்பம்', 'Optional')} value={row.rate} onChange={e => change(idx, 'rate', e.target.value)} style={styles.tblInput} />)}
+                  {f(tr('MRP ₹ (விருப்பம்)', 'MRP ₹ (Opt)'), <input type="number" min="0" step="any" placeholder={tr('விருப்பம்', 'Optional')} value={row.mrp || ''} onChange={e => change(idx, 'mrp', e.target.value)} style={styles.tblInput} />)}
+                  {f(tr('படம்', 'Photo'), <PhotoPick file={row.photo || null} onChange={ph => setRows(prev => prev.map((r, i) => (i === idx ? { ...r, photo: ph } : r)))} label="📷" size={34} />)}
+                  {f(tr('எண்ணிக்கை (மீ / பீஸ்) *', 'Qty (Mtr / Pcs) *'), <input type="number" min="0" step="any" placeholder={tr('எண்ணிக்கை *', 'Qty *')} value={row.qty} onChange={e => change(idx, 'qty', e.target.value)} style={{ ...styles.tblInput, borderColor: '#059669', background: '#f0fdf4' }} />)}
                 </div>
-                {row.stage === 'FABRIC' && (row.size || row.material || row.fit || row.mrp || row.localName || row.photo) && <div style={{ fontSize: 11, color: '#b45309', marginTop: 6 }}>ℹ️ Fabric (Meters) வரிக்கு Item, Design, Color, Color 2, Rate, Qty மட்டுமே சேமிக்கப்படும். Size / Material / Fit / MRP / Photo / Local Name இந்த Stage-ல் பதிவாகாது.</div>}
+                {row.stage === 'FABRIC' && (row.size || row.material || row.fit || row.mrp || row.localName || row.photo) && <div style={{ fontSize: 11, color: '#b45309', marginTop: 6 }}>{tr('ℹ️ துணி (மீட்டர்) வரிக்கு பொருள், டிசைன், நிறம், நிறம் 2, விலை, எண்ணிக்கை மட்டுமே சேமிக்கப்படும். சைஸ் / மெட்டீரியல் / ஃபிட் / MRP / படம் / உள்ளூர் பெயர் இந்த நிலையில் பதிவாகாது.', 'ℹ️ For a Fabric (Meters) row only Item, Design, Color, Color 2, Rate and Qty are saved. Size / Material / Fit / MRP / Photo / Local Name are not recorded at this stage.')}</div>}
               </div>
             );
           })}
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          <button type="button" onClick={() => setRows(prev => [...prev, makeEmptyRow()])} style={styles.secondaryBtn}>+ Add Another Variety / Row</button>
-          <button type="submit" disabled={saving} style={styles.successBtn}>{saving ? 'Saving...' : `💾 Save All (${rows.length} Row(s))`}</button>
+          <button type="button" onClick={() => setRows(prev => [...prev, makeEmptyRow()])} style={styles.secondaryBtn}>{tr('+ மற்றொரு வகை / வரி சேர்', '+ Add Another Variety / Row')}</button>
+          <button type="submit" disabled={saving} style={styles.successBtn}>{saving ? tr('சேமிக்கிறது...', 'Saving...') : tr(`💾 அனைத்தும் சேமி (${rows.length} வரி)`, `💾 Save All (${rows.length} Row(s))`)}</button>
         </div>
       </form>
     </div>

@@ -9,6 +9,7 @@ import { sortSizes, NO_SIZE } from '../lib/sizeLedger';
 import { addToCart, inCartQty, useCart } from '../lib/orderCart';
 import { SwatchChips } from '../components/GallerySlots';
 import { Loading, notify, styles } from '../components/ui';
+import { tr } from '../lib/i18n';
 
 const STAGE_ICON: Record<string, string> = { Cutting: '✂️', Stitching: '🧵', 'QC Check': '🔍', Packing: '📦' };
 
@@ -36,7 +37,7 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
         const [d, o, s] = await Promise.all([loadOrderStock('WIP'), loadOrders(), loadSlipsAll()]);
         setData(d); setBooked(wipBooked(o, s));
         loadModelPhotos().then(p => setPhotoOf(() => p.photoOf)).catch(() => { /* photos optional */ });
-      } catch (e: any) { setErr('On Process Stock ஏற்ற முடியவில்லை: ' + errMsg(e)); }
+      } catch (e: any) { setErr(tr('ஆன் புராசஸ் ஸ்டாக்கை ஏற்ற முடியவில்லை: ', 'Could not load On Process Stock: ') + errMsg(e)); }
     })();
   }, []);
 
@@ -64,12 +65,12 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
 
   const add = (c: (typeof cards)[number]) => {
     const items = Array.from(c.sizes.entries()).map(([size, z]) => ({ size, want: Math.floor(Number(qty[`${c.model}|${c.design}|${size}`]) || 0), cap: free(c.model, c.design, size, z.total) })).filter(x => x.want > 0);
-    if (items.length === 0) return notify('Size-க்கு Pcs உள்ளிடவும்.', 'err');
+    if (items.length === 0) return notify(tr('சைஸுக்கு பீஸ் உள்ளிடவும்.', 'Enter Pcs for the size.'), 'err');
     const over = items.find(x => x.want > x.cap);
-    if (over) return notify(`${c.label} ${over.size}: இப்போது பதிவு செய்யக்கூடியது ${hideQty ? 'அவ்வளவு இல்லை' : over.cap + ' Pcs மட்டுமே'}.`, 'err');
+    if (over) return notify(tr(`${c.label} ${over.size}: இப்போது பதிவு செய்யக்கூடியது ${hideQty ? tr('அவ்வளவு இல்லை', 'not that many') : over.cap + tr(' பீஸ் மட்டுமே', ' Pcs only')}.`, `${c.label} ${over.size}: what can be entered now is ${hideQty ? tr('அவ்வளவு இல்லை', 'not that many') : over.cap + tr(' பீஸ் மட்டுமே', ' Pcs only')}.`), 'err');
     addToCart(items.map(x => ({ model: c.model, design: c.design, size: x.size, qty: x.want, cat: '', src: 'WIP' as const })));
     setQty(p => { const n = { ...p }; items.forEach(x => delete n[`${c.model}|${c.design}|${x.size}`]); return n; });
-    notify(`🛒 ${c.label}: ${items.reduce((a, x) => a + x.want, 0)} Pcs (On Process) Cart-ல் சேர்க்கப்பட்டது.`);
+    notify(tr(`🛒 ${c.label}: ${items.reduce((a, x) => a + x.want, 0)} பீஸ் (ஆன் புராசஸ்) கார்ட்டில் சேர்க்கப்பட்டது.`, `🛒 ${c.label}: ${items.reduce((a, x) => a + x.want, 0)} Pcs (On Process) added to Cart.`));
   };
 
   if (err) return <div style={{ color: '#b91c1c' }}>{err}</div>;
@@ -94,7 +95,7 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
     const sizes = (Array.from(c.sizes.entries()) as [string, { total: number; info: any; stages: Map<string, number> }][]).sort((a, b) => sortSizes(a[0], b[0]));
     const photo = c.image
       ? <img src={c.image} alt={c.design} loading="lazy" onClick={() => setZoom(c.image)} style={{ width: '100%', aspectRatio: '3 / 4', maxHeight: row ? 220 : view === 'slide' ? '70vh' : 320, objectFit: 'cover', objectPosition: 'center top', borderRadius: 10, cursor: 'zoom-in', background: '#f1f5f9', display: 'block', marginBottom: 8 }} />
-      : <div style={{ height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f1f5f9', color: '#94a3b8', fontSize: 12, borderRadius: 10, marginBottom: 8 }}>No Photo</div>;
+      : <div style={{ height: 90, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f1f5f9', color: '#94a3b8', fontSize: 12, borderRadius: 10, marginBottom: 8 }}>{tr(`படம் இல்லை`, `No Photo`)}</div>;
     const body = (
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontWeight: 'bold', color: '#0f172a' }}>{c.label}</div>
@@ -103,11 +104,11 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
         {c.swatches.length > 0 && <div style={{ marginBottom: 6 }}><SwatchChips swatches={c.swatches} size={30} /></div>}
         {(c.material || c.fit) && <div style={{ fontSize: 11, color: '#475569' }}>{c.material ? `Material: ${c.material}` : ''}{c.fit ? ` • Fit: ${c.fit}` : ''}</div>}
         <div style={{ margin: '6px 0', padding: '6px 8px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, fontSize: 12 }}>
-          <div style={{ fontWeight: 800, color: '#c2410c', marginBottom: 2 }}>🏭 Process</div>
-          {(Array.from(c.stageQty.entries()) as [string, number][]).map(([st, n]) => <div key={st} style={{ display: 'flex', justifyContent: 'space-between' }}><span>{STAGE_ICON[st] || '⚙️'} {st}</span>{!hideQty && <b>{n} Pcs</b>}</div>)}
+          <div style={{ fontWeight: 800, color: '#c2410c', marginBottom: 2 }}>{tr(`🏭 புராசஸ்`, `🏭 Process`)}</div>
+          {(Array.from(c.stageQty.entries()) as [string, number][]).map(([st, n]) => <div key={st} style={{ display: 'flex', justifyContent: 'space-between' }}><span>{STAGE_ICON[st] || '⚙️'} {st}</span>{!hideQty && <b>{tr(`${n} பீஸ்`, `${n} Pcs`)}</b>}</div>)}
         </div>
         <table style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
-          <thead><tr style={{ background: '#fff7ed', textAlign: 'center' }}><th style={{ padding: 4, textAlign: 'left' }}>Size</th>{!hideQty && <th>வரும்</th>}<th>Process</th><th>{kind === 'INDENT' ? 'MRP' : 'Rate'}</th><th>Order</th></tr></thead>
+          <thead><tr style={{ background: '#fff7ed', textAlign: 'center' }}><th style={{ padding: 4, textAlign: 'left' }}>{tr(`சைஸ்`, `Size`)}</th>{!hideQty && <th>{tr(`வரும்`, `arrives`)}</th>}<th>{tr(`புராசஸ்`, `Process`)}</th><th>{kind === 'INDENT' ? 'MRP' : 'Rate'}</th><th>{tr(`ஆர்டர்`, `Order`)}</th></tr></thead>
           <tbody>{sizes.map(([sz, z]) => {
             const f = free(c.model, c.design, sz, z.total);
             const rt = rateFor(z.info, sz);
@@ -126,7 +127,7 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
               </tr>);
           })}</tbody>
         </table>
-        <button type="button" onClick={() => add(c)} style={{ ...styles.primaryBtn, width: '100%', marginTop: 8, background: '#ea580c' }}>🛒 Add to Cart (On Process)</button>
+        <button type="button" onClick={() => add(c)} style={{ ...styles.primaryBtn, width: '100%', marginTop: 8, background: '#ea580c' }}>{tr(`🛒 கார்ட்டில் சேர் (ஆன் புராசஸ்)`, `🛒 Add to Cart (On Process)`)}</button>
       </div>
     );
     return (
@@ -140,39 +141,39 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
   return (
     <div>
       <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#9a3412', marginBottom: 10 }}>
-        🏭 இவை இன்னும் தயாரிப்பில் உள்ள Pieces. இங்கு Order செய்தால் <b>Booked</b> ஆகும்; Stock வந்தபின் Office Slip போடும். (15 நாளுக்கு மேல் ஆனால் எச்சரிக்கை வரும்.)
+        {tr(`🏭 இவை இன்னும் தயாரிப்பில் உள்ள பீஸ்கள். இங்கு ஆர்டர் செய்தால்`, `🏭 These are pieces still in production. If you order here`)} <b>{tr(`புக் ஆனவை`, `Booked`)}</b> {tr(`ஆகும்; ஸ்டாக் வந்தபின் ஆபீஸ் ஸ்லிப் போடும். (15 நாளுக்கு மேல் ஆனால் எச்சரிக்கை வரும்.)`, `it will be pending; the Office will make the slip once stock arrives. (A warning appears after 15 days.)`)}
       </div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-        <input type="text" aria-label="On Process Search" placeholder="🔍 Model / Design தேடுக..." value={q} onChange={e => { setQ(e.target.value); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: 260 }} />
-        <span style={{ fontSize: 12, color: '#64748b' }}>{shown.length} Design(s)</span>
+        <input type="text" aria-label={tr('ஆன் புராசஸ் தேடல்', 'On Process Search')} placeholder={tr('🔍 மாடல் / டிசைன் தேடுக...', '🔍 Search Model / Design...')} value={q} onChange={e => { setQ(e.target.value); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: 260 }} />
+        <span style={{ fontSize: 12, color: '#64748b' }}>{tr(`${shown.length} டிசைன்(கள்)`, `${shown.length} Design(s)`)}</span>
         {vbtn('grid', '▦ Grid')}{vbtn('slide', '🎞️ Slide')}{vbtn('list', '☰ List')}
-        {inCart > 0 && <button type="button" onClick={onOpenCart} style={{ ...styles.primaryBtn, background: '#0f766e' }}>🛒 Cart திற ({inCart} Pcs On Process)</button>}
+        {inCart > 0 && <button type="button" onClick={onOpenCart} style={{ ...styles.primaryBtn, background: '#0f766e' }}>{tr(`🛒 கார்ட் திற (${inCart} பீஸ் ஆன் புராசஸ்)`, `🛒 Open Cart (${inCart} Pcs On Process)`)}</button>}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, marginBottom: 10 }}>
-        <span style={{ fontSize: 12, fontWeight: 700 }}>🔎 Filter:</span>
-        <select aria-label="Product Filter" value={fProd} onChange={e => { setFProd(e.target.value); setSlideIdx(0); }} style={sel}><option value="">Product (All)</option>{uniq(c => [c.model]).map(v => <option key={v} value={v}>{v}</option>)}</select>
-        <select aria-label="Design Filter" value={fDesign} onChange={e => { setFDesign(e.target.value); setSlideIdx(0); }} style={sel}><option value="">Design (All)</option>{uniq(c => [c.design]).map(v => <option key={v} value={v}>{v}</option>)}</select>
-        <select aria-label="Material Filter" value={fMat} onChange={e => { setFMat(e.target.value); setSlideIdx(0); }} style={sel}><option value="">Material (All)</option>{uniq(c => [c.material]).map(v => <option key={v} value={v}>{v}</option>)}</select>
-        <select aria-label="Fit Filter" value={fFit} onChange={e => { setFFit(e.target.value); setSlideIdx(0); }} style={sel}><option value="">Fit (All)</option>{uniq(c => [c.fit]).map(v => <option key={v} value={v}>{v}</option>)}</select>
-        <select aria-label="Size Filter" value={fSize} onChange={e => { setFSize(e.target.value); setSlideIdx(0); }} style={sel}><option value="">Size (All)</option>{sizeOpts.map(v => <option key={v} value={v}>{v === NO_SIZE ? '—' : v}</option>)}</select>
-        <select aria-label="Rate Sort" value={sort} onChange={e => { setSort(e.target.value as any); setSlideIdx(0); }} style={sel}><option value="">Sort (இல்லை)</option><option value="low">{kind === 'INDENT' ? 'MRP' : 'Rate'}: குறைவு → அதிகம்</option><option value="high">{kind === 'INDENT' ? 'MRP' : 'Rate'}: அதிகம் → குறைவு</option>{!hideQty && <option value="stock">Stock: அதிகம் → குறைவு</option>}</select>
+        <span style={{ fontSize: 12, fontWeight: 700 }}>{tr(`🔎 வடிகட்டி:`, `🔎 Filter:`)}</span>
+        <select aria-label={tr('பொருள் வடிகட்டி', 'Product Filter')} value={fProd} onChange={e => { setFProd(e.target.value); setSlideIdx(0); }} style={sel}><option value="">{tr(`பொருள் (எல்லாம்)`, `Product (All)`)}</option>{uniq(c => [c.model]).map(v => <option key={v} value={v}>{v}</option>)}</select>
+        <select aria-label={tr('டிசைன் வடிகட்டி', 'Design Filter')} value={fDesign} onChange={e => { setFDesign(e.target.value); setSlideIdx(0); }} style={sel}><option value="">{tr(`டிசைன் (எல்லாம்)`, `Design (All)`)}</option>{uniq(c => [c.design]).map(v => <option key={v} value={v}>{v}</option>)}</select>
+        <select aria-label={tr('மெட்டீரியல் வடிகட்டி', 'Material Filter')} value={fMat} onChange={e => { setFMat(e.target.value); setSlideIdx(0); }} style={sel}><option value="">{tr(`மெட்டீரியல் (எல்லாம்)`, `Material (All)`)}</option>{uniq(c => [c.material]).map(v => <option key={v} value={v}>{v}</option>)}</select>
+        <select aria-label={tr('ஃபிட் வடிகட்டி', 'Fit Filter')} value={fFit} onChange={e => { setFFit(e.target.value); setSlideIdx(0); }} style={sel}><option value="">{tr(`ஃபிட் (எல்லாம்)`, `Fit (All)`)}</option>{uniq(c => [c.fit]).map(v => <option key={v} value={v}>{v}</option>)}</select>
+        <select aria-label={tr('சைஸ் வடிகட்டி', 'Size Filter')} value={fSize} onChange={e => { setFSize(e.target.value); setSlideIdx(0); }} style={sel}><option value="">{tr(`சைஸ் (எல்லாம்)`, `Size (All)`)}</option>{sizeOpts.map(v => <option key={v} value={v}>{v === NO_SIZE ? '—' : v}</option>)}</select>
+        <select aria-label={tr('ரேட் வரிசை', 'Rate Sort')} value={sort} onChange={e => { setSort(e.target.value as any); setSlideIdx(0); }} style={sel}><option value="">{tr(`வரிசை (இல்லை)`, `Sort (none)`)}</option><option value="low">{kind === 'INDENT' ? 'MRP' : 'Rate'}: குறைவு → அதிகம்</option><option value="high">{kind === 'INDENT' ? 'MRP' : 'Rate'}: அதிகம் → குறைவு</option>{!hideQty && <option value="stock">{tr(`ஸ்டாக்: அதிகம் → குறைவு`, `Stock: high → low`)}</option>}</select>
       </div>
       {!hideQty && shown.length > 0 && (
         <div style={{ padding: '10px 12px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, marginBottom: 10, fontSize: 13 }}>
-          🏭 <b>மொத்தம் Production-ல்: <span style={{ fontSize: 20, color: '#c2410c' }}>{grand} Pcs</span></b> <span style={{ color: '#64748b' }}>{shown.length} Design(s)</span>
+          🏭 <b>{tr(`மொத்தம் புரொடக்ஷனில்:`, `Total in Production:`)} <span style={{ fontSize: 20, color: '#c2410c' }}>{tr(`${grand} பீஸ்`, `${grand} Pcs`)}</span></b> <span style={{ color: '#64748b' }}>{tr(`${shown.length} டிசைன்(கள்)`, `${shown.length} Design(s)`)}</span>
           <div style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 12 }}>Size வாரி: {(Array.from(sizeTotals.entries()) as [string, number][]).sort((a, b) => sortSizes(a[0], b[0])).map(([sz, n]) => <span key={sz} style={{ background: 'white', border: '1px solid #fed7aa', borderRadius: 12, padding: '1px 10px', fontWeight: 700 }}>{sz === NO_SIZE ? '—' : sz}: {n}</span>)}</div>
         </div>
       )}
       {zoom && <div onClick={() => setZoom('')} style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'zoom-out' }}><img src={zoom} alt="" style={{ maxWidth: '94vw', maxHeight: '92vh', objectFit: 'contain' }} /></div>}
-      {shown.length === 0 ? <div style={{ padding: 16, textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: 10 }}>பொருந்தும் Pieces எதுவும் Production-ல் இல்லை.</div>
+      {shown.length === 0 ? <div style={{ padding: 16, textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: 10 }}>{tr(`பொருந்தும் பீஸ் எதுவும் புரொடக்ஷனில் இல்லை.`, `No matching pieces in Production.`)}</div>
         : view === 'grid' ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>{shown.map(c => renderCard(c, false))}</div>
         : view === 'list' ? <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{shown.map(c => renderCard(c, true))}</div>
         : (
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <button type="button" disabled={idx <= 0} onClick={() => setSlideIdx(idx - 1)} style={styles.secondaryBtn}>◀ முந்தையது</button>
+              <button type="button" disabled={idx <= 0} onClick={() => setSlideIdx(idx - 1)} style={styles.secondaryBtn}>{tr(`◀ முந்தையது`, `◀ Previous`)}</button>
               <b style={{ fontSize: 13 }}>{idx + 1} / {shown.length}</b>
-              <button type="button" disabled={idx >= shown.length - 1} onClick={() => setSlideIdx(idx + 1)} style={styles.secondaryBtn}>அடுத்தது ▶</button>
+              <button type="button" disabled={idx >= shown.length - 1} onClick={() => setSlideIdx(idx + 1)} style={styles.secondaryBtn}>{tr(`அடுத்தது ▶`, `Next ▶`)}</button>
             </div>
             <div style={{ maxWidth: 560, margin: '0 auto' }}>{renderCard(shown[idx], false)}</div>
           </div>

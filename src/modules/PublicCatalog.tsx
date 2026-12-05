@@ -5,6 +5,7 @@ import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE, type SizeMa
 import { loadModelPhotos, loadBatchMeta } from '../lib/batchMeta';
 import { loadDesignMaster, designLookup, rateFor, type Swatch } from '../lib/masterStore';
 import { loadStockCats, catOf, type StockCat } from '../lib/stockCat';
+import { tr } from '../lib/i18n';
 
 /**
  * Public catalog page (no login) – opened from the link that Salesman / Customer Catalog sends on WhatsApp.
@@ -81,7 +82,7 @@ export default function PublicCatalog() {
         if (single) list = list.filter(c => !qDesign || c.design.toLowerCase() === qDesign.trim().toLowerCase());
         list.sort((a, b) => (a.model + a.design).localeCompare(b.model + b.design));
         setCards(list);
-      } catch (err: any) { setError('Catalog load தோல்வி: ' + errMsg(err)); }
+      } catch (err: any) { setError(tr('கேட்டலாக்கை ஏற்ற முடியவில்லை: ', 'Could not load Catalog: ') + errMsg(err)); }
     })();
   }, [qModel, qDesign, qList]);
 
@@ -89,19 +90,19 @@ export default function PublicCatalog() {
   return (
     <div style={{ maxWidth: 760, margin: '0 auto', padding: 12, fontFamily: 'system-ui, sans-serif', background: '#f1f5f9', minHeight: '100vh' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-        <img src={POMMYS_LOGO_URL} alt="Pommys" style={{ height: 40, borderRadius: 6 }} />
-        <b style={{ fontSize: 18, color: '#0f172a' }}>Pommys Collection</b>
+        <img src={POMMYS_LOGO_URL} alt={tr('Pommys', 'Pommys')} style={{ height: 40, borderRadius: 6 }} />
+        <b style={{ fontSize: 18, color: '#0f172a' }}>{tr(`Pommys Collection`, `Pommys Collection`)}</b>
       </div>
       {error && <div style={{ ...box, color: '#b91c1c' }}>{error}</div>}
-      {!cards && !error && <div style={{ ...box, color: '#64748b', fontWeight: 'bold' }}>⏳ Loading...</div>}
-      {cards && cards.length === 0 && <div style={{ ...box, color: '#64748b' }}>இந்த Design தற்போது Stock-ல் இல்லை.</div>}
+      {!cards && !error && <div style={{ ...box, color: '#64748b', fontWeight: 'bold' }}>{tr(`⏳ ஏற்றுகிறது...`, `⏳ Loading...`)}</div>}
+      {cards && cards.length === 0 && <div style={{ ...box, color: '#64748b' }}>{tr(`இந்த டிசைன் தற்போது ஸ்டாக்கில் இல்லை.`, `This design is not in stock at present.`)}</div>}
       {cards && cards.map(c => {
         const sizes = Array.from(new Set([...Array.from(c.sizeStock.keys()), ...Object.keys(c.rateInfo?.rates || {})])).sort(sortSizes);
         const total = Array.from(c.sizeStock.values()).reduce((a, b) => a + b, 0) || Array.from(c.colors.values()).reduce((a, b) => a + b, 0);
         return (
           <div key={c.model + c.design} style={box}>
             <div style={{ fontSize: 17, fontWeight: 'bold', color: '#0f172a' }}>{c.model}</div>
-            <div style={{ fontSize: 13, color: '#475569', marginBottom: 8 }}>Design: <b>{c.design}</b>{c.material ? ` • ${c.material}` : ''}{c.fit ? ` • ${c.fit}` : ''}</div>
+            <div style={{ fontSize: 13, color: '#475569', marginBottom: 8 }}>{tr(`டிசைன்:`, `Design:`)} <b>{c.design}</b>{c.material ? ` • ${c.material}` : ''}{c.fit ? ` • ${c.fit}` : ''}</div>
             {c.photos.length > 0 && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, marginBottom: 10 }}>
                 {c.photos.map((u, i) => <img key={u + i} src={u} alt={`${c.model} ${i + 1}`} loading="lazy" onClick={() => setZoom(u)} style={{ width: '100%', aspectRatio: '3 / 4', objectFit: 'cover', objectPosition: 'center top', borderRadius: 8, cursor: 'zoom-in' }} />)}
@@ -130,7 +131,7 @@ export default function PublicCatalog() {
               </table>
             )}
             <div style={{ marginTop: 8, fontSize: 13, color: '#334155' }}>
-              <b>மொத்த Stock: {total} Pcs</b>
+              <b>{tr(`மொத்த ஸ்டாக்: ${total} பீஸ்`, `Total stock: ${total} Pcs`)}</b>
               {c.colors.size > 0 && <div style={{ marginTop: 4 }}>Colours: {Array.from(c.colors.entries()).map(([k, v]) => `${k === '-' ? 'Stock' : k} (${v})`).join(' • ')}</div>}
             </div>
           </div>);

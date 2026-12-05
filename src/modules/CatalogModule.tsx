@@ -17,6 +17,7 @@ import { catalogLink, catalogListLink } from './PublicCatalog';
 import { ErrorBanner, Loading, Modal, notify, styles } from '../components/ui';
 import { addToCart, inCartQty, useCart } from '../lib/orderCart';
 import { loadReserved } from '../lib/orderStock';
+import { tr } from '../lib/i18n';
 
 function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; hideStockQty: boolean }) {
   const [designs, setDesigns] = useState<any[]>([]);
@@ -44,7 +45,7 @@ function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; 
         });
         setDesigns(Array.from(map.values()).reverse());
       } catch (err: any) {
-        setError('Catalog load தோல்வி: ' + errMsg(err));
+        setError(tr('கேட்டலாக்கை ஏற்ற முடியவில்லை: ', 'Could not load Catalog: ') + errMsg(err));
       } finally {
         setLoading(false);
       }
@@ -64,24 +65,24 @@ function FabricCatalog({ hideCostRate, hideStockQty }: { hideCostRate: boolean; 
     <div>
       {error && <div style={{ marginBottom: '12px' }}><ErrorBanner message={error} /></div>}
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px', alignItems: 'center' }}>
-        <input type="text" placeholder="🔍 Design / Item தேடுக..." value={search} onChange={e => setSearch(e.target.value)} style={{ ...styles.input, maxWidth: '260px' }} />
+        <input type="text" placeholder={tr('🔍 டிசைன் / பொருள் தேடுக...', '🔍 Search Design / Item...')} value={search} onChange={e => setSearch(e.target.value)} style={{ ...styles.input, maxWidth: '260px' }} />
         <select value={color} onChange={e => setColor(e.target.value)} style={{ ...styles.input, maxWidth: '180px' }}>
-          <option value="">All Colors</option>
+          <option value="">{tr(`எல்லா நிறங்களும்`, `All Colors`)}</option>
           {colors.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
         <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 'bold', color: '#475569', cursor: 'pointer' }}>
-          <input type="checkbox" checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)} /> In Stock மட்டும்
+          <input type="checkbox" checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)} /> {tr(`ஸ்டாக்கில் உள்ளவை மட்டும்`, `In stock only`)}
         </label>
-        <span style={{ fontSize: '12px', color: '#64748b' }}>{shown.length} Design(s)</span>
+        <span style={{ fontSize: '12px', color: '#64748b' }}>{tr(`${shown.length} டிசைன்(கள்)`, `${shown.length} Design(s)`)}</span>
       </div>
       {loading ? <Loading /> : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '14px' }}>
-          {shown.length === 0 ? <p style={{ color: '#64748b' }}>Catalog-ல் Design எதுவும் இல்லை.</p> : shown.map((d, i) => (
+          {shown.length === 0 ? <p style={{ color: '#64748b' }}>{tr(`கேட்டலாக்கில் டிசைன் எதுவும் இல்லை.`, `No designs in the Catalog.`)}</p> : shown.map((d, i) => (
             <div key={i} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', background: '#f8fafc' }}>
               {d.image_url ? (
                 <img src={d.image_url} alt={d.design_no || 'Design'} loading="lazy" style={{ width: '100%', height: '160px', objectFit: 'cover', objectPosition: 'center top', borderRadius: '6px', marginBottom: '10px' }} />
               ) : (
-                <div style={{ height: '160px', background: '#e2e8f0', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px', color: '#64748b', fontSize: '12px' }}>No Image</div>
+                <div style={{ height: '160px', background: '#e2e8f0', borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px', color: '#64748b', fontSize: '12px' }}>{tr(`படம் இல்லை`, `No Image`)}</div>
               )}
               <div style={{ fontWeight: 'bold', color: '#0f172a' }}>Design: {d.design_no || '-'}</div>
               <div style={{ fontSize: '12px', color: '#475569' }}>Item: {d.item_name || '-'}{d.color && d.color !== '-' ? ` | Color: ${d.color}` : ''}</div>
@@ -105,7 +106,7 @@ interface GarmentCard { model: string; design: string; image: string; colorCount
 function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly = false, hideMrp = false }: { hideStockQty: boolean; canEdit: boolean; cartKind?: 'order' | 'indent'; onOpenCart?: () => void; mrpOnly?: boolean; hideMrp?: boolean }) {
   const cart = useCart();
   const [reserved, setReserved] = useState<Map<string, number>>(new Map()); // Ready pieces promised to booked (On Process) orders
-  useEffect(() => { if (cartKind) loadReserved().then(setReserved); }, [cartKind]);
+  useEffect(() => { if (cartKind) loadReserved().then(setReserved).catch(() => undefined); }, [cartKind]);
   const [qtyIn, setQtyIn] = useState<Record<string, Record<string, string>>>({}); // `${model}|${design}` → size → typed Pcs
   const [raw, setRaw] = useState<any>(null);
   // Godown division shown: Main Stock first; 'ALL' = every division + Showroom (customers always see ALL)
@@ -127,16 +128,16 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   const uploadForBatch = async (code: string, file: File | null) => {
     if (!file) return;
     setBatchBusy(code);
-    try { await uploadBatchPhoto(code, file); notify(`📷 ${code} Photo சேமிக்கப்பட்டது.`, 'ok'); setReloadKey(k => k + 1); }
-    catch (e: any) { notify('Photo ஏறவில்லை: ' + errMsg(e), 'err'); } finally { setBatchBusy(''); }
+    try { await uploadBatchPhoto(code, file); notify(tr(`📷 ${code} படம் சேமிக்கப்பட்டது.`, `📷 ${code} photo saved.`), 'ok'); setReloadKey(k => k + 1); }
+    catch (e: any) { notify(tr('படம் ஏறவில்லை: ', 'Photo did not upload: ') + errMsg(e), 'err'); } finally { setBatchBusy(''); }
   };
   const [localBusy, setLocalBusy] = useState('');
   const [noPhotoOnly, setNoPhotoOnly] = useState(false);
   const uploadForLocal = async (name: string, file: File | null) => {
     if (!file || !name) return;
     setLocalBusy(name);
-    try { await uploadLocalPhoto(name, file); notify(`📷 ${name} Photo சேமிக்கப்பட்டது.`, 'ok'); setReloadKey(k => k + 1); }
-    catch (e: any) { notify('Photo ஏறவில்லை: ' + errMsg(e), 'err'); } finally { setLocalBusy(''); }
+    try { await uploadLocalPhoto(name, file); notify(tr(`📷 ${name} படம் சேமிக்கப்பட்டது.`, `📷 ${name} photo saved.`), 'ok'); setReloadKey(k => k + 1); }
+    catch (e: any) { notify(tr('படம் ஏறவில்லை: ', 'Photo did not upload: ') + errMsg(e), 'err'); } finally { setLocalBusy(''); }
   };
   const [view, setView] = useState<'grid' | 'slide' | 'list'>('grid');
   const [slideIdx, setSlideIdx] = useState(0);
@@ -167,7 +168,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         const [ledger, cutSizes] = await Promise.all([loadSizeLedger().catch(() => ({} as Record<string, SizeMap>)), loadCutSizes().catch(() => ({} as Record<string, SizeMap>))]);
         setRaw({ readyRows, transfers, photos, meta, dm, bnames, ledger, cutSizes, cats });
       } catch (err: any) {
-        setError('Catalog load தோல்வி: ' + errMsg(err));
+        setError(tr('கேட்டலாக்கை ஏற்ற முடியவில்லை: ', 'Could not load Catalog: ') + errMsg(err));
       } finally {
         setLoading(false);
       }
@@ -281,7 +282,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   /** one barcode label per size (Code 128 = MODEL-DESIGN-SIZE) */
   const printSizeLabels = (card: GarmentCard) => {
     const sizes = visSizes(card).filter(sz => sz !== NO_SIZE);
-    if (sizes.length === 0) return notify('இந்த Design-க்கு Size விவரம் இல்லை.', 'err');
+    if (sizes.length === 0) return notify(tr('இந்த டிசைனுக்கு சைஸ் விவரம் இல்லை.', 'This design has no size details.'), 'err');
     const w = window.open('', '_blank'); if (!w) return;
     const esc = (x: any) => String(x ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] as string));
     const ascii = (x: string) => x.replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, '-');
@@ -318,7 +319,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
       });
       out.push('');
     });
-    out.push(`மொத்தம் ${picked.length} Design(s)`);
+    out.push(tr(`மொத்தம் ${picked.length} டிசைன்(கள்)`, `Total ${picked.length} design(s)`));
     return out.join('\n');
   };
   const openWaPanel = () => { setWaText(buildMsg(waRate, waMrp, waMeta)); setWaOpen(true); };
@@ -363,46 +364,46 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   const addCard = (card: GarmentCard) => {
     const k = card.ckey; const q = qtyIn[k] || {};
     const items = visSizes(card).map(sz => ({ sz, n: Math.floor(Number(q[sz]) || 0) })).filter(x => x.n > 0);
-    if (items.length === 0) return notify('ஏதேனும் ஒரு Size-க்கு Order Pcs உள்ளிடவும்.', 'err');
-    for (const x of items) { const have = Math.max(0, (card.sizeStock.get(x.sz)?.godown || 0) - resOf(card, x.sz)); const used = inCartQty(cart, card.model, card.design, x.sz, catF === 'ALL' ? '' : catF, undefined, card.name); if (x.n + used > have) return notify(`Size ${x.sz}: Stock ${have} Pcs மட்டுமே (Cart-ல் ${used}).`, 'err'); }
+    if (items.length === 0) return notify(tr('ஏதேனும் ஒரு சைஸுக்கு ஆர்டர் பீஸ் உள்ளிடவும்.', 'Enter order Pcs for at least one size.'), 'err');
+    for (const x of items) { const have = Math.max(0, (card.sizeStock.get(x.sz)?.godown || 0) - resOf(card, x.sz)); const used = inCartQty(cart, card.model, card.design, x.sz, catF === 'ALL' ? '' : catF, undefined, card.name); if (x.n + used > have) return notify(tr(`சைஸ் ${x.sz}: ஸ்டாக் ${have} பீஸ் மட்டுமே (கார்ட்டில் ${used}).`, `Size ${x.sz}: only ${have} Pcs in stock (${used} in Cart).`), 'err'); }
     addToCart(items.map(x => ({ model: card.model, design: card.design, size: x.sz, qty: x.n, cat: catF === 'ALL' ? '' : catF, nm: card.name })));
     setQtyIn(p => ({ ...p, [k]: {} }));
-    notify(`🛒 ${items.reduce((t, x) => t + x.n, 0)} Pcs Cart-ல் சேர்க்கப்பட்டது.`);
+    notify(tr(`🛒 ${items.reduce((t, x) => t + x.n, 0)} பீஸ் கார்ட்டில் சேர்க்கப்பட்டது.`, `🛒 ${items.reduce((t, x) => t + x.n, 0)} Pcs added to Cart.`));
   };
   const renderCard = (card: GarmentCard, lines: ColorLine[], big = false) => {
     const sizes = visSizes(card);
     const zi = zoomItemsOf(card);
     return (
       <div key={card.ckey} style={{ border: '1px solid #e5e7eb', borderRadius: '14px', padding: '12px', background: 'white', boxShadow: '0 2px 10px rgba(15,23,42,0.08)' }}>
-        {!cartKind && <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: waSel.has(keyOf(card)) ? '#166534' : '#475569', marginBottom: 6, cursor: 'pointer' }}><input type="checkbox" aria-label={`தேர்வு ${card.model} ${card.design}`} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /> 📲 அனுப்ப தேர்வு</label>}
+        {!cartKind && <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: waSel.has(keyOf(card)) ? '#166534' : '#475569', marginBottom: 6, cursor: 'pointer' }}><input type="checkbox" aria-label={tr(`தேர்வு ${card.model} ${card.design}`, `Select ${card.model} ${card.design}`)} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /> {tr(`📲 அனுப்ப தேர்வு`, `📲 Select to send`)}</label>}
         <div style={big ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px', alignItems: 'start' } : undefined}>
         <div>
         {(() => {
           const tot = fSize ? sizePcs(card, fSize) : totalOf(lines);
-          const badge = hideStockQty ? null : tot <= 0 ? { t: 'Sold Out', bg: '#dc2626' } : tot <= 10 ? { t: `குறைவு • ${tot}`, bg: '#f59e0b' } : null;
+          const badge = hideStockQty ? null : tot <= 0 ? { t: 'Sold Out', bg: '#dc2626' } : tot <= 10 ? { t: tr(`குறைவு • ${tot}`, `Low • ${tot}`), bg: '#f59e0b' } : null;
           return (
             <div style={{ position: 'relative', marginBottom: '10px' }}>
               {card.image ? (
                 <img src={card.image} alt={card.design} loading="lazy" onClick={() => openZoom(card, 0)} style={{ width: '100%', aspectRatio: '3 / 4', maxHeight: big ? '78vh' : '420px', objectFit: 'cover', objectPosition: 'center top', borderRadius: '10px', cursor: 'zoom-in', background: '#f1f5f9', display: 'block' }} />
               ) : (
-                <div style={{ aspectRatio: '3 / 4', background: '#e2e8f0', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontSize: '12px' }}>No Photo</div>
+                <div style={{ aspectRatio: '3 / 4', background: '#e2e8f0', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b', fontSize: '12px' }}>{tr(`படம் இல்லை`, `No Photo`)}</div>
               )}
               {badge && <span style={{ position: 'absolute', right: 8, top: 8, background: badge.bg, color: 'white', borderRadius: 6, padding: '3px 9px', fontWeight: 700, fontSize: 11 }}>{badge.t}</span>}
-              {card.colorCount > 1 && <span style={{ position: 'absolute', left: 8, top: 8, background: 'rgba(255,255,255,0.92)', color: '#334155', borderRadius: 6, padding: '3px 8px', fontWeight: 700, fontSize: 11 }}>🎨 {card.colorCount} Colours</span>}
+              {card.colorCount > 1 && <span style={{ position: 'absolute', left: 8, top: 8, background: 'rgba(255,255,255,0.92)', color: '#334155', borderRadius: 6, padding: '3px 8px', fontWeight: 700, fontSize: 11 }}>{tr(`🎨 ${card.colorCount} நிறங்கள்`, `🎨 ${card.colorCount} Colours`)}</span>}
             </div>
           );
         })()}
         {!hideStockQty && card.name && (
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', margin: '-2px 0 8px', fontSize: 11 }}>
             <label style={{ fontWeight: 700, color: '#0369a1', cursor: localBusy === card.name ? 'wait' : 'pointer' }}>
-              {localBusy === card.name ? '⏳ ஏற்றுகிறது...' : '📷 Photo எடு'}
+              {localBusy === card.name ? tr('⏳ ஏற்றுகிறது...', '⏳ Loading...') : tr('📷 படம் எடு', '📷 Take photo')}
               <input type="file" accept="image/*" capture="environment" disabled={localBusy === card.name} aria-label={`Camera photo ${card.name}`} style={{ display: 'none' }} onChange={e => { uploadForLocal(card.name, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
             </label>
             <label style={{ fontWeight: 700, color: '#0369a1', cursor: localBusy === card.name ? 'wait' : 'pointer' }}>
-              🖼️ {card.image ? 'Gallery-ல் மாற்று' : 'Gallery'}
+              🖼️ {card.image ? tr('கேலரியில் மாற்று', 'Change from gallery') : 'Gallery'}
               <input type="file" accept="image/*" disabled={localBusy === card.name} aria-label={`Photo ${card.name}`} style={{ display: 'none' }} onChange={e => { uploadForLocal(card.name, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
             </label>
-            <span style={{ color: '#64748b' }}>({card.name}-க்கான Photo)</span>
+            <span style={{ color: '#64748b' }}>{tr(`(${card.name}-க்கான படம்)`, `(Photo for ${card.name})`)}</span>
           </div>
         )}
         {card.photos.length > 1 && (
@@ -414,25 +415,25 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         </div>
         <div>
         <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '17px', letterSpacing: '0.2px' }}>{card.model}</div>
-        <div style={{ fontSize: '13px', color: '#475569', marginBottom: '4px' }}>Design: <b>{card.design}</b></div>
+        <div style={{ fontSize: '13px', color: '#475569', marginBottom: '4px' }}>{tr(`டிசைன்:`, `Design:`)} <b>{card.design}</b></div>
         <div style={{ fontSize: '12px', color: '#334155', marginBottom: '8px', lineHeight: 1.6 }}>
-          {!hideStockQty && card.names.size > 0 && <div>Local Name: <b style={{ color: '#6d28d9', fontSize: '14px' }}>{Array.from(card.names).slice(0, 2).join(', ')}{card.names.size > 2 ? ` +${card.names.size - 2}` : ''}</b>{card.batchInfo.size > 1 && <span style={{ color: '#64748b' }}> • {card.batchInfo.size} Batch</span>}</div>}
-          {card.material && <div>Material: <b>{card.material}</b></div>}
-          {card.fit && <div>Fit: <b>{card.fit}</b></div>}
-          {sizes.length === 0 && card.sizes && <div>Size: <b>{card.sizes}</b></div>}
-          {sizes.length === 0 && (mrpOnly ? card.mrp > 0 : card.price > 0) && <div>{!mrpOnly && <>Price: <b style={{ color: '#b91c1c' }}>₹{card.price}</b>{card.mrp > 0 && !hideMrp && ' • '}</>}{card.mrp > 0 && !hideMrp && <>MRP: <b>₹{card.mrp}</b></>}</div>}
+          {!hideStockQty && card.names.size > 0 && <div>{tr(`லோக்கல் பெயர்:`, `Local Name:`)} <b style={{ color: '#6d28d9', fontSize: '14px' }}>{Array.from(card.names).slice(0, 2).join(', ')}{card.names.size > 2 ? ` +${card.names.size - 2}` : ''}</b>{card.batchInfo.size > 1 && <span style={{ color: '#64748b' }}> {tr(`• ${card.batchInfo.size} பேட்ச்`, `• ${card.batchInfo.size} Batch`)}</span>}</div>}
+          {card.material && <div>{tr(`மெட்டீரியல்:`, `Material:`)} <b>{card.material}</b></div>}
+          {card.fit && <div>{tr(`ஃபிட்:`, `Fit:`)} <b>{card.fit}</b></div>}
+          {sizes.length === 0 && card.sizes && <div>{tr(`சைஸ்:`, `Size:`)} <b>{card.sizes}</b></div>}
+          {sizes.length === 0 && (mrpOnly ? card.mrp > 0 : card.price > 0) && <div>{!mrpOnly && <>{tr(`விலை:`, `Price:`)} <b style={{ color: '#b91c1c' }}>₹{card.price}</b>{card.mrp > 0 && !hideMrp && ' • '}</>}{card.mrp > 0 && !hideMrp && <>{tr(`எம்ஆர்பி:`, `MRP:`)} <b>₹{card.mrp}</b></>}</div>}
         </div>
         {sizes.length > 0 && (
           <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden', marginBottom: 10, background: 'white' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
               <thead>
                 <tr style={{ background: 'linear-gradient(90deg,#0f172a,#334155)', color: 'white' }}>
-                  <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 600 }}>Size</th>
-                  {!hideStockQty && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Qty</th>}
-                  {hideStockQty && cartKind && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Stock</th>}
-                  {!mrpOnly && <th style={{ padding: '7px 8px', fontWeight: 600 }}>Rate</th>}
-                  {(mrpOnly || (!cartKind && !hideMrp)) && <th style={{ padding: '7px 8px', fontWeight: 600 }}>MRP</th>}
-                  {cartKind && <th style={{ padding: '7px 8px', fontWeight: 600, background: '#0f766e' }}>Order</th>}
+                  <th style={{ padding: '7px 10px', textAlign: 'left', fontWeight: 600 }}>{tr(`சைஸ்`, `Size`)}</th>
+                  {!hideStockQty && <th style={{ padding: '7px 8px', fontWeight: 600 }}>{tr(`எண்ணிக்கை`, `Qty`)}</th>}
+                  {hideStockQty && cartKind && <th style={{ padding: '7px 8px', fontWeight: 600 }}>{tr(`ஸ்டாக்`, `Stock`)}</th>}
+                  {!mrpOnly && <th style={{ padding: '7px 8px', fontWeight: 600 }}>{tr(`ரேட்`, `Rate`)}</th>}
+                  {(mrpOnly || (!cartKind && !hideMrp)) && <th style={{ padding: '7px 8px', fontWeight: 600 }}>{tr(`எம்ஆர்பி`, `MRP`)}</th>}
+                  {cartKind && <th style={{ padding: '7px 8px', fontWeight: 600, background: '#0f766e' }}>{tr(`ஆர்டர்`, `Order`)}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -447,7 +448,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                       {(mrpOnly || (!cartKind && !hideMrp)) && <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>}
                       {cartKind && <td style={{ padding: '4px 6px' }}>
                         {(() => { const free = Math.max(0, st.godown - resOf(card, sz) - inCartQty(cart, card.model, card.design, sz, catF === 'ALL' ? '' : catF, undefined, card.name)); return (
-                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={st.godown <= 0 ? 'Stock இல்லை' : free < st.godown ? `Cart-ல் ஏற்கனவே ${st.godown - free} Pcs உள்ளது` : ''} placeholder={free <= 0 ? (st.godown > 0 ? 'Cart' : '—') : '0'} value={(qtyIn[card.ckey] || {})[sz] || ''}
+                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={st.godown <= 0 ? tr('ஸ்டாக் இல்லை', 'No stock') : free < st.godown ? tr(`கார்ட்டில் ஏற்கனவே ${st.godown - free} பீஸ் உள்ளது`, `${st.godown - free} Pcs already in Cart`) : ''} placeholder={free <= 0 ? (st.godown > 0 ? 'Cart' : '—') : '0'} value={(qtyIn[card.ckey] || {})[sz] || ''}
                           onChange={e => { const v = e.target.value; const k = card.ckey; setQtyIn(p => ({ ...p, [k]: { ...(p[k] || {}), [sz]: v === '' ? '' : String(Math.min(free, Math.max(0, Math.floor(Number(v) || 0)))) } })); }}
                           style={{ ...styles.tblInput, width: 70, textAlign: 'center', border: '2px solid #5eead4' }} />); })()}
                       </td>}
@@ -466,18 +467,18 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                 <div key={code} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', borderTop: '1px dashed #e9d5ff', paddingTop: 6 }}>
                   {bi.photo
                     ? <img src={bi.photo} alt={code} loading="lazy" onClick={() => setZoom({ items: [{ src: bi.photo, label: `${code}${bi.name ? ' — ' + bi.name : ''}` }], start: 0 })} style={{ width: 46, height: 58, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, border: '1px solid #cbd5e1', cursor: 'zoom-in', flex: 'none' }} />
-                    : <div style={{ width: 46, height: 58, borderRadius: 6, background: '#e2e8f0', color: '#64748b', fontSize: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', flex: 'none' }}>No Photo</div>}
+                    : <div style={{ width: 46, height: 58, borderRadius: 6, background: '#e2e8f0', color: '#64748b', fontSize: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', flex: 'none' }}>{tr(`படம் இல்லை`, `No Photo`)}</div>}
                   <div style={{ flex: 1, minWidth: 0, fontSize: 12 }}>
                     <div><b style={{ color: '#6d28d9' }}>{bi.name || code}</b>{bi.name && <span style={{ color: '#64748b' }}> • {code}</span>}</div>
                     <div style={{ color: '#334155' }}>{Object.keys(bi.sizes).filter(k => !fSize || k === fSize).sort(sortSizes).map(k => `${k === NO_SIZE ? 'Pcs' : k} ${bi.sizes[k]}`).join(' • ')}</div>
                     {!card.name && (
                     <div style={{ display: 'flex', gap: 10, marginTop: 3, flexWrap: 'wrap' }}>
                       <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', cursor: batchBusy === code ? 'wait' : 'pointer' }}>
-                        {batchBusy === code ? '⏳ ஏற்றுகிறது...' : '📷 Photo எடு'}
+                        {batchBusy === code ? tr('⏳ ஏற்றுகிறது...', '⏳ Loading...') : tr('📷 படம் எடு', '📷 Take photo')}
                         <input type="file" accept="image/*" capture="environment" disabled={batchBusy === code} aria-label={`Camera photo ${code}`} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
                       </label>
                       <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', cursor: batchBusy === code ? 'wait' : 'pointer' }}>
-                        🖼️ {bi.photo ? 'Gallery-ல் மாற்று' : 'Gallery'}
+                        🖼️ {bi.photo ? tr('கேலரியில் மாற்று', 'Change from gallery') : 'Gallery'}
                         <input type="file" accept="image/*" disabled={batchBusy === code} aria-label={`Photo ${code}`} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
                       </label>
                     </div>
@@ -494,9 +495,9 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           return <button type="button" aria-label={`Add to Cart ${card.model} ${card.design}`} disabled={n <= 0} onClick={() => addCard(card)} style={{ ...styles.primaryBtn, width: '100%', padding: '8px', fontSize: '13px', marginTop: '8px', background: n > 0 ? '#0f766e' : '#94a3b8' }}>🛒 Add to Cart{n > 0 ? ` (${n} Pcs)` : ''}</button>;
         })()}
         {!cartKind && <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
-          <button type="button" onClick={() => shareCard(card, lines)} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>📲 WhatsApp-ல் பகிர்</button>
-          {canEdit && sizes.length > 0 && <button type="button" title="Size வாரி Barcode Label" onClick={() => printSizeLabels(card)} style={{ ...styles.secondaryBtn, padding: '6px 8px', fontSize: '12px' }}>🏷️</button>}
-          {canEdit && <button type="button" onClick={() => setEditing({ model: card.model, design: card.design })} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px' }}>🖼️ Photo Edit / Delete</button>}
+          <button type="button" onClick={() => shareCard(card, lines)} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>{tr(`📲 வாட்ஸ்அப்பில் பகிர்`, `📲 Share on WhatsApp`)}</button>
+          {canEdit && sizes.length > 0 && <button type="button" title={tr('சைஸ் வாரி பார்கோடு லேபிள்', 'Size-wise barcode label')} onClick={() => printSizeLabels(card)} style={{ ...styles.secondaryBtn, padding: '6px 8px', fontSize: '12px' }}>🏷️</button>}
+          {canEdit && <button type="button" onClick={() => setEditing({ model: card.model, design: card.design })} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px' }}>{tr(`🖼️ படம் திருத்து / நீக்கு`, `🖼️ Photo Edit / Delete`)}</button>}
         </div>}
         </div>
         </div>
@@ -546,14 +547,14 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
       {cartKind && cart.length > 0 && (
         <div style={{ position: 'sticky', top: 0, zIndex: 30, marginBottom: 10, background: '#0f766e', color: 'white', borderRadius: 10, padding: '10px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', boxShadow: '0 4px 14px rgba(0,0,0,.2)' }}>
           <b>🛒 Cart: {new Set(cart.map(l => `${l.model}|${l.design}`)).size} Items • {cart.reduce((t, l) => t + l.qty, 0)} Pcs</b>
-          <button type="button" aria-label="Open Cart" onClick={() => onOpenCart && onOpenCart()} style={{ background: 'white', color: '#0f766e', border: 'none', borderRadius: 8, padding: '7px 16px', fontWeight: 'bold', cursor: 'pointer' }}>{cartKind === 'indent' ? 'Cart திற → Indent Form' : 'Cart திற → Order Form'}</button>
+          <button type="button" aria-label={tr('கார்ட் திற', 'Open Cart')} onClick={() => onOpenCart && onOpenCart()} style={{ background: 'white', color: '#0f766e', border: 'none', borderRadius: 8, padding: '7px 16px', fontWeight: 'bold', cursor: 'pointer' }}>{cartKind === 'indent' ? tr('கார்ட் திற → இண்டென்ட் படிவம்', 'Open Cart → Indent Form') : tr('கார்ட் திற → ஆர்டர் படிவம்', 'Open Cart → Order Form')}</button>
         </div>
       )}
       {!hideStockQty && raw && (() => {
         const pcsIn = (c: string) => raw.readyRows.filter((r: any) => catOf(raw.cats, String(r.batch_code || '')) === c).reduce((a: number, r: any) => a + Math.floor(num(r.ready_pieces)), 0);
         const allPcs = raw.readyRows.filter((r: any) => !cartKind || catOf(raw.cats, String(r.batch_code || '')) !== 'Online Stock').reduce((a: number, r: any) => a + Math.floor(num(r.ready_pieces)), 0);
         // Order Form (Salesman / Customer): wholesale only — no Online Stock, no Showroom Stock
-        const tabs: { k: string; t: string; n: number }[] = [...STOCK_CATS.filter(c => !cartKind || c !== 'Online Stock').map(c => ({ k: c as string, t: catLabel(c), n: pcsIn(c) })), { k: 'ALL', t: cartKind ? 'எல்லாம் (Godown 1+2+3)' : 'எல்லாம் + Showroom', n: allPcs }];
+        const tabs: { k: string; t: string; n: number }[] = [...STOCK_CATS.filter(c => !cartKind || c !== 'Online Stock').map(c => ({ k: c as string, t: catLabel(c), n: pcsIn(c) })), { k: 'ALL', t: cartKind ? tr('எல்லாம் (கோடவுன் 1+2+3)', 'All (Godown 1+2+3)') : tr('எல்லாம் + ஷோரூம்', 'All + Showroom'), n: allPcs }];
         return (
           <div style={{ marginBottom: '12px' }}>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -563,59 +564,59 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                   {x.k === 'ALL' ? '🏬 ' : '🏭 '}{x.t} ({x.n})
                 </button>))}
             </div>
-            <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{catF === 'ALL' ? (cartKind ? 'Stock Godown-1, 2, 3 சேர்த்துக் காட்டுகிறது.' : 'எல்லா Godown பிரிவும் + Showroom Stock சேர்த்துக் காட்டுகிறது.') : pcsIn(catF) === 0 ? `${catLabel(catF)}-ல் Stock இல்லை — மற்ற பிரிவு tab-களைப் பார்க்கவும். (Stock பிரிவை Ready Stock பக்கத்தில் மாற்றலாம்.)` : `${catLabel(catF)} Stock மட்டும்${cartKind ? '.' : ' (Showroom Stock சேர்க்கப்படவில்லை — அதற்கு "எல்லாம் + Showroom" tab).'}`}</div>
+            <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{catF === 'ALL' ? (cartKind ? tr('ஸ்டாக் கோடவுன்-1, 2, 3 சேர்த்துக் காட்டுகிறது.', 'Stock shows Godown-1, 2 and 3 combined.') : tr('எல்லா கோடவுன் பிரிவும் + ஷோரூம் ஸ்டாக் சேர்த்துக் காட்டுகிறது.', 'Shows all Godown sections + Showroom stock combined.')) : pcsIn(catF) === 0 ? tr(`${catLabel(catF)}-ல் ஸ்டாக் இல்லை — மற்ற பிரிவு டேப்களைப் பார்க்கவும். (ஸ்டாக் பிரிவை ரெடி ஸ்டாக் பக்கத்தில் மாற்றலாம்.)`, `No stock in ${catLabel(catF)} — check the other section tabs. (The stock section can be changed on the Ready Stock page.)`) : tr(`${catLabel(catF)} ஸ்டாக் மட்டும்${cartKind ? '.' : tr(' (ஷோரூம் ஸ்டாக் சேர்க்கப்படவில்லை — அதற்கு "எல்லாம் + ஷோரூம்" டேப்).', ' (Showroom stock is not included — use the "All + Showroom" tab for that).')}`, `${catLabel(catF)} stock only${cartKind ? '.' : tr(' (ஷோரூம் ஸ்டாக் சேர்க்கப்படவில்லை — அதற்கு "எல்லாம் + ஷோரூம்" டேப்).', ' (Showroom stock is not included — use the "All + Showroom" tab for that).')}`)}</div>
           </div>);
       })()}
       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '16px', alignItems: 'center' }}>
-        <input type="text" placeholder={hideStockQty ? '🔍 Model / Design தேடுக...' : '🔍 Model / Design / Local Name தேடுக...'} value={search} onChange={e => setSearch(e.target.value)} style={{ ...styles.input, maxWidth: '260px' }} />
+        <input type="text" placeholder={hideStockQty ? tr('🔍 மாடல் / டிசைன் தேடுக...', '🔍 Search Model / Design...') : tr('🔍 மாடல் / டிசைன் / லோக்கல் பெயர் தேடுக...', '🔍 Search Model / Design / Local Name...')} value={search} onChange={e => setSearch(e.target.value)} style={{ ...styles.input, maxWidth: '260px' }} />
         <select value={color} onChange={e => setColor(e.target.value)} style={{ ...styles.input, maxWidth: '180px' }}>
-          <option value="">All Colors</option>
+          <option value="">{tr(`எல்லா நிறங்களும்`, `All Colors`)}</option>
           {allColors.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
         <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 'bold', color: '#475569', cursor: 'pointer' }}>
-          <input type="checkbox" checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)} /> In Stock மட்டும்
+          <input type="checkbox" checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)} /> {tr(`ஸ்டாக்கில் உள்ளவை மட்டும்`, `In stock only`)}
         </label>
         {!hideStockQty && !cartKind && (
           <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 'bold', color: noPhotoOnly ? '#b45309' : '#475569', cursor: 'pointer' }}>
             <input type="checkbox" checked={noPhotoOnly} onChange={e => setNoPhotoOnly(e.target.checked)} /> 📷 Photo இல்லாத Local Name ({cards.filter(c => c.name && !c.image).length})
           </label>
         )}
-<span style={{ fontSize: '12px', color: '#64748b' }}>{shown.length} Card(s)</span>
+<span style={{ fontSize: '12px', color: '#64748b' }}>{tr(`${shown.length} கார்டு(கள்)`, `${shown.length} Card(s)`)}</span>
         <div style={{ display: 'flex', gap: '4px' }}>
           {([['grid', '▦ Grid'], ['slide', '🎞️ Slide'], ['list', '☰ List']] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => { setView(k); setSlideIdx(0); setFilterOpen(k !== 'slide'); }} style={{ ...styles.secondaryBtn, padding: '6px 12px', background: view === k ? '#1e293b' : '#e2e8f0', color: view === k ? 'white' : '#475569' }}>{l}</button>
           ))}
         </div>
-        {canEdit && <label style={{ fontSize: '12px', color: '#475569' }}>🏷️ Label/Size <input type="number" min="1" max="50" value={labelCopies} onChange={e => setLabelCopies(e.target.value)} style={{ ...styles.input, width: '56px', display: 'inline-block' }} /></label>}
+        {canEdit && <label style={{ fontSize: '12px', color: '#475569' }}>{tr(`🏷️ லேபிள்/சைஸ்`, `🏷️ Label/Size`)} <input type="number" min="1" max="50" value={labelCopies} onChange={e => setLabelCopies(e.target.value)} style={{ ...styles.input, width: '56px', display: 'inline-block' }} /></label>}
         {!cartKind && <>
-          <button type="button" onClick={() => setWaSel(prev => { const n = new Set(prev); shown.forEach(x => n.add(keyOf(x.card))); return n; })} disabled={shown.length === 0} style={styles.secondaryBtn}>☑ தெரிவதை எல்லாம் தேர்வு</button>
-          {waSel.size > 0 && <button type="button" onClick={() => setWaSel(new Set())} style={styles.secondaryBtn}>✖ தேர்வு நீக்கு</button>}
-          <button type="button" onClick={openWaPanel} disabled={waSel.size === 0} style={{ ...styles.primaryBtn, background: waSel.size ? '#16a34a' : undefined }}>📲 தேர்ந்தவை ({waSel.size}) — விலையுடன் அனுப்பு</button>
+          <button type="button" onClick={() => setWaSel(prev => { const n = new Set(prev); shown.forEach(x => n.add(keyOf(x.card))); return n; })} disabled={shown.length === 0} style={styles.secondaryBtn}>{tr(`☑ தெரிவதை எல்லாம் தேர்வு`, `☑ Select everything shown`)}</button>
+          {waSel.size > 0 && <button type="button" onClick={() => setWaSel(new Set())} style={styles.secondaryBtn}>{tr(`✖ தேர்வு நீக்கு`, `✖ Clear selection`)}</button>}
+          <button type="button" onClick={openWaPanel} disabled={waSel.size === 0} style={{ ...styles.primaryBtn, background: waSel.size ? '#16a34a' : undefined }}>{tr(`📲 தேர்ந்தவை (${waSel.size}) — விலையுடன் அனுப்பு`, `📲 Selected (${waSel.size}) — send with price`)}</button>
         </>}
-        <button type="button" onClick={shareAll} disabled={shown.length === 0} style={{ ...styles.secondaryBtn, marginLeft: 'auto', background: '#dcfce7', color: '#166534' }}>📲 இந்த List-ஐ WhatsApp-ல் பகிர்</button>
-        <button type="button" onClick={printSheet} disabled={shown.length === 0} style={styles.secondaryBtn}>🖨️ Print / PDF</button>
+        <button type="button" onClick={shareAll} disabled={shown.length === 0} style={{ ...styles.secondaryBtn, marginLeft: 'auto', background: '#dcfce7', color: '#166534' }}>{tr(`📲 இந்தப் பட்டியலை வாட்ஸ்அப்பில் பகிர்`, `📲 Share this list on WhatsApp`)}</button>
+        <button type="button" onClick={printSheet} disabled={shown.length === 0} style={styles.secondaryBtn}>{tr(`🖨️ பிரிண்ட் / PDF`, `🖨️ Print / PDF`)}</button>
       </div>
       {!filterOpen && (
         <div style={{ marginBottom: 12 }}>
-          <button type="button" onClick={() => setFilterOpen(true)} style={{ ...styles.secondaryBtn, padding: '6px 14px', fontSize: 13 }}>🔎 Filter / Sort காட்டு {anyFilter ? '● (தேர்ந்தவை உள்ளன)' : ''}</button>
+          <button type="button" onClick={() => setFilterOpen(true)} style={{ ...styles.secondaryBtn, padding: '6px 14px', fontSize: 13 }}>🔎 Filter / Sort காட்டு {anyFilter ? tr('● (தேர்ந்தவை உள்ளன)', '● (some selected)') : ''}</button>
         </div>
       )}
       {filterOpen && (
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px', alignItems: 'center', padding: '10px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10 }}>
-        <b style={{ fontSize: 12, color: '#475569' }}>🔎 Filter:</b>
+        <b style={{ fontSize: 12, color: '#475569' }}>{tr(`🔎 வடிகட்டி:`, `🔎 Filter:`)}</b>
         {sel(fModel, v => { setFModel(v); setFDesign(''); }, 'Product (All)', allModels)}
         {sel(fDesign, setFDesign, 'Design (All)', allDesigns)}
         {sel(fMaterial, setFMaterial, 'Material (All)', allMaterials)}
         {sel(fFit, setFFit, 'Fit (All)', allFits)}
         {sel(fSize, setFSize, 'Size (All)', allSizes)}
-        {!mrpOnly && <select aria-label="Rate Sort" value={sortRate} onChange={e => { setSortRate(e.target.value as '' | 'low' | 'high' | 'stock'); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '190px', background: sortRate ? '#eef2ff' : undefined }}>
-          <option value="">Rate Sort (இல்லை)</option>
-          <option value="low">Rate: குறைவு → அதிகம்</option>
-          <option value="high">Rate: அதிகம் → குறைவு</option>
-          {!hideStockQty && <option value="stock">Stock: அதிகம் → குறைவு</option>}
+        {!mrpOnly && <select aria-label={tr('ரேட் வரிசை', 'Rate Sort')} value={sortRate} onChange={e => { setSortRate(e.target.value as '' | 'low' | 'high' | 'stock'); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '190px', background: sortRate ? '#eef2ff' : undefined }}>
+          <option value="">{tr(`ரேட் வரிசை (இல்லை)`, `Rate sort (none)`)}</option>
+          <option value="low">{tr(`ரேட்: குறைவு → அதிகம்`, `Rate: low → high`)}</option>
+          <option value="high">{tr(`ரேட்: அதிகம் → குறைவு`, `Rate: high → low`)}</option>
+          {!hideStockQty && <option value="stock">{tr(`ஸ்டாக்: அதிகம் → குறைவு`, `Stock: high → low`)}</option>}
         </select>}
-        {anyFilter && <button type="button" onClick={clearAll} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12 }}>✕ அனைத்தையும் நீக்கு</button>}
-        {view === 'slide' && <button type="button" onClick={() => setFilterOpen(false)} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12, marginLeft: 'auto' }}>▲ மறை</button>}
+        {anyFilter && <button type="button" onClick={clearAll} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12 }}>{tr(`✕ அனைத்தையும் நீக்கு`, `✕ Remove all`)}</button>}
+        {view === 'slide' && <button type="button" onClick={() => setFilterOpen(false)} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12, marginLeft: 'auto' }}>{tr(`▲ மறை`, `▲ Hide`)}</button>}
       </div>
       )}
       {!hideStockQty && !loading && shown.length > 0 && (() => {
@@ -627,12 +628,12 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           <div style={{ marginBottom: 16, padding: '12px 14px', background: 'linear-gradient(90deg,#ecfdf5,#eff6ff)', border: '1px solid #bbf7d0', borderRadius: 12 }}>
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'baseline' }}>
               <span style={{ fontSize: 13, color: '#475569', fontWeight: 700 }}>📦 மொத்த Stock{fSize ? ` (Size ${fSize})` : ''}:</span>
-              <span style={{ fontSize: 24, fontWeight: 800, color: '#047857' }}>{totalPcs} Pcs</span>
-              <span style={{ fontSize: 13, color: '#334155' }}><b>{shown.length}</b> Design(s)</span>
+              <span style={{ fontSize: 24, fontWeight: 800, color: '#047857' }}>{tr(`${totalPcs} பீஸ்`, `${totalPcs} Pcs`)}</span>
+              <span style={{ fontSize: 13, color: '#334155' }}><b>{shown.length}</b> {tr(`டிசைன்(கள்)`, `Design(s)`)}</span>
             </div>
             {chips.length > 0 && (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8, alignItems: 'center' }}>
-                <span style={{ fontSize: 12, color: '#64748b' }}>Size வாரி:</span>
+                <span style={{ fontSize: 12, color: '#64748b' }}>{tr(`சைஸ் வாரி:`, `By size:`)}</span>
                 {chips.map(([sz, n]) => (
                   <button key={sz} type="button" onClick={() => { setFSize(fSize === sz ? '' : sz); setSlideIdx(0); }} style={{ border: '1px solid ' + (fSize === sz ? '#1e293b' : '#cbd5e1'), background: fSize === sz ? '#1e293b' : 'white', color: fSize === sz ? 'white' : '#0f172a', borderRadius: 999, padding: '3px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>{sz}: {n}</button>
                 ))}
@@ -641,7 +642,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           </div>
         );
       })()}
-      {loading ? <Loading /> : shown.length === 0 ? <p style={{ color: '#64748b' }}>Ready Stock-ல் Design எதுவும் இல்லை.</p> : (
+      {loading ? <Loading /> : shown.length === 0 ? <p style={{ color: '#64748b' }}>{tr(`ரெடி ஸ்டாக்கில் டிசைன் எதுவும் இல்லை.`, `No designs in Ready Stock.`)}</p> : (
         <>
           {view === 'grid' && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '14px' }}>
@@ -654,9 +655,9 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
             return (
               <div onTouchStart={e => setTouchX(e.touches[0].clientX)} onTouchEnd={e => { if (touchX === null) return; const dx = e.changedTouches[0].clientX - touchX; setTouchX(null); if (Math.abs(dx) > 50) setSlideIdx(i => (dx < 0 ? Math.min(shown.length - 1, i + 1) : Math.max(0, i - 1))); }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px' }}>
-                  <button type="button" aria-label="Previous design" disabled={idx === 0} onClick={() => setSlideIdx(idx - 1)} style={{ ...styles.primaryBtn, fontSize: '18px', opacity: idx === 0 ? 0.4 : 1 }}>◀</button>
-                  <b style={{ color: '#475569' }}>{idx + 1} / {shown.length} — இடம் / வலம் Swipe செய்யலாம்</b>
-                  <button type="button" aria-label="Next design" disabled={idx >= shown.length - 1} onClick={() => setSlideIdx(idx + 1)} style={{ ...styles.primaryBtn, fontSize: '18px', opacity: idx >= shown.length - 1 ? 0.4 : 1 }}>▶</button>
+                  <button type="button" aria-label={tr('முந்தைய டிசைன்', 'Previous design')} disabled={idx === 0} onClick={() => setSlideIdx(idx - 1)} style={{ ...styles.primaryBtn, fontSize: '18px', opacity: idx === 0 ? 0.4 : 1 }}>◀</button>
+                  <b style={{ color: '#475569' }}>{tr(`${idx + 1} / ${shown.length} — இடம் / வலம் ஸ்வைப் செய்யலாம்`, `${idx + 1} / ${shown.length} — swipe left / right`)}</b>
+                  <button type="button" aria-label={tr('அடுத்த டிசைன்', 'Next design')} disabled={idx >= shown.length - 1} onClick={() => setSlideIdx(idx + 1)} style={{ ...styles.primaryBtn, fontSize: '18px', opacity: idx >= shown.length - 1 ? 0.4 : 1 }}>▶</button>
                 </div>
                 <div style={{ maxWidth: '980px', margin: '0 auto' }}>{renderCard(cur.card, cur.lines, true)}</div>
               </div>
@@ -665,13 +666,13 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           {view === 'list' && (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', minWidth: '760px', borderCollapse: 'collapse', background: 'white' }}>
-                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[...(cartKind ? [] : ['☑']), 'Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', 'Size வாரி', mrpOnly ? 'MRP' : hideMrp ? 'Rate' : 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+                <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[...(cartKind ? [] : ['☑']), 'Photo', 'Model / Design', ...(hideStockQty ? [] : ['Local Name']), 'Colours', tr('சைஸ் வாரி', 'By size'), mrpOnly ? 'MRP' : hideMrp ? 'Rate' : 'Rate / MRP'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
                 <tbody>
                   {shown.map(({ card, lines }) => (
                     <tr key={card.ckey} style={{ borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }}>
-                      {!cartKind && <td style={styles.td}><input type="checkbox" aria-label={`தேர்வு ${card.model} ${card.design}`} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /></td>}
-                      <td style={styles.td}>{card.image ? <img src={card.image} alt={card.design} loading="lazy" onClick={() => openZoom(card, 0)} style={{ width: 56, height: 56, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, cursor: 'zoom-in' }} /> : <span style={{ color: '#94a3b8', fontSize: 11 }}>No Photo</span>}</td>
-                      <td style={styles.td}><b>{card.model}</b><div style={{ fontSize: 12, color: '#475569' }}>Design: {card.design}</div></td>
+                      {!cartKind && <td style={styles.td}><input type="checkbox" aria-label={tr(`தேர்வு ${card.model} ${card.design}`, `Select ${card.model} ${card.design}`)} checked={waSel.has(keyOf(card))} onChange={() => toggleSel(card)} /></td>}
+                      <td style={styles.td}>{card.image ? <img src={card.image} alt={card.design} loading="lazy" onClick={() => openZoom(card, 0)} style={{ width: 56, height: 56, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, cursor: 'zoom-in' }} /> : <span style={{ color: '#94a3b8', fontSize: 11 }}>{tr(`படம் இல்லை`, `No Photo`)}</span>}</td>
+                      <td style={styles.td}><b>{card.model}</b><div style={{ fontSize: 12, color: '#475569' }}>{tr(`டிசைன்: ${card.design}`, `Design: ${card.design}`)}</div></td>
                       {!hideStockQty && <td style={{ ...styles.td, fontWeight: 'bold', color: '#6d28d9' }}>{Array.from(card.names).join(', ') || '-'}</td>}
                       <td style={styles.td}>{lines.map(l => `${l.color === '-' ? 'Stock' : l.color}${hideStockQty ? '' : ` (${l.godown + l.showroom})`}`).join(', ')}</td>
                       <td style={styles.td}>{visSizes(card).map(sz => <div key={sz} style={{ fontSize: 12 }}><b>{sz}</b>{hideStockQty ? '' : `: ${(card.sizeStock.get(sz)?.godown || 0) + (card.sizeStock.get(sz)?.showroom || 0)}`}</div>)}</td>
@@ -687,19 +688,19 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
       {waOpen && (
         <Modal onClose={() => setWaOpen(false)} maxWidth={560}>
           <div style={{ textAlign: 'left' }}>
-            <h4 style={{ margin: '0 0 6px 0' }}>📲 {waSel.size} Design — ஒரே WhatsApp செய்தி</h4>
+            <h4 style={{ margin: '0 0 6px 0' }}>{tr(`📲 ${waSel.size} டிசைன் — ஒரே வாட்ஸ்அப் செய்தி`, `📲 ${waSel.size} designs — one WhatsApp message`)}</h4>
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, marginBottom: 8 }}>
-              {!mrpOnly && <label><input type="checkbox" checked={waRate} onChange={e => { setWaRate(e.target.checked); rebuildWa(e.target.checked, waMrp, waMeta); }} /> விலை (Rate)</label>}
-              {!hideMrp && <label><input type="checkbox" checked={waMrp} onChange={e => { setWaMrp(e.target.checked); rebuildWa(waRate, e.target.checked, waMeta); }} /> MRP</label>}
-              <label><input type="checkbox" checked={waMeta} onChange={e => { setWaMeta(e.target.checked); rebuildWa(waRate, waMrp, e.target.checked); }} /> Material / Fit</label>
+              {!mrpOnly && <label><input type="checkbox" checked={waRate} onChange={e => { setWaRate(e.target.checked); rebuildWa(e.target.checked, waMrp, waMeta); }} /> {tr(`விலை (ரேட்)`, `Price (Rate)`)}</label>}
+              {!hideMrp && <label><input type="checkbox" checked={waMrp} onChange={e => { setWaMrp(e.target.checked); rebuildWa(waRate, e.target.checked, waMeta); }} /> {tr(`எம்ஆர்பி`, `MRP`)}</label>}
+              <label><input type="checkbox" checked={waMeta} onChange={e => { setWaMeta(e.target.checked); rebuildWa(waRate, waMrp, e.target.checked); }} /> {tr(`மெட்டீரியல் / ஃபிட்`, `Material / Fit`)}</label>
             </div>
-            <textarea aria-label="WhatsApp செய்தி" value={waText} onChange={e => setWaText(e.target.value)} rows={14} style={{ ...styles.input, width: '100%', fontFamily: 'inherit', fontSize: 13, boxSizing: 'border-box' }} />
-            {waText.length > 3500 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>⚠️ செய்தி மிக நீளமானது ({waText.length} எழுத்து). WhatsApp இணைப்பு வெட்டக்கூடும் — "Copy" செய்து WhatsApp-ல் Paste செய்யவும், அல்லது குறைவான Design தேர்வு செய்து பல முறை அனுப்பவும்.</div>}
-            <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>செய்தியை இங்கேயே திருத்தலாம். Photo-க்கு: அந்த Design-ன் தனி 📲 பொத்தான் (Link) பயன்படுத்தவும்.</div>
+            <textarea aria-label={tr('வாட்ஸ்அப் செய்தி', 'WhatsApp message')} value={waText} onChange={e => setWaText(e.target.value)} rows={14} style={{ ...styles.input, width: '100%', fontFamily: 'inherit', fontSize: 13, boxSizing: 'border-box' }} />
+            {waText.length > 3500 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>{tr(`⚠️ செய்தி மிக நீளமானது (${waText.length} எழுத்து). வாட்ஸ்அப் இணைப்பு வெட்டக்கூடும் — "நகலெடு" செய்து வாட்ஸ்அப்பில் ஒட்டவும், அல்லது குறைவான டிசைன் தேர்வு செய்து பல முறை அனுப்பவும்.`, `⚠️ The message is very long (${waText.length} characters). The WhatsApp link may get cut — "Copy" it and paste in WhatsApp, or select fewer designs and send several times.`)}</div>}
+            <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{tr(`செய்தியை இங்கேயே திருத்தலாம். படத்துக்கு: அந்த டிசைனின் தனி 📲 பொத்தானை (இணைப்பு) பயன்படுத்தவும்.`, `You can edit the message here. For a photo, use that design's own 📲 button (link).`)}</div>
             <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button type="button" style={styles.secondaryBtn} onClick={() => setWaOpen(false)}>மூடு</button>
-              <button type="button" style={styles.secondaryBtn} onClick={async () => { try { await navigator.clipboard.writeText(waText); notify('📋 Copy ஆனது.'); } catch { notify('Copy முடியவில்லை — செய்தியைத் தேர்ந்து Copy செய்யவும்.', 'err'); } }}>📋 Copy</button>
-              <button type="button" style={{ ...styles.primaryBtn, background: '#16a34a' }} onClick={() => { void openWhatsApp(waText); }}>📲 WhatsApp</button>
+              <button type="button" style={styles.secondaryBtn} onClick={() => setWaOpen(false)}>{tr(`மூடு`, `Close`)}</button>
+              <button type="button" style={styles.secondaryBtn} onClick={async () => { try { await navigator.clipboard.writeText(waText); notify(tr('📋 நகலெடுக்கப்பட்டது.', '📋 Copied.')); } catch { notify(tr('நகலெடுக்க முடியவில்லை — செய்தியைத் தேர்ந்து நகலெடுக்கவும்.', 'Could not copy — select the message and copy it.'), 'err'); } }}>{tr(`📋 நகலெடு`, `📋 Copy`)}</button>
+              <button type="button" style={{ ...styles.primaryBtn, background: '#16a34a' }} onClick={() => { void openWhatsApp(waText); }}>{tr(`📲 வாட்ஸ்அப்`, `📲 WhatsApp`)}</button>
             </div>
           </div>
         </Modal>
@@ -717,10 +718,10 @@ export default function CatalogModule({ hideCostRate, hideStockQty, canEdit = fa
   const tabBtn = (active: boolean) => ({ ...(active ? styles.primaryBtn : styles.secondaryBtn), padding: '8px 16px', fontSize: '13px' });
   return (
     <div style={styles.card}>
-      <h4 style={{ margin: '0 0 14px 0', color: '#0f172a' }}>📒 Pommys Sample Catalog</h4>
+      <h4 style={{ margin: '0 0 14px 0', color: '#0f172a' }}>{tr(`📒 பொம்மிஸ் சாம்பிள் கேட்டலாக்`, `📒 Pommys Sample Catalog`)}</h4>
       <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-        <button type="button" onClick={() => setTab('garments')} style={tabBtn(tab === 'garments')}>👕 Garments (Model / Design)</button>
-        <button type="button" onClick={() => setTab('fabrics')} style={tabBtn(tab === 'fabrics')}>🧵 Fabrics</button>
+        <button type="button" onClick={() => setTab('garments')} style={tabBtn(tab === 'garments')}>{tr(`👕 ஆடைகள் (மாடல் / டிசைன்)`, `👕 Garments (Model / Design)`)}</button>
+        <button type="button" onClick={() => setTab('fabrics')} style={tabBtn(tab === 'fabrics')}>{tr(`🧵 துணிகள்`, `🧵 Fabrics`)}</button>
       </div>
       {tab === 'garments' ? <GarmentCatalog hideStockQty={hideStockQty} canEdit={canEdit} cartKind={cartKind} onOpenCart={onOpenCart} mrpOnly={mrpOnly} hideMrp={hideMrp} /> : <FabricCatalog hideCostRate={hideCostRate} hideStockQty={hideStockQty} />}
     </div>

@@ -3,6 +3,7 @@ import { rateFor, type DesignInfo } from '../lib/masterStore';
 import { sortSizes, NO_SIZE } from '../lib/sizeLedger';
 import type { SlipLine } from '../lib/packingSlip';
 import { notify, styles } from '../components/ui';
+import { tr } from '../lib/i18n';
 
 export interface StockRow { key: string; r: any; size: string; left: number; /** On Process only: the production stage of this batch */ stage?: string }
 export const COLOUR_PREFS = ['Assorted', 'Light', 'Dark', 'Medium'];
@@ -49,7 +50,7 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
     const hit = [...groups.entries()].filter(([, rs]) => String(rs[0].r.model_name) === focusItem.model && designOf(rs[0].r) === focusItem.design).map(([g]) => g);
     if (hit.length === 1) { setOpen(hit[0]); setQty({}); setRemark(''); setPref('Assorted'); }
     else if (hit.length > 1) setQ(focusItem.design); // several Local Names → let the user pick
-    else notify('இந்த Item-க்கு Godown Stock இல்லை.', 'err');
+    else notify(tr('இந்தப் பொருளுக்கு கிடங்கு இருப்பு இல்லை.', 'No Godown stock for this item.'), 'err');
     onFocused?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusItem, groups]);
@@ -85,27 +86,27 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
   const staged = sizes.map(s => ({ s, n: Math.floor(num(qty[s])) })).filter(x => x.n > 0);
 
   const add = () => {
-    if (staged.length === 0) return notify('ஏதேனும் ஒரு Size-க்கு Pcs உள்ளிடவும்.', 'err');
+    if (staged.length === 0) return notify(tr('ஏதேனும் ஒரு சைஸுக்கு பீஸ் உள்ளிடவும்.', 'Enter Pcs for at least one size.'), 'err');
     const add: SlipLine[] = [];
     for (const { s, n } of staged) {
       const f = free(s);
-      if (n > f) return notify(`Size ${s === NO_SIZE ? '—' : s}: Stock-ல் ${f} Pcs மட்டுமே உள்ளது.`, 'err');
+      if (n > f) return notify(tr(`சைஸ் ${s === NO_SIZE ? '—' : s}: இருப்பில் ${f} பீஸ் மட்டுமே உள்ளது.`, `Size ${s === NO_SIZE ? '—' : s}: only ${f} Pcs in stock.`), 'err');
       const cand = usable(s).sort((a, b) => b.left - a.left)[0]; // the batch with the most stock represents this line
-      if (!cand) return notify(`Size ${s}: ${pref} Stock இல்லை.`, 'err');
+      if (!cand) return notify(tr(`சைஸ் ${s}: ${pref} இருப்பு இல்லை.`, `Size ${s}: no ${pref} stock.`), 'err');
       const rt = rateFor(infoOf(cand.r), s);
       const isPref = COLOUR_PREFS.includes(pref);
       add.push({ batch: cand.r.batch_code, model: cand.r.model_name || '-', design: designOf(cand.r), color: isPref ? pref : colorOf(cand.r), size: s, qty: n, mrp: rt.mrp || 0, rate: rt.price || 0, ...(isPref ? { pref } : {}), ...(remark.trim() ? { remark: remark.trim() } : {}) });
     }
     onChange([...lines, ...add]);
     setQty({}); setRemark('');
-    notify(`${add.reduce((a, l) => a + l.qty, 0)} Pcs Order-ல் சேர்க்கப்பட்டது.`);
+    notify(tr(`${add.reduce((a, l) => a + l.qty, 0)} பீஸ் ஆர்டரில் சேர்க்கப்பட்டது.`, `${add.reduce((a, l) => a + l.qty, 0)} Pcs added to the order.`));
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ position: 'relative' }}>
-        <label style={styles.label}>Item தேடு — Local Name / Design / Model / Batch (2–3 எழுத்து)</label>
-        <input aria-label="Order Item Search" autoComplete="off" value={q} onChange={e => setQ(e.target.value)} placeholder="உதா: riya, frock, nighty" style={styles.input} />
+        <label style={styles.label}>{tr('பொருள் தேடு — உள்ளூர் பெயர் / டிசைன் / மாடல் / பேட்ச் (2–3 எழுத்து)', 'Search item — Local Name / Design / Model / Batch (2–3 letters)')}</label>
+        <input aria-label={tr('ஆர்டர் பொருள் தேடல்', 'Order Item Search')} autoComplete="off" value={q} onChange={e => setQ(e.target.value)} placeholder={tr('உதா: riya, frock, nighty', 'e.g. riya, frock, nighty')} style={styles.input} />
         {matches.length > 0 && (
           <div role="listbox" style={{ border: '1px solid #94a3b8', borderRadius: 8, background: 'white', marginTop: 4, overflow: 'hidden' }}>
             {matches.map(g => {
@@ -118,7 +119,7 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
             })}
           </div>
         )}
-        {q.trim() && matches.length === 0 && <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>பொருந்தும் Stock இல்லை.</div>}
+        {q.trim() && matches.length === 0 && <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>{tr('பொருந்தும் இருப்பு இல்லை.', 'No matching stock.')}</div>}
       </div>
 
       {open && first && (
@@ -126,23 +127,23 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
             <div>
               <div style={{ fontWeight: 'bold', fontSize: 15, color: '#0f172a' }}>{first.model_name}</div>
-              <div style={{ fontSize: 13 }}>Design: <b>{designOf(first)}</b> • Local Name: <b>{open.split(' · ')[0]}</b></div>
+              <div style={{ fontSize: 13 }}>{tr(`டிசைன்:`, `Design:`)} <b>{designOf(first)}</b> {tr(`• லோக்கல் பெயர்:`, `• Local Name:`)} <b>{open.split(' · ')[0]}</b></div>
               <div style={{ fontSize: 12, color: '#475569' }}>{[info?.material && `Material: ${info.material}`, info?.fit && `Fit: ${info.fit}`].filter(Boolean).join(' • ')}</div>
             </div>
-            <button type="button" aria-label="Close Item Card" onClick={() => setOpen('')} style={{ ...styles.secondaryBtn, alignSelf: 'flex-start', padding: '4px 10px', fontSize: 12 }}>✕ மூடு</button>
+            <button type="button" aria-label={tr('பொருள் கார்டை மூடு', 'Close Item Card')} onClick={() => setOpen('')} style={{ ...styles.secondaryBtn, alignSelf: 'flex-start', padding: '4px 10px', fontSize: 12 }}>{tr('✕ மூடு', '✕ Close')}</button>
           </div>
 
           <div style={{ marginTop: 10 }}>
-            <label style={styles.label}>Colour தேர்வு</label>
-            <select aria-label="Order Colour" value={pref} onChange={e => { setPref(e.target.value); setQty({}); }} style={styles.input}>
-              <optgroup label="Colour விருப்பம்">{COLOUR_PREFS.map(c => <option key={c} value={c}>{c}</option>)}</optgroup>
-              {colours.length > 0 && <optgroup label="குறிப்பிட்ட Colour">{colours.map(c => <option key={c} value={c}>{c}</option>)}</optgroup>}
+            <label style={styles.label}>{tr('நிறத் தேர்வு', 'Colour choice')}</label>
+            <select aria-label={tr('ஆர்டர் நிறம்', 'Order Colour')} value={pref} onChange={e => { setPref(e.target.value); setQty({}); }} style={styles.input}>
+              <optgroup label={tr('நிற விருப்பம்', 'Colour preference')}>{COLOUR_PREFS.map(c => <option key={c} value={c}>{c}</option>)}</optgroup>
+              {colours.length > 0 && <optgroup label={tr('குறிப்பிட்ட நிறம்', 'Specific colour')}>{colours.map(c => <option key={c} value={c}>{c}</option>)}</optgroup>}
             </select>
           </div>
 
           <div style={{ overflowX: 'auto', marginTop: 10 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 420 }}>
-              <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Size', 'Stock', mode === 'showroom' ? 'MRP' : 'Rate', 'Pcs'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+              <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('சைஸ்', 'Size'), tr('இருப்பு', 'Stock'), mode === 'showroom' ? 'MRP' : tr('விலை', 'Rate'), tr('பீஸ்', 'Pcs')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
               <tbody>
                 {sizes.map(s => {
                   const rep = usable(s)[0] || rowsOf.find(x => x.size === s)!;
@@ -164,17 +165,17 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
           </div>
 
           <div style={{ marginTop: 10 }}>
-            <label style={styles.label}>Remarks (Salesman / Customer விருப்பம்)</label>
-            <input aria-label="Order Line Remark" value={remark} onChange={e => setRemark(e.target.value)} placeholder="உதா: பச்சை வேண்டாம், Dark அதிகம், பெட்டி Packing…" style={styles.input} />
+            <label style={styles.label}>{tr('குறிப்பு (விற்பனையாளர் / வாடிக்கையாளர் விருப்பம்)', 'Remarks (Salesman / Customer preference)')}</label>
+            <input aria-label={tr('ஆர்டர் வரிக் குறிப்பு', 'Order Line Remark')} value={remark} onChange={e => setRemark(e.target.value)} placeholder={tr('உதா: பச்சை வேண்டாம், Dark அதிகம், பெட்டி பேக்கிங்…', 'e.g. no green, more Dark, box packing…')} style={styles.input} />
           </div>
-          <button type="button" aria-label="Add To Order" onClick={add} style={{ ...styles.primaryBtn, marginTop: 10 }}>➕ Order-ல் சேர் ({staged.reduce((a, x) => a + x.n, 0)} Pcs)</button>
+          <button type="button" aria-label={tr('ஆர்டரில் சேர்', 'Add To Order')} onClick={add} style={{ ...styles.primaryBtn, marginTop: 10 }}>{tr(`➕ ஆர்டரில் சேர் (${staged.reduce((a, x) => a + x.n, 0)} பீஸ்)`, `➕ Add to order (${staged.reduce((a, x) => a + x.n, 0)} Pcs)`)}</button>
         </div>
       )}
 
       {!hideLines && lines.length > 0 && (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 560 }}>
-            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['#', 'Item', 'Colour', 'Size', 'Pcs', mode === 'showroom' ? 'MRP' : 'Rate', 'Remarks', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['#', tr('பொருள்', 'Item'), tr('நிறம்', 'Colour'), tr('சைஸ்', 'Size'), tr('பீஸ்', 'Pcs'), mode === 'showroom' ? 'MRP' : tr('விலை', 'Rate'), tr('குறிப்பு', 'Remarks'), ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
             <tbody>
               {lines.map((l, i) => {
                 const g = stock.find(x => x.r.batch_code === l.batch);

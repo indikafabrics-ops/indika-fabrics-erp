@@ -7,6 +7,7 @@ import { loadAlerts, type AlertCard } from '../lib/alerts';
 import DetailModal from '../components/DetailModal';
 import { useDrill } from '../components/DrillHost';
 import { ErrorBanner, Loading, StatCard, styles } from '../components/ui';
+import { tr } from '../lib/i18n';
 
 export default function DashboardHome({ onNavigate, allowedMenus }: { onNavigate: (menu: MenuKey) => void; allowedMenus: typeof MENU_ITEMS }) {
   const [snap, setSnap] = useState<StockSnapshot | null>(null);
@@ -23,7 +24,7 @@ export default function DashboardHome({ onNavigate, allowedMenus }: { onNavigate
     try {
       setSnap(await loadStockSnapshotFull());
     } catch (err: any) {
-      setError('Dashboard data load தோல்வி: ' + errMsg(err));
+      setError(tr('டாஷ்போர்டு தரவை ஏற்ற முடியவில்லை: ', 'Could not load dashboard data: ') + errMsg(err));
     }
   }, []);
 
@@ -47,25 +48,25 @@ export default function DashboardHome({ onNavigate, allowedMenus }: { onNavigate
       {/* ---------------- ENTRY (always on top) ---------------- */}
       {group('entry').length > 0 && (
         <div style={{ ...styles.card, borderTop: '4px solid #f59e0b' }}>
-          <h4 style={{ margin: '0 0 4px 0', color: '#0f172a' }}>✍️ Entry — Quick Navigation</h4>
-          <div style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>வேலை வரிசை: Purchase → Cutting → Tailor → Production → Store Room → Ready Stock (Slip: Transfer / Bill / Return) → Busy</div>
+          <h4 style={{ margin: '0 0 4px 0', color: '#0f172a' }}>{tr(`✍️ பதிவு — விரைவு வழிசெலுத்தல்`, `✍️ Entry — Quick Navigation`)}</h4>
+          <div style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>{tr(`வேலை வரிசை: கொள்முதல் → கட்டிங் → தையல்காரர் → புரொடக்ஷன் → ஸ்டோர் ரூம் → ரெடி ஸ்டாக் (ஸ்லிப்: டிரான்ஸ்ஃபர் / பில் / ரிட்டர்ன்) → பிசி`, `Work flow: Purchase → Cutting → Tailor → Production → Store Room → Ready Stock (Slip: Transfer / Bill / Return) → Busy`)}</div>
           <div style={grid}>{group('entry').map(item => navBtn(item, '#f59e0b'))}</div>
         </div>
       )}
 
       {/* ---------------- REPORT ---------------- */}
       <div style={{ ...styles.card, borderTop: '4px solid #0ea5e9', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        <h4 style={{ margin: 0, color: '#0f172a' }}>📊 Report</h4>
+        <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`📊 அறிக்கை`, `📊 Report`)}</h4>
         {!snap && !error && <Loading />}
         {snap && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '14px' }}>
-            <StatCard label="Godown Fabric Stock (M)" value={r3(snap.fabricMeters)} color="#2563eb" sub="Click → விவரம் / Print / WhatsApp" onClick={() => drill.open('fabric')} />
-            <StatCard label="Production WIP (Pcs)" value={snap.wipPieces} color="#d97706" sub={`${snap.wipBatches} Active Batch(es) → விவரம்`} onClick={() => drill.open('wip')} />
-            <StatCard label="Godown Ready Pieces" value={snap.godownPieces} color="#059669" sub="Click → விவரம்" onClick={() => drill.open('godown')} />
-            <StatCard label="Showroom Stock (Pcs)" value={snap.showroomPieces} color="#7c3aed" sub={snap.showroomBusy !== undefined ? `Busy ${snap.showroomBusy} • Entry ${snap.showroomEntry} → விவரம்` : 'Click → விவரம்'} onClick={() => drill.open('showroom')} />
-            <StatCard label="End Bits Stock (M)" value={r3(snap.endBitMeters)} color="#ea580c" sub="Click → விவரம்" onClick={() => drill.open('endbit')} />
-            <StatCard label="Damage / Seconds (Pcs)" value={snap.damagePieces} color="#dc2626" sub={snap.damageMeters > 0 ? `+ ${r3(snap.damageMeters)} M fabric damage →` : 'Click → விவரம்'} onClick={() => drill.open('damage')} />
-            {snap.lowTrims > 0 && <StatCard label="Low Stock Trims" value={snap.lowTrims} color="#b45309" sub="Open Store Room →" onClick={go('storeroom')} />}
+            <StatCard label={tr('கோடவுன் துணி ஸ்டாக் (மீ)', 'Godown Fabric Stock (M)')} value={r3(snap.fabricMeters)} color="#2563eb" sub={tr('கிளிக் → விவரம் / பிரிண்ட் / வாட்ஸ்அப்', 'Click → details / Print / WhatsApp')} onClick={() => drill.open('fabric')} />
+            <StatCard label={tr('புரொடக்ஷன் டபிள்யூஐபி (பீஸ்)', 'Production WIP (Pcs)')} value={snap.wipPieces} color="#d97706" sub={tr(`${snap.wipBatches} செயலில் உள்ள பேட்ச் → விவரம்`, `${snap.wipBatches} active batch(es) → details`)} onClick={() => drill.open('wip')} />
+            <StatCard label={tr('கோடவுன் ரெடி பீஸ்', 'Godown Ready Pieces')} value={snap.godownPieces} color="#059669" sub={tr('கிளிக் → விவரம்', 'Click → details')} onClick={() => drill.open('godown')} />
+            <StatCard label={tr('ஷோரூம் ஸ்டாக் (பீஸ்)', 'Showroom Stock (Pcs)')} value={snap.showroomPieces} color="#7c3aed" sub={snap.showroomBusy !== undefined ? tr(`பிசி ${snap.showroomBusy} • என்ட்ரி ${snap.showroomEntry} → விவரம்`, `Busy ${snap.showroomBusy} • Entry ${snap.showroomEntry} → details`) : tr('கிளிக் → விவரம்', 'Click → details')} onClick={() => drill.open('showroom')} />
+            <StatCard label={tr('எண்ட் பிட்ஸ் ஸ்டாக் (மீ)', 'End Bits Stock (M)')} value={r3(snap.endBitMeters)} color="#ea580c" sub={tr('கிளிக் → விவரம்', 'Click → details')} onClick={() => drill.open('endbit')} />
+            <StatCard label={tr('டேமேஜ் / செகண்ட்ஸ் (பீஸ்)', 'Damage / Seconds (Pcs)')} value={snap.damagePieces} color="#dc2626" sub={snap.damageMeters > 0 ? `+ ${r3(snap.damageMeters)} M fabric damage →` : tr('கிளிக் → விவரம்', 'Click → details')} onClick={() => drill.open('damage')} />
+            {snap.lowTrims > 0 && <StatCard label={tr('குறைந்த ஸ்டாக் டிரிம்ஸ்', 'Low Stock Trims')} value={snap.lowTrims} color="#b45309" sub="Open Store Room →" onClick={go('storeroom')} />}
           </div>
         )}
         {group('report').length > 0 && <div style={grid}>{group('report').map(item => navBtn(item, '#0ea5e9'))}</div>}
@@ -87,10 +88,10 @@ export default function DashboardHome({ onNavigate, allowedMenus }: { onNavigate
       {/* ---------------- ADMIN ---------------- */}
       {(group('admin').length > 0 || (can('yearclosing') && backupDays >= 7)) && (
         <div style={{ ...styles.card, borderTop: '4px solid #64748b', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <h4 style={{ margin: 0, color: '#0f172a' }}>⚙️ Admin</h4>
+          <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`⚙️ நிர்வாகம்`, `⚙️ Admin`)}</h4>
           {can('yearclosing') && backupDays >= 7 && (
             <div onClick={() => onNavigate('yearclosing')} style={{ background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', borderRadius: '8px', padding: '10px 14px', fontSize: '13px', cursor: 'pointer', fontWeight: 'bold' }}>
-              💾 {lastBackup ? `கடைசி Backup ${backupDays} நாள் முன்பு` : 'இன்னும் Backup எடுக்கவில்லை'} — Click செய்து Backup எடுக்கவும்.
+              💾 {lastBackup ? tr(`கடைசி பேக்கப் ${backupDays} நாள் முன்பு`, `Last backup ${backupDays} days ago`) : tr('இன்னும் பேக்கப் எடுக்கவில்லை', 'No backup taken yet')} — Click செய்து Backup எடுக்கவும்.
             </div>
           )}
           {group('admin').length > 0 && <div style={grid}>{group('admin').map(item => navBtn(item, '#64748b'))}</div>}

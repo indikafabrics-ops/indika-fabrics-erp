@@ -13,6 +13,7 @@ import BatchReport from './BatchReport';
 import StageReport from '../components/StageReport';
 import { loadBatchMeta, type BatchMeta } from '../lib/batchMeta';
 import { loadBatchNames } from '../lib/batchNames';
+import { STOCK_CATS, catLabel, catOf, loadStockCats, type StockCat } from '../lib/stockCat';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, type SizeMap } from '../lib/sizeLedger';
 import { baseBatchCode, r2, fmtDate } from '../lib/helpers';
 import { loadCtx, loadAllShowrooms, sumLines, type ShopBuilt } from '../lib/showroomStock';
@@ -23,6 +24,7 @@ import { loadDesignMaster, designLookup, rateFor, type DesignInfo } from '../lib
 import { parseModelLabel } from '../lib/helpers';
 import type { ShareDoc as ShareDocT } from '../lib/share';
 import { EmptyRow, ErrorBanner, ImagePreview, Loading, StatCard, TableWrap, styles } from '../components/ui';
+import { tr } from '../lib/i18n';
 
 type Tab = 'summary' | 'godown' | 'exceptions' | 'history' | 'insights' | 'batch';
 
@@ -45,6 +47,7 @@ export default function ReportsModule() {
   const [wip, setWip] = useState<any[]>([]);
   const [wipMeta, setWipMeta] = useState<Record<string, BatchMeta>>({});
   const [bnames, setBnames] = useState<Record<string, string>>({});
+  const [cats, setCats] = useState<Record<string, StockCat>>({});
   const [ledger, setLedger] = useState<Record<string, SizeMap>>({});
   const [cutSizes, setCutSizes] = useState<Record<string, SizeMap>>({});
   const [stage, setStage] = useState<string>('');
@@ -67,7 +70,7 @@ export default function ReportsModule() {
   const [endDate, setEndDate] = useState('');
 
   // a side list that failed to load must not silently give wrong totals
-  const soft = () => { setError('சில துணைத் தகவல்கள் ஏற்றப்படவில்லை — எண்கள் முழுமையாக இல்லாமல் இருக்கலாம். Refresh செய்யவும்.'); };
+  const soft = () => { setError(tr('சில துணைத் தகவல்கள் ஏற்றப்படவில்லை — எண்கள் முழுமையாக இல்லாமல் இருக்கலாம். ரெஃப்ரெஷ் செய்யவும்.', 'Some supporting data did not load — figures may be incomplete. Refresh.')); };
   const load = useCallback(async (which: Tab) => {
     setLoading(true);
     setError('');
@@ -86,6 +89,7 @@ export default function ReportsModule() {
         setWip(w);
         setWipMeta(await loadBatchMeta(w));
         loadBatchNames().then(setBnames).catch(soft);
+        loadStockCats().then(setCats).catch(soft);
         loadSizeLedger().then(setLedger).catch(soft);
         loadCutSizes().then(setCutSizes).catch(soft);
         loadCostSheets().then(setSheets).catch(soft);
@@ -118,7 +122,7 @@ export default function ReportsModule() {
         setHistory(combined);
       }
     } catch (err: any) {
-      setError('Report load தோல்வி: ' + errMsg(err));
+      setError(tr('அறிக்கையை ஏற்ற முடியவில்லை: ', 'Could not load the report: ') + errMsg(err));
     } finally {
       setLoading(false);
     }
@@ -141,6 +145,8 @@ export default function ReportsModule() {
   showLines.forEach(l => addMatrix(l.item, l.design, l.colour, l.shop, l.qty));
   const matrix = Array.from(matrixMap.values()).sort((a, b) => (a.model + a.design + a.color).localeCompare(b.model + b.design + b.color));
   const locations = [GODOWN, ...showroomNames];
+  // the Central Godown is split into Stock Godown-1 / 2 / 3 / Online – show each part so the total can be checked
+  const godownByCat = STOCK_CATS.map(c => ({ c, p: readyStock.filter(r => catOf(cats, String(r.batch_code || '')) === c).reduce((a, r) => a + Math.floor(num(r.ready_pieces)), 0) })).filter(x => x.p !== 0);
   const rowTotal = (r: any) => Object.values(r.loc as Record<string, number>).reduce((s, v) => s + v, 0);
 
   // ---------- derived: size-wise ready goods + WIP sizes ----------
@@ -172,10 +178,10 @@ export default function ReportsModule() {
   const matrixShown = useMemo(() => matrix.filter(r => !mt || `${r.model} ${r.design} ${r.color}`.toLowerCase().includes(mt)), [matrix, mt]);
   const sizeShown = useMemo(() => sizeRows.filter(r => !mt || `${r.model} ${r.design} ${r.color} ${r.size}`.toLowerCase().includes(mt)), [sizeRows, mt]);
   const sizeDoc: ShareDocT = {
-    title: 'Ready Goods — Size வாரி',
+    title: tr('ரெடி குட்ஸ் — சைஸ் வாரி', 'Ready Goods — by size'),
     headers: ['Model', 'Design', 'Colour', 'Size', ...locations, 'Total'],
     rows: sizeRows.map(r => [r.model, r.design, r.color, r.size, ...locations.map(l => r.loc[l] || 0), rowTotal(r)]),
-    footer: [`மொத்தம்: ${sizeRows.reduce((a, r) => a + rowTotal(r), 0)} Pcs`]
+    footer: [tr(`மொத்தம்: ${sizeRows.reduce((a, r) => a + rowTotal(r), 0)} பீஸ்`, `Total: ${sizeRows.reduce((a, r) => a + rowTotal(r), 0)} Pcs`)]
   };
 
   // ---------- derived: stock value (cost from Cost Sheets, MRP from design master) ----------
@@ -221,10 +227,10 @@ export default function ReportsModule() {
   const valTotalCost = valueRows.reduce((a, r) => a + r.cost, 0);
   const valTotalMrp = valueRows.reduce((a, r) => a + (r.mrp || 0), 0);
   const valueDoc: ShareDocT = {
-    title: 'Stock Value — Stage வாரி', subtitle: `Cost = Cost Sheet; இல்லாவிட்டால் Cutting Cloth தொகை; Ready Goods-க்கு Selling Price −20%. MRP = Design MRP`,
-    headers: ['Stage', 'Qty', 'Cost Value ₹', 'MRP Value ₹', 'அடிப்படை', 'Cost இல்லாதது'],
+    title: tr('ஸ்டாக் மதிப்பு — ஸ்டேஜ் வாரி', 'Stock Value — by stage'), subtitle: tr('காஸ்ட் = காஸ்ட் ஷீட்; இல்லாவிட்டால் கட்டிங் துணித் தொகை; ரெடி குட்ஸுக்கு விற்பனை விலை −20%. எம்ஆர்பி = டிசைன் எம்ஆர்பி', 'Cost = Cost Sheet; otherwise Cutting cloth amount; for Ready Goods Selling Price −20%. MRP = Design MRP'),
+    headers: ['Stage', 'Qty', 'Cost Value ₹', 'MRP Value ₹', tr('அடிப்படை', 'Basic'), tr('காஸ்ட் இல்லாதது', 'Without cost')],
     rows: valueRows.map(r => [r.label, r.qty, money(r.cost), r.mrp === null ? '-' : money(r.mrp), r.basis, r.noCost ? `⚠️ ${r.noCost}` : '-']),
-    footer: [`மொத்தம் Cost: ₹ ${money(valTotalCost)}`, `Ready Goods MRP: ₹ ${money(valTotalMrp)}`, ...(missingModels.size ? [`⚠️ Costing போடவும்: ${Array.from(missingModels).join(', ')}`] : [])]
+    footer: [tr(`மொத்த காஸ்ட்: ₹ ${money(valTotalCost)}`, `Total cost: ₹ ${money(valTotalCost)}`), `Ready Goods MRP: ₹ ${money(valTotalMrp)}`, ...(missingModels.size ? [tr(`⚠️ காஸ்டிங் போடவும்: ${Array.from(missingModels).join(', ')}`, `⚠️ Add costing: ${Array.from(missingModels).join(', ')}`)] : [])]
   };
 
   // ---------- derived: history ----------
@@ -258,10 +264,10 @@ export default function ReportsModule() {
     .map((r: any): CRow => ({ model: r.model, design: r.design, color: r.color, size: cView === 'sizes' ? r.size : undefined, qty: r.loc[centre] || 0 }));
   const centreDetail: CRow[] = centreAll.filter(r => !mt || `${r.model} ${r.design} ${r.color} ${r.size || ''}`.toLowerCase().includes(mt));
   const centreDoc: ShareDocT = {
-    title: `Ready Goods — ${centre}`, subtitle: cView === 'sizes' ? 'Size வாரி' : 'Model / Design / Color',
+    title: `Ready Goods — ${centre}`, subtitle: cView === 'sizes' ? tr('சைஸ் வாரி', 'By size') : 'Model / Design / Color',
     headers: cView === 'sizes' ? ['Model', 'Design', 'Color', 'Size', 'Pcs'] : ['Model', 'Design', 'Color', 'Pcs'],
     rows: centreDetail.map(r => cView === 'sizes' ? [r.model, r.design, r.color, r.size || '-', pcs(r.qty)] : [r.model, r.design, r.color, pcs(r.qty)]),
-    footer: [`மொத்தம்: ${pcs(centreDetail.reduce((a, r) => a + r.qty, 0))} Pcs`]
+    footer: [tr(`மொத்தம்: ${pcs(centreDetail.reduce((a, r) => a + r.qty, 0))} பீஸ்`, `Total: ${pcs(centreDetail.reduce((a, r) => a + r.qty, 0))} Pcs`)]
   };
 
   const tabBtn = (key: Tab, label: string) => (
@@ -275,7 +281,7 @@ export default function ReportsModule() {
   const fabricDoc: ShareDocT = {
     title: 'Fabric Godown', headers: ['Item', 'Design', 'Color', 'Meters', 'Rate', 'Value'],
     rows: fabric.map(s => [s.item_name, s.design_no, s.color || '-', r3(num(s.available_meters)), num(s.rate_per_meter), money(r2(num(s.available_meters) * num(s.rate_per_meter)))]),
-    footer: [`மொத்தம் ${r3(fabric.reduce((a, f) => a + num(f.available_meters), 0))} M | ₹ ${money(r2(fabric.reduce((a, f) => a + r2(num(f.available_meters) * num(f.rate_per_meter)), 0)))}`]
+    footer: [tr(`மொத்தம் ${r3(fabric.reduce((a, f) => a + num(f.available_meters), 0))} மீ | ₹ ${money(r2(fabric.reduce((a, f) => a + r2(num(f.available_meters) * num(f.rate_per_meter)), 0)))}`, `Total ${r3(fabric.reduce((a, f) => a + num(f.available_meters), 0))} M | ₹ ${money(r2(fabric.reduce((a, f) => a + r2(num(f.available_meters) * num(f.rate_per_meter)), 0)))}`)]
   };
   const exDoc: ShareDocT = {
     title: 'End Bits & Damage', headers: ['Type', 'Ref / Batch', 'Item / Model', 'Color', 'Qty', 'Remarks'],
@@ -284,7 +290,7 @@ export default function ReportsModule() {
   const histDoc: ShareDocT = {
     title: 'Supplier History', subtitle: supplier || 'All Suppliers', headers: ['Supplier', 'Bill No', 'Date', 'Item', 'Design', 'Color', 'Qty', 'Rate', 'Value'],
     rows: filteredHistory.flatMap(b => b.items.length === 0 ? [[b.supplier_name, b.bill_no, b.bill_date || '', '', '', '', '', '', '']] : b.items.map((s: any) => [b.supplier_name, b.bill_no, b.bill_date || '', s.item_name, s.design_no, s.color || '-', num(s.total_meters), num(s.rate_per_meter), money(itemValue(s))])),
-    footer: [`${filteredHistory.length} Bill | மொத்தம் ₹ ${money(historyTotal)}`]
+    footer: [tr(`${filteredHistory.length} பில் | மொத்தம் ₹ ${money(historyTotal)}`, `${filteredHistory.length} bill(s) | Total ₹ ${money(historyTotal)}`)]
   };
   const supplierPhone = supMaster[String(supplier).trim().toLowerCase()]?.mobile as string | undefined;
 
@@ -327,7 +333,7 @@ export default function ReportsModule() {
           {tabBtn('insights', '📈 Sales & Re-cut')}
           {tabBtn('history', '📅 Supplier History')}
         </div>
-        <button type="button" onClick={() => { setRefreshKey(k => k + 1); load(tab); }} style={styles.secondaryBtn}>↻ Refresh</button>
+        <button type="button" onClick={() => { setRefreshKey(k => k + 1); load(tab); }} style={styles.secondaryBtn}>{tr(`↻ புதுப்பி`, `↻ Refresh`)}</button>
       </div>
 
       {error && <div style={{ marginBottom: '14px' }}><ErrorBanner message={error} onRetry={() => load(tab)} /></div>}
@@ -340,87 +346,89 @@ export default function ReportsModule() {
       {tab === 'summary' && !loading && snapshot && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
-            <StatCard label="Fabric Godown (M)" value={r3(snapshot.fabricMeters)} color="#2563eb" onClick={() => drill.open('fabric')} sub="Click → விவரம்" />
-            <StatCard label="Production WIP (Pcs)" value={snapshot.wipPieces} color="#d97706" onClick={() => drill.open('wip')} sub={Object.entries(snapshot.wipByStage).map(([k, v]) => `${k}: ${v}`).join(' • ') || 'Click → விவரம்'} />
-            <StatCard label="Godown Ready (Pcs)" value={snapshot.godownPieces} color="#059669" onClick={() => drill.open('godown')} sub="Click → விவரம்" />
-            <StatCard label="Showrooms (Pcs)" value={snapshot.showroomPieces} color="#7c3aed" onClick={() => drill.open('showroom')} sub="Click → விவரம்" />
-            <StatCard label="End Bits (M)" value={r3(snapshot.endBitMeters)} color="#ea580c" onClick={() => drill.open('endbit')} sub="Click → விவரம்" />
-            <StatCard label="Damage" value={`${snapshot.damagePieces} Pcs`} color="#dc2626" onClick={() => drill.open('damage')} sub={snapshot.damageMeters > 0 ? `+ ${r3(snapshot.damageMeters)} M fabric` : 'Click → விவரம்'} />
+            <StatCard label={tr('துணி கோடவுன் (மீ)', 'Fabric Godown (M)')} value={r3(snapshot.fabricMeters)} color="#2563eb" onClick={() => drill.open('fabric')} sub={tr('கிளிக் → விவரம்', 'Click → details')} />
+            <StatCard label={tr('புரொடக்ஷன் டபிள்யூஐபி (பீஸ்)', 'Production WIP (Pcs)')} value={snapshot.wipPieces} color="#d97706" onClick={() => drill.open('wip')} sub={Object.entries(snapshot.wipByStage).map(([k, v]) => `${k}: ${v}`).join(' • ') || tr('கிளிக் → விவரம்', 'Click → details')} />
+            <StatCard label={tr('கோடவுன் ரெடி (பீஸ்)', 'Godown Ready (Pcs)')} value={snapshot.godownPieces} color="#059669" onClick={() => drill.open('godown')} sub={tr('கிளிக் → விவரம்', 'Click → details')} />
+            <StatCard label={tr('ஷோரூம்கள் (பீஸ்)', 'Showrooms (Pcs)')} value={snapshot.showroomPieces} color="#7c3aed" onClick={() => drill.open('showroom')} sub={tr('கிளிக் → விவரம்', 'Click → details')} />
+            <StatCard label={tr('எண்ட் பிட்ஸ் (மீ)', 'End Bits (M)')} value={r3(snapshot.endBitMeters)} color="#ea580c" onClick={() => drill.open('endbit')} sub={tr('கிளிக் → விவரம்', 'Click → details')} />
+            <StatCard label={tr('டேமேஜ்', 'Damage')} value={`${snapshot.damagePieces} Pcs`} color="#dc2626" onClick={() => drill.open('damage')} sub={snapshot.damageMeters > 0 ? `+ ${r3(snapshot.damageMeters)} M fabric` : tr('கிளிக் → விவரம்', 'Click → details')} />
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <h4 style={{ margin: 0, color: '#0f172a' }}>🏬 Ready Goods — Center வாரி (Godown + Showroom: Busy + ERP)</h4>
+            <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`🏬 ரெடி குட்ஸ் — சென்டர் வாரி (கோடவுன் + ஷோரூம்: பிசி + இஆர்பி)`, `🏬 Ready Goods — by centre (Godown + Showroom: Busy + ERP)`)}</h4>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12, color: '#64748b' }}>முழு Report →</span>
+              <span style={{ fontSize: 12, color: '#64748b' }}>{tr(`முழு அறிக்கை →`, `Full report →`)}</span>
               <ShareBar compact doc={stockDoc} />
             </div>
           </div>
           <TableWrap minWidth={640}>
-            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Center', 'Design எண்ணிக்கை', 'Pcs', ...(showCostCol ? ['Cost ₹'] : []), ...(showMrpCol ? ['MRP ₹'] : []), ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Center', tr('டிசைன் எண்ணிக்கை', 'Design count'), 'Pcs', ...(showCostCol ? ['Cost ₹'] : []), ...(showMrpCol ? ['MRP ₹'] : []), ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
             <tbody>
-              {centreRows.length === 0 ? <EmptyRow cols={4 + (showCostCol ? 1 : 0) + (showMrpCol ? 1 : 0)} text="Ready Stock எதுவும் இல்லை." /> : centreRows.map(c => (
+              {centreRows.length === 0 ? <EmptyRow cols={4 + (showCostCol ? 1 : 0) + (showMrpCol ? 1 : 0)} text={tr('ரெடி ஸ்டாக் எதுவும் இல்லை.', 'No Ready Stock.')} /> : centreRows.map(c => (
                 <tr key={c.name} onClick={() => setCentre(centre === c.name ? '' : c.name)} style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', background: centre === c.name ? '#eff6ff' : undefined }}>
                   <td style={styles.td}><b>{c.name === GODOWN ? '👕 ' : '🏬 '}{c.name}</b></td><td style={styles.td}>{c.designs}</td>
                   <td style={{ ...styles.td, fontWeight: 'bold', color: '#059669' }}>{pcs(c.pcs)}</td>{showCostCol && <td style={styles.td}>₹ {money(c.cost)}</td>}{showMrpCol && <td style={styles.td}>₹ {money(c.mrp)}</td>}
-                  <td style={styles.td}><button type="button" aria-label={`Centre ${c.name}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{centre === c.name ? '▲ மூடு' : 'விவரம் →'}</button></td>
+                  <td style={styles.td}><button type="button" aria-label={`Centre ${c.name}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{centre === c.name ? tr('▲ மூடு', '▲ Close') : tr('விவரம் →', 'Details →')}</button></td>
                 </tr>
               ))}
-              {centreRows.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>மொத்தம்</td><td style={styles.td} /><td style={styles.td}>{pcs(centreRows.reduce((a, c) => a + c.pcs, 0))}</td>{showCostCol && <td style={styles.td}>₹ {money(centreRows.reduce((a, c) => a + c.cost, 0))}</td>}{showMrpCol && <td style={styles.td}>₹ {money(centreRows.reduce((a, c) => a + c.mrp, 0))}</td>}<td style={styles.td} /></tr>}
+              {centreRows.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>{tr(`மொத்தம்`, `Total`)}</td><td style={styles.td} /><td style={styles.td}>{pcs(centreRows.reduce((a, c) => a + c.pcs, 0))}</td>{showCostCol && <td style={styles.td}>₹ {money(centreRows.reduce((a, c) => a + c.cost, 0))}</td>}{showMrpCol && <td style={styles.td}>₹ {money(centreRows.reduce((a, c) => a + c.mrp, 0))}</td>}<td style={styles.td} /></tr>}
             </tbody>
           </TableWrap>
+
+          {godownByCat.length > 0 && <div style={{ fontSize: 12, color: '#475569', marginTop: -8 }}>👕 Central Godown பிரிவு வாரி: {godownByCat.map(x => `${catLabel(x.c)}: ${pcs(x.p)}`).join(' • ')}</div>}
 
           {centre && (
             <div style={{ border: '2px solid #bfdbfe', borderRadius: 10, padding: 12, background: '#f8fbff' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-                <h4 style={{ margin: 0 }}>📦 {centre} — விவரம்</h4>
+                <h4 style={{ margin: 0 }}>{tr(`📦 ${centre} — விவரம்`, `📦 ${centre} — details`)}</h4>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button type="button" onClick={() => setCView('items')} style={{ ...styles.secondaryBtn, background: cView === 'items' ? '#1e293b' : 'transparent', color: cView === 'items' ? 'white' : '#475569' }}>Model / Design / Colour</button>
-                  <button type="button" onClick={() => setCView('sizes')} style={{ ...styles.secondaryBtn, background: cView === 'sizes' ? '#1e293b' : 'transparent', color: cView === 'sizes' ? 'white' : '#475569' }}>📏 Size வாரி</button>
-                  <input aria-label="Report தேடல்" placeholder="🔍 Model / Design / Color / Size தேடு" value={mq} onChange={e => setMq(e.target.value)} style={{ ...styles.input, maxWidth: 230 }} />
+                  <button type="button" onClick={() => setCView('items')} style={{ ...styles.secondaryBtn, background: cView === 'items' ? '#1e293b' : 'transparent', color: cView === 'items' ? 'white' : '#475569' }}>{tr(`மாடல் / டிசைன் / நிறம்`, `Model / Design / Colour`)}</button>
+                  <button type="button" onClick={() => setCView('sizes')} style={{ ...styles.secondaryBtn, background: cView === 'sizes' ? '#1e293b' : 'transparent', color: cView === 'sizes' ? 'white' : '#475569' }}>{tr(`📏 சைஸ் வாரியாக`, `📏 By size`)}</button>
+                  <input aria-label={tr('அறிக்கைத் தேடல்', 'Report search')} placeholder={tr('🔍 மாடல் / டிசைன் / நிறம் / சைஸ் தேடு', '🔍 Search Model / Design / Color / Size')} value={mq} onChange={e => setMq(e.target.value)} style={{ ...styles.input, maxWidth: 230 }} />
                   <ShareBar compact doc={centreDoc} />
-                  <button type="button" onClick={() => setCentre('')} style={styles.secondaryBtn}>✕ மூடு</button>
+                  <button type="button" onClick={() => setCentre('')} style={styles.secondaryBtn}>{tr(`✕ மூடு`, `✕ Close`)}</button>
                 </div>
               </div>
               <TableWrap minWidth={cView === 'sizes' ? 560 : 480}>
                 <thead><tr style={{ background: '#0f172a', color: 'white' }}>{(cView === 'sizes' ? ['Model', 'Design', 'Color', 'Size', 'Pcs'] : ['Model', 'Design', 'Color', 'Pcs']).map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
                 <tbody>
-                  {centreDetail.length === 0 ? <EmptyRow cols={cView === 'sizes' ? 5 : 4} text="பொருந்தும் Stock இல்லை." /> : centreDetail.slice(0, MAXR).map((r, i) => (
+                  {centreDetail.length === 0 ? <EmptyRow cols={cView === 'sizes' ? 5 : 4} text={tr('பொருந்தும் ஸ்டாக் இல்லை.', 'No matching stock.')} /> : centreDetail.slice(0, MAXR).map((r, i) => (
                     <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                       <td style={styles.td}><strong>{r.model}</strong></td><td style={styles.td}>{r.design}</td><td style={styles.td}>{r.color}</td>
                       {cView === 'sizes' && <td style={styles.td}><b>{r.size}</b></td>}
                       <td style={{ ...styles.td, fontWeight: 'bold' }}>{pcs(r.qty)}</td>
                     </tr>
                   ))}
-                  {centreDetail.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td} colSpan={cView === 'sizes' ? 4 : 3}>TOTAL</td><td style={styles.td}>{pcs(centreDetail.reduce((a, r) => a + r.qty, 0))}</td></tr>}
+                  {centreDetail.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td} colSpan={cView === 'sizes' ? 4 : 3}>{tr(`மொத்தம்`, `TOTAL`)}</td><td style={styles.td}>{pcs(centreDetail.reduce((a, r) => a + r.qty, 0))}</td></tr>}
                 </tbody>
               </TableWrap>
-              {centreDetail.length > MAXR && <div style={{ fontSize: 12, color: '#64748b' }}>முதல் {MAXR} வரிகள் மட்டும் (மொத்தம் {centreDetail.length}) — தேடுங்கள், அல்லது Print / PDF / Excel-ல் முழுவதும் பெறுங்கள். TOTAL எல்லா வரிகளுக்கும் உரியது.</div>}
+              {centreDetail.length > MAXR && <div style={{ fontSize: 12, color: '#64748b' }}>{tr(`முதல் ${MAXR} வரிகள் மட்டும் (மொத்தம் ${centreDetail.length}) — தேடுங்கள், அல்லது பிரிண்ட் / PDF / எக்செல்லில் முழுவதும் பெறுங்கள். மொத்தம் எல்லா வரிகளுக்கும் உரியது.`, `First ${MAXR} rows only (total ${centreDetail.length}) — search, or get everything via Print / PDF / Excel. TOTAL covers all rows.`)}</div>}
             </div>
           )}
 
           <div>
-            <button type="button" aria-label="Toggle full matrix" onClick={() => setShowFull(v => !v)} style={styles.secondaryBtn}>{showFull ? '▲ முழு Matrix-ஐ மறை' : '📋 எல்லா Center-உம் ஒரே Matrix-ல் (முழு விவரம்)'}</button>
+            <button type="button" aria-label={tr('முழு மேட்ரிக்ஸை மாற்று', 'Toggle full matrix')} onClick={() => setShowFull(v => !v)} style={styles.secondaryBtn}>{showFull ? tr('▲ முழு மேட்ரிக்ஸை மறை', '▲ Hide full matrix') : tr('📋 எல்லா சென்டரும் ஒரே மேட்ரிக்ஸில் (முழு விவரம்)', '📋 All centres in one matrix (full details)')}</button>
           </div>
           {showFull && (<>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <h4 style={{ margin: 0, color: '#0f172a' }}>👕 Ready Goods — Model / Design / Color வாரியாக (Godown + Showroom: Busy + ERP)</h4>
+            <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`👕 ரெடி குட்ஸ் — மாடல் / டிசைன் / நிறம் வாரியாக (கோடவுன் + ஷோரூம்: பிசி + இஆர்பி)`, `👕 Ready Goods — by Model / Design / Color (Godown + Showroom: Busy + ERP)`)}</h4>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input aria-label="Report தேடல்" placeholder="🔍 Model / Design / Color / Size தேடு" value={mq} onChange={e => setMq(e.target.value)} style={{ ...styles.input, maxWidth: 240 }} />
+              <input aria-label={tr('அறிக்கைத் தேடல்', 'Report search')} placeholder={tr('🔍 மாடல் / டிசைன் / நிறம் / சைஸ் தேடு', '🔍 Search Model / Design / Color / Size')} value={mq} onChange={e => setMq(e.target.value)} style={{ ...styles.input, maxWidth: 240 }} />
               <ShareBar compact doc={stockDoc} />
             </div>
           </div>
           <TableWrap minWidth={520 + locations.length * 90}>
             <thead>
               <tr style={{ background: '#0f172a', color: 'white' }}>
-                <th style={styles.thSub}>Model</th>
-                <th style={styles.thSub}>Design</th>
-                <th style={styles.thSub}>Color</th>
+                <th style={styles.thSub}>{tr(`மாடல்`, `Model`)}</th>
+                <th style={styles.thSub}>{tr(`டிசைன்`, `Design`)}</th>
+                <th style={styles.thSub}>{tr(`நிறம்`, `Color`)}</th>
                 {locations.map(l => <th key={l} style={{ ...styles.thSub, background: l === GODOWN ? '#065f46' : '#0c4a6e' }}>{l}</th>)}
-                <th style={{ ...styles.thSub, background: '#7c2d12' }}>Total</th>
+                <th style={{ ...styles.thSub, background: '#7c2d12' }}>{tr(`மொத்தம்`, `Total`)}</th>
               </tr>
             </thead>
             <tbody>
-              {matrixShown.length === 0 ? <EmptyRow cols={4 + locations.length} text="Ready Stock எதுவும் இல்லை." /> : matrixShown.slice(0, MAXR).map((r, i) => (
+              {matrixShown.length === 0 ? <EmptyRow cols={4 + locations.length} text={tr('ரெடி ஸ்டாக் எதுவும் இல்லை.', 'No Ready Stock.')} /> : matrixShown.slice(0, MAXR).map((r, i) => (
                 <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={styles.td}><strong>{r.model}</strong></td>
                   <td style={styles.td}>{r.design}</td>
@@ -431,28 +439,28 @@ export default function ReportsModule() {
               ))}
               {matrix.length > 0 && (
                 <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}>
-                  <td style={styles.td} colSpan={3}>TOTAL</td>
+                  <td style={styles.td} colSpan={3}>{tr(`மொத்தம்`, `TOTAL`)}</td>
                   {locations.map(l => <td key={l} style={styles.td}>{matrix.reduce((s, r) => s + (r.loc[l] || 0), 0)}</td>)}
                   <td style={styles.td}>{matrix.reduce((s, r) => s + rowTotal(r), 0)}</td>
                 </tr>
               )}
             </tbody>
           </TableWrap>
-          {matrixShown.length > MAXR && <div style={{ fontSize: 12, color: '#64748b' }}>முதல் {MAXR} வரிகள் மட்டும் (மொத்தம் {matrixShown.length}) — தேடுங்கள், அல்லது Print / PDF / Excel-ல் முழுவதும் பெறுங்கள். TOTAL எல்லா வரிகளுக்கும் உரியது.</div>}
+          {matrixShown.length > MAXR && <div style={{ fontSize: 12, color: '#64748b' }}>{tr(`முதல் ${MAXR} வரிகள் மட்டும் (மொத்தம் ${matrixShown.length}) — தேடுங்கள், அல்லது பிரிண்ட் / PDF / எக்செல்லில் முழுவதும் பெறுங்கள். மொத்தம் எல்லா வரிகளுக்கும் உரியது.`, `First ${MAXR} rows only (total ${matrixShown.length}) — search, or get everything via Print / PDF / Excel. TOTAL covers all rows.`)}</div>}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <h4 style={{ margin: 0, color: '#0f172a' }}>📏 Ready Goods — Size வாரியாக (Godown + Showroom)</h4>
+            <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`📏 ரெடி குட்ஸ் — சைஸ் வாரியாக (கோடவுன் + ஷோரூம்)`, `📏 Ready Goods — by size (Godown + Showroom)`)}</h4>
             <ShareBar compact doc={sizeDoc} />
           </div>
           <TableWrap minWidth={620 + locations.length * 90}>
             <thead>
               <tr style={{ background: '#0f172a', color: 'white' }}>
-                <th style={styles.thSub}>Model</th><th style={styles.thSub}>Design</th><th style={styles.thSub}>Color</th><th style={styles.thSub}>Size</th>
+                <th style={styles.thSub}>{tr(`மாடல்`, `Model`)}</th><th style={styles.thSub}>{tr(`டிசைன்`, `Design`)}</th><th style={styles.thSub}>{tr(`நிறம்`, `Color`)}</th><th style={styles.thSub}>{tr(`சைஸ்`, `Size`)}</th>
                 {locations.map(l => <th key={l} style={{ ...styles.thSub, background: l === GODOWN ? '#065f46' : '#0c4a6e' }}>{l}</th>)}
-                <th style={{ ...styles.thSub, background: '#7c2d12' }}>Total</th>
+                <th style={{ ...styles.thSub, background: '#7c2d12' }}>{tr(`மொத்தம்`, `Total`)}</th>
               </tr>
             </thead>
             <tbody>
-              {sizeShown.length === 0 ? <EmptyRow cols={5 + locations.length} text="Ready Stock எதுவும் இல்லை." /> : sizeShown.slice(0, MAXR).map((r, i) => (
+              {sizeShown.length === 0 ? <EmptyRow cols={5 + locations.length} text={tr('ரெடி ஸ்டாக் எதுவும் இல்லை.', 'No Ready Stock.')} /> : sizeShown.slice(0, MAXR).map((r, i) => (
                 <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={styles.td}><strong>{r.model}</strong></td><td style={styles.td}>{r.design}</td><td style={styles.td}>{r.color}</td><td style={styles.td}><b>{r.size}</b></td>
                   {locations.map(l => <td key={l} style={{ ...styles.td, color: r.loc[l] ? '#0f172a' : '#cbd5e1' }}>{r.loc[l] || 0}</td>)}
@@ -461,16 +469,16 @@ export default function ReportsModule() {
               ))}
             </tbody>
           </TableWrap>
-          {sizeShown.length > MAXR && <div style={{ fontSize: 12, color: '#64748b' }}>முதல் {MAXR} வரிகள் மட்டும் (மொத்தம் {sizeShown.length}) — தேடுங்கள், அல்லது Print / PDF / Excel-ல் முழுவதும் பெறுங்கள்.</div>}
+          {sizeShown.length > MAXR && <div style={{ fontSize: 12, color: '#64748b' }}>{tr(`முதல் ${MAXR} வரிகள் மட்டும் (மொத்தம் ${sizeShown.length}) — தேடுங்கள், அல்லது பிரிண்ட் / PDF / எக்செல்லில் முழுவதும் பெறுங்கள்.`, `First ${MAXR} rows only (total ${sizeShown.length}) — search, or get everything via Print / PDF / Excel.`)}</div>}
           </>)}
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-            <h4 style={{ margin: 0, color: '#0f172a' }}>💰 Stock Value — Cloth → Cut Parts → Stage → Ready Goods</h4>
+            <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`💰 ஸ்டாக் மதிப்பு — துணி → கட் பார்ட்ஸ் → ஸ்டேஜ் → ரெடி குட்ஸ்`, `💰 Stock Value — Cloth → Cut Parts → Stage → Ready Goods`)}</h4>
             <ShareBar compact doc={valueDoc} />
           </div>
-          {missingModels.size > 0 && <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '8px', padding: '10px 14px', fontSize: '13px' }}>⚠️ இந்த Model-க்கு Costing இல்லை (Value-ல் சேரவில்லை): <b>{Array.from(missingModels).join(', ')}</b> — Costing & Rate Fixer → 📋 Cost Sheet-ல் போடவும்.</div>}
+          {missingModels.size > 0 && <div style={{ background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: '8px', padding: '10px 14px', fontSize: '13px' }}>{tr(`⚠️ இந்த மாடலுக்கு காஸ்டிங் இல்லை (மதிப்பில் சேரவில்லை):`, `⚠️ No costing for these models (not included in value):`)} <b>{Array.from(missingModels).join(', ')}</b> {tr(`— காஸ்டிங் & ரேட் ஃபிக்ஸர் → 📋 காஸ்ட் ஷீட்டில் போடவும்.`, `— add it in Costing & Rate Fixer → 📋 Cost Sheet.`)}</div>}
           <TableWrap minWidth={640}>
-            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Stage', 'Qty', 'Cost Value ₹', 'MRP Value ₹', 'அடிப்படை', 'Cost இல்லாதது'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Stage', 'Qty', 'Cost Value ₹', 'MRP Value ₹', tr('அடிப்படை', 'Basic'), tr('காஸ்ட் இல்லாதது', 'Without cost')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
             <tbody>
               {valueRows.map(r => (
                 <tr key={r.label} style={{ borderBottom: '1px solid #e2e8f0' }}>
@@ -481,7 +489,7 @@ export default function ReportsModule() {
                   <td style={{ ...styles.td, color: r.noCost ? '#b45309' : '#94a3b8' }}>{r.noCost ? `⚠️ ${r.noCost}` : '-'}</td>
                 </tr>
               ))}
-              <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td} colSpan={2}>மொத்தம்</td><td style={styles.td}>₹ {money(valTotalCost)}</td><td style={styles.td}>₹ {money(valTotalMrp)}</td><td style={styles.td} /><td style={styles.td} /></tr>
+              <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td} colSpan={2}>{tr(`மொத்தம்`, `Total`)}</td><td style={styles.td}>₹ {money(valTotalCost)}</td><td style={styles.td}>₹ {money(valTotalMrp)}</td><td style={styles.td} /><td style={styles.td} /></tr>
             </tbody>
           </TableWrap>
 
@@ -492,7 +500,7 @@ export default function ReportsModule() {
               </button>
             ))}
           </div>
-          {stage ? <StageReport wip={wip} meta={wipMeta} names={bnames} availOf={wipAvail} stage={stage} valuer={valuer} /> : <div style={{ fontSize: 12, color: '#64748b' }}>மேலே Stage-ஐ Click செய்தால் அந்த Stage-ன் Batch வாரி விவரம் தெரியும்.</div>}
+          {stage ? <StageReport wip={wip} meta={wipMeta} names={bnames} availOf={wipAvail} stage={stage} valuer={valuer} /> : <div style={{ fontSize: 12, color: '#64748b' }}>{tr(`மேலே ஸ்டேஜை கிளிக் செய்தால் அந்த ஸ்டேஜின் பேட்ச் வாரி விவரம் தெரியும்.`, `Click a stage above to see its batch-wise details.`)}</div>}
         </div>
       )}
 
@@ -501,41 +509,41 @@ export default function ReportsModule() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#0f172a' }}>
-              மொத்தம்: {r3(fabricTotal)} M &nbsp;|&nbsp; மதிப்பு (GST தவிர): ₹ {money(fabricValue)}
+              {tr(`மொத்தம்: ${r3(fabricTotal)} மீ \u00a0|\u00a0 மதிப்பு (ஜிஎஸ்டி தவிர): ₹ ${money(fabricValue)}`, `Total: ${r3(fabricTotal)} M \u00a0|\u00a0 Value (excl. GST): ₹ ${money(fabricValue)}`)}
             </div>
             <ShareBar compact doc={fabricDoc} />
           </div>
           <TableWrap minWidth={560}>
-            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Fabric Item', 'Design / Colour வரிகள்', 'Available (M)', 'Value (₹)', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Fabric Item', tr('டிசைன் / நிற வரிகள்', 'Design / Colour lines'), 'Available (M)', 'Value (₹)', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
             <tbody>
-              {fabByItem.length === 0 ? <EmptyRow cols={5} text="Fabric Stock இல்லை." /> : fabByItem.map(c => (
+              {fabByItem.length === 0 ? <EmptyRow cols={5} text={tr('துணி ஸ்டாக் இல்லை.', 'No fabric stock.')} /> : fabByItem.map(c => (
                 <tr key={c.item} onClick={() => setFabItem(fabItem === c.item ? '' : c.item)} style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', background: fabItem === c.item ? '#eff6ff' : undefined }}>
                   <td style={styles.td}><b>🧵 {c.item}</b></td><td style={styles.td}>{c.lines}</td>
                   <td style={{ ...styles.td, color: '#059669', fontWeight: 'bold' }}>{r3(c.meters)}</td><td style={styles.td}>₹ {money(c.value)}</td>
-                  <td style={styles.td}><button type="button" aria-label={`Fabric ${c.item}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{fabItem === c.item ? '▲ மூடு' : 'விவரம் →'}</button></td>
+                  <td style={styles.td}><button type="button" aria-label={`Fabric ${c.item}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{fabItem === c.item ? tr('▲ மூடு', '▲ Close') : tr('விவரம் →', 'Details →')}</button></td>
                 </tr>
               ))}
-              {fabByItem.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>மொத்தம்</td><td style={styles.td}>{fabric.length}</td><td style={styles.td}>{r3(fabricTotal)}</td><td style={styles.td}>₹ {money(fabricValue)}</td><td style={styles.td} /></tr>}
+              {fabByItem.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>{tr(`மொத்தம்`, `Total`)}</td><td style={styles.td}>{fabric.length}</td><td style={styles.td}>{r3(fabricTotal)}</td><td style={styles.td}>₹ {money(fabricValue)}</td><td style={styles.td} /></tr>}
             </tbody>
           </TableWrap>
-          {fabric.length > 0 && <div><button type="button" onClick={() => setFabItem(fabItem === '*' ? '' : '*')} style={styles.secondaryBtn}>{fabItem === '*' ? '▲ எல்லா வரிகளை மறை' : '📋 எல்லா Fabric வரிகளையும் காட்டு'}</button></div>}
+          {fabric.length > 0 && <div><button type="button" onClick={() => setFabItem(fabItem === '*' ? '' : '*')} style={styles.secondaryBtn}>{fabItem === '*' ? tr('▲ எல்லா வரிகளையும் மறை', '▲ Hide all lines') : tr('📋 எல்லா துணி வரிகளையும் காட்டு', '📋 Show all fabric lines')}</button></div>}
           {fabItem && (
             <div style={{ border: '2px solid #bfdbfe', borderRadius: 10, padding: 12, background: '#f8fbff' }}>
-              <h4 style={{ margin: '0 0 8px 0' }}>🧵 {fabItem === '*' ? 'எல்லா Fabric' : fabItem} — விவரம்</h4>
+              <h4 style={{ margin: '0 0 8px 0' }}>🧵 {fabItem === '*' ? tr('எல்லா துணி', 'All fabric') : fabItem} — விவரம்</h4>
           <TableWrap minWidth={680}>
             <thead>
               <tr style={{ background: '#0f172a', color: 'white' }}>
-                <th style={styles.thSub}>Item</th><th style={styles.thSub}>Design</th><th style={styles.thSub}>Color</th><th style={styles.thSub}>Photo</th>
-                <th style={styles.thSub}>Available (M)</th><th style={styles.thSub}>Rate</th><th style={styles.thSub}>Value (₹)</th>
+                <th style={styles.thSub}>{tr(`பொருள்`, `Item`)}</th><th style={styles.thSub}>{tr(`டிசைன்`, `Design`)}</th><th style={styles.thSub}>{tr(`நிறம்`, `Color`)}</th><th style={styles.thSub}>{tr(`படம்`, `Photo`)}</th>
+                <th style={styles.thSub}>{tr(`கிடைப்பது (மீ)`, `Available (M)`)}</th><th style={styles.thSub}>{tr(`ரேட்`, `Rate`)}</th><th style={styles.thSub}>{tr(`மதிப்பு (₹)`, `Value (₹)`)}</th>
               </tr>
             </thead>
             <tbody>
-              {fabShown.length === 0 ? <EmptyRow cols={7} text="Fabric Stock இல்லை." /> : fabShown.map((s, i) => (
+              {fabShown.length === 0 ? <EmptyRow cols={7} text={tr('துணி ஸ்டாக் இல்லை.', 'No fabric stock.')} /> : fabShown.map((s, i) => (
                 <tr key={s.id ?? i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={styles.td}>{s.item_name}</td>
                   <td style={styles.td}>{s.design_no}</td>
                   <td style={styles.td}>{s.color || '-'}</td>
-                  <td style={styles.td}>{s.image_url ? <button type="button" onClick={() => setPreview(s.image_url)} style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', padding: '5px 10px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>View Photo</button> : '-'}</td>
+                  <td style={styles.td}>{s.image_url ? <button type="button" onClick={() => setPreview(s.image_url)} style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', padding: '5px 10px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>{tr(`படம் பார்`, `View Photo`)}</button> : '-'}</td>
                   <td style={{ ...styles.td, color: '#059669', fontWeight: 'bold' }}>{r3(num(s.available_meters))}</td>
                   <td style={styles.td}>₹{s.rate_per_meter || 0}</td>
                   <td style={styles.td}>₹ {money(r2(num(s.available_meters) * num(s.rate_per_meter)))}</td>
@@ -553,32 +561,32 @@ export default function ReportsModule() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#0f172a' }}>
-              End Bits: <span style={{ color: '#d97706' }}>{r3(exEndBit)} M</span> &nbsp;|&nbsp; Damage: <span style={{ color: '#dc2626' }}>{exDmgPcs} Pcs{exDmgMtr > 0 ? ` + ${r3(exDmgMtr)} M` : ''}</span>
+              {tr(`எண்ட் பிட்ஸ்:`, `End Bits:`)} <span style={{ color: '#d97706' }}>{r3(exEndBit)} M</span> {tr(`\u00a0|\u00a0 டேமேஜ்:`, `\u00a0|\u00a0 Damage:`)} <span style={{ color: '#dc2626' }}>{exDmgPcs} Pcs{exDmgMtr > 0 ? ` + ${r3(exDmgMtr)} M` : ''}</span>
             </div>
             <ShareBar compact doc={exDoc} />
           </div>
           <TableWrap minWidth={460}>
-            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['வகை', 'பதிவுகள்', 'மொத்தம்', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[tr('வகை', 'Type'), tr('பதிவுகள்', 'Records'), tr('மொத்தம்', 'Total'), ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
             <tbody>
-              {exGroups.length === 0 ? <EmptyRow cols={4} text="End Bits / Damage பதிவுகள் இல்லை." /> : exGroups.map(g => (
+              {exGroups.length === 0 ? <EmptyRow cols={4} text={tr('எண்ட் பிட்ஸ் / டேமேஜ் பதிவுகள் இல்லை.', 'No End Bits / Damage records.')} /> : exGroups.map(g => (
                 <tr key={g.key} onClick={() => setExType(exType === g.key ? '' : g.key)} style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', background: exType === g.key ? '#eff6ff' : undefined }}>
                   <td style={styles.td}><b style={{ color: g.color }}>{g.label}</b></td><td style={styles.td}>{g.rows.length}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{g.qty}</td>
-                  <td style={styles.td}><button type="button" aria-label={`Exception ${g.key}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{exType === g.key ? '▲ மூடு' : 'விவரம் →'}</button></td>
+                  <td style={styles.td}><button type="button" aria-label={`Exception ${g.key}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{exType === g.key ? tr('▲ மூடு', '▲ Close') : tr('விவரம் →', 'Details →')}</button></td>
                 </tr>
               ))}
             </tbody>
           </TableWrap>
-          {exceptions.length > 0 && <div><button type="button" onClick={() => setExType(exType === '*' ? '' : '*')} style={styles.secondaryBtn}>{exType === '*' ? '▲ எல்லா வரிகளை மறை' : '📋 எல்லா வரிகளையும் காட்டு'}</button></div>}
+          {exceptions.length > 0 && <div><button type="button" onClick={() => setExType(exType === '*' ? '' : '*')} style={styles.secondaryBtn}>{exType === '*' ? tr('▲ எல்லா வரிகளையும் மறை', '▲ Hide all lines') : tr('📋 எல்லா வரிகளையும் காட்டு', '📋 Show all lines')}</button></div>}
           {exType && (
             <div style={{ border: '2px solid #bfdbfe', borderRadius: 10, padding: 12, background: '#f8fbff' }}>
           <TableWrap minWidth={640}>
             <thead>
               <tr style={{ background: '#0f172a', color: 'white' }}>
-                <th style={styles.thSub}>Type</th><th style={styles.thSub}>Ref / Batch</th><th style={styles.thSub}>Item / Model</th><th style={styles.thSub}>Qty</th><th style={styles.thSub}>Remarks</th>
+                <th style={styles.thSub}>{tr(`வகை`, `Type`)}</th><th style={styles.thSub}>{tr(`குறிப்பு / பேட்ச்`, `Ref / Batch`)}</th><th style={styles.thSub}>{tr(`பொருள் / மாடல்`, `Item / Model`)}</th><th style={styles.thSub}>{tr(`எண்ணிக்கை`, `Qty`)}</th><th style={styles.thSub}>{tr(`குறிப்புகள்`, `Remarks`)}</th>
               </tr>
             </thead>
             <tbody>
-              {exShown.length === 0 ? <EmptyRow cols={5} text="End Bits / Damage பதிவுகள் இல்லை." /> : exShown.map((ex, i) => (
+              {exShown.length === 0 ? <EmptyRow cols={5} text={tr('எண்ட் பிட்ஸ் / டேமேஜ் பதிவுகள் இல்லை.', 'No End Bits / Damage records.')} /> : exShown.map((ex, i) => (
                 <tr key={ex.id ?? i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={styles.td}><strong style={{ color: ex.stock_type === 'DAMAGE' ? '#dc2626' : '#d97706' }}>{ex.stock_type === 'DAMAGE' ? 'Damage / Seconds' : 'End Bit'}</strong></td>
                   <td style={styles.td}>{ex.ref_code || '-'}</td>
@@ -599,52 +607,52 @@ export default function ReportsModule() {
         <div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', background: '#f8fafc', padding: '14px', borderRadius: '8px', marginBottom: '16px', border: '1px solid #cbd5e1', alignItems: 'end' }}>
             <div>
-              <label style={styles.label}>Supplier:</label>
+              <label style={styles.label}>{tr(`சப்ளையர்:`, `Supplier:`)}</label>
               <select value={supplier} onChange={e => setSupplier(e.target.value)} style={styles.tblInput}>
-                <option value="">All Suppliers</option>
+                <option value="">{tr(`எல்லா சப்ளையர்களும்`, `All Suppliers`)}</option>
                 {supplierOptions.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
-            <div><label style={styles.label}>From Date:</label><input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} style={styles.tblInput} /></div>
-            <div><label style={styles.label}>To Date:</label><input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} style={styles.tblInput} /></div>
-            <div><button type="button" onClick={() => { setSupplier(''); setStartDate(''); setEndDate(''); }} style={{ ...styles.secondaryBtn, padding: '8px 12px', fontSize: '12px', width: '100%' }}>Clear Filters</button></div>
+            <div><label style={styles.label}>{tr(`தொடக்கத் தேதி:`, `From Date:`)}</label><input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} style={styles.tblInput} /></div>
+            <div><label style={styles.label}>{tr(`முடிவுத் தேதி:`, `To Date:`)}</label><input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} style={styles.tblInput} /></div>
+            <div><button type="button" onClick={() => { setSupplier(''); setStartDate(''); setEndDate(''); }} style={{ ...styles.secondaryBtn, padding: '8px 12px', fontSize: '12px', width: '100%' }}>{tr(`வடிகட்டிகளை அழி`, `Clear Filters`)}</button></div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-            <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#0f172a' }}>{filteredHistory.length} Bill(s) &nbsp;|&nbsp; மொத்த மதிப்பு (GST உட்பட): ₹ {money(historyTotal)}</div>
+            <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#0f172a' }}>{tr(`${filteredHistory.length} பில்(கள்) \u00a0|\u00a0 மொத்த மதிப்பு (ஜிஎஸ்டி உட்பட): ₹ ${money(historyTotal)}`, `${filteredHistory.length} bill(s) \u00a0|\u00a0 Total value (incl. GST): ₹ ${money(historyTotal)}`)}</div>
             <ShareBar compact doc={histDoc} phone={supplierPhone} />
           </div>
 
           {supSummary.length === 0 ? (
-            <p style={{ textAlign: 'center', color: '#64748b', padding: '20px' }}>பொருந்தும் பதிவுகள் இல்லை.</p>
+            <p style={{ textAlign: 'center', color: '#64748b', padding: '20px' }}>{tr(`பொருந்தும் பதிவுகள் இல்லை.`, `No matching records.`)}</p>
           ) : (
             <TableWrap minWidth={620}>
-              <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Supplier', 'Bills', 'Item வரிகள்', 'கடைசி Bill', 'மதிப்பு (GST உட்பட) ₹', ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+              <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Supplier', 'Bills', tr('பொருள் வரிகள்', 'Item lines'), tr('கடைசி பில்', 'Last bill'), tr('மதிப்பு (ஜிஎஸ்டி உட்பட) ₹', 'Value (incl. GST) ₹'), ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
               <tbody>
                 {supSummary.map(c => (
                   <tr key={c.name} onClick={() => setSupOpen(supEff === c.name ? '' : c.name)} style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', background: supEff === c.name ? '#eff6ff' : undefined }}>
                     <td style={styles.td}><b>🏭 {c.name}</b></td><td style={styles.td}>{c.bills}</td><td style={styles.td}>{c.items}</td><td style={styles.td}>{c.last || '-'}</td>
                     <td style={{ ...styles.td, fontWeight: 'bold' }}>₹ {money(c.value)}</td>
-                    <td style={styles.td}><button type="button" aria-label={`Supplier ${c.name}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{supEff === c.name ? '▲ மூடு' : 'Bills →'}</button></td>
+                    <td style={styles.td}><button type="button" aria-label={`Supplier ${c.name}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{supEff === c.name ? tr('▲ மூடு', '▲ Close') : 'Bills →'}</button></td>
                   </tr>
                 ))}
-                <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>மொத்தம்</td><td style={styles.td}>{filteredHistory.length}</td><td style={styles.td} colSpan={2} /><td style={styles.td}>₹ {money(historyTotal)}</td><td style={styles.td} /></tr>
+                <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>{tr(`மொத்தம்`, `Total`)}</td><td style={styles.td}>{filteredHistory.length}</td><td style={styles.td} colSpan={2} /><td style={styles.td}>₹ {money(historyTotal)}</td><td style={styles.td} /></tr>
               </tbody>
             </TableWrap>
           )}
-          {supSummary.length > 0 && <div style={{ margin: '10px 0' }}><button type="button" onClick={() => setSupOpen(supEff === '*' ? '' : '*')} style={styles.secondaryBtn}>{supEff === '*' ? '▲ எல்லா Bill-ஐயும் மறை' : '📋 எல்லா Supplier Bill-ஐயும் காட்டு'}</button></div>}
+          {supSummary.length > 0 && <div style={{ margin: '10px 0' }}><button type="button" onClick={() => setSupOpen(supEff === '*' ? '' : '*')} style={styles.secondaryBtn}>{supEff === '*' ? tr('▲ எல்லா பில்லையும் மறை', '▲ Hide all bills') : tr('📋 எல்லா சப்ளையர் பில்லையும் காட்டு', '📋 Show all supplier bills')}</button></div>}
           {historyShown.map((bill, i) => (
             <div key={bill.id ?? i} style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '14px', marginBottom: '15px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-                <div><strong>Supplier:</strong> {bill.supplier_name}{bill.supplier_place ? ` (${bill.supplier_place})` : ''} | <strong>Bill No:</strong> {bill.bill_no}</div>
+                <div><strong>{tr(`சப்ளையர்:`, `Supplier:`)}</strong> {bill.supplier_name}{bill.supplier_place ? ` (${bill.supplier_place})` : ''} | <strong>{tr(`பில் எண்:`, `Bill No:`)}</strong> {bill.bill_no}</div>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span><strong>Date:</strong> {fmtDate(bill.bill_date) || 'N/A'} | <strong>Value:</strong> ₹ {money(billValue(bill))}</span>
+                  <span><strong>{tr(`தேதி:`, `Date:`)}</strong> {fmtDate(bill.bill_date) || 'N/A'} | <strong>{tr(`மதிப்பு:`, `Value:`)}</strong> ₹ {money(billValue(bill))}</span>
                   {(() => {
-                    const doc = { title: `GRN Slip — Bill ${bill.bill_no}`, subtitle: `${bill.supplier_name}${bill.supplier_place ? ' (' + bill.supplier_place + ')' : ''} • ${bill.bill_date || ''} • Bale: ${bill.bale_no || '-'}`, headers: ['Item', 'Design', 'Color', 'Qty', 'Net Qty', 'Rate', 'GST %', 'Value'], rows: bill.items.map((st: any) => [st.item_name, st.design_no, st.color || '-', num(st.total_meters), num(st.net_meters), num(st.rate_per_meter), num(st.gst_percentage), money(itemValue(st))]), footer: [`Bill Value (GST உட்பட): ₹ ${money(billValue(bill))}`] };
+                    const doc = { title: `GRN Slip — Bill ${bill.bill_no}`, subtitle: `${bill.supplier_name}${bill.supplier_place ? ' (' + bill.supplier_place + ')' : ''} • ${bill.bill_date || ''} • Bale: ${bill.bale_no || '-'}`, headers: ['Item', 'Design', 'Color', 'Qty', 'Net Qty', 'Rate', 'GST %', 'Value'], rows: bill.items.map((st: any) => [st.item_name, st.design_no, st.color || '-', num(st.total_meters), num(st.net_meters), num(st.rate_per_meter), num(st.gst_percentage), money(itemValue(st))]), footer: [tr(`பில் மதிப்பு (ஜிஎஸ்டி உட்பட): ₹ ${money(billValue(bill))}`, `Bill value (incl. GST): ₹ ${money(billValue(bill))}`)] };
                     const ph = supMaster[String(bill.supplier_name).trim().toLowerCase()]?.mobile;
                     return (<>
-                      <button type="button" onClick={() => printDoc(doc)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>🖨️ Slip</button>
-                      <button type="button" onClick={() => whatsAppPdf(doc, ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>📲 WhatsApp</button>
+                      <button type="button" onClick={() => printDoc(doc)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>{tr(`🖨️ ஸ்லிப்`, `🖨️ Slip`)}</button>
+                      <button type="button" onClick={() => whatsAppPdf(doc, ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px', fontSize: '12px' }}>{tr(`📲 வாட்ஸ்அப்`, `📲 WhatsApp`)}</button>
                     </>);
                   })()}
                 </div>
@@ -652,8 +660,8 @@ export default function ReportsModule() {
               <TableWrap minWidth={640}>
                 <thead>
                   <tr style={{ background: '#e2e8f0', color: '#334155' }}>
-                    <th style={styles.thSub}>Item</th><th style={styles.thSub}>Design</th><th style={styles.thSub}>Color</th><th style={styles.thSub}>Rate</th>
-                    <th style={styles.thSub}>GST %</th><th style={styles.thSub}>Total</th><th style={styles.thSub}>Net Qty</th><th style={styles.thSub}>Photo</th>
+                    <th style={styles.thSub}>{tr(`பொருள்`, `Item`)}</th><th style={styles.thSub}>{tr(`டிசைன்`, `Design`)}</th><th style={styles.thSub}>{tr(`நிறம்`, `Color`)}</th><th style={styles.thSub}>{tr(`ரேட்`, `Rate`)}</th>
+                    <th style={styles.thSub}>{tr(`ஜிஎஸ்டி %`, `GST %`)}</th><th style={styles.thSub}>{tr(`மொத்தம்`, `Total`)}</th><th style={styles.thSub}>{tr(`நிகர எண்ணிக்கை`, `Net Qty`)}</th><th style={styles.thSub}>{tr(`படம்`, `Photo`)}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -662,7 +670,7 @@ export default function ReportsModule() {
                       <td style={styles.td}>{st.item_name}</td><td style={styles.td}>{st.design_no}</td><td style={styles.td}>{st.color || '-'}</td>
                       <td style={styles.td}>₹{st.rate_per_meter}</td><td style={styles.td}>{st.gst_percentage}%</td>
                       <td style={styles.td}>{st.total_meters}</td><td style={styles.td}>{st.net_meters}</td>
-                      <td style={styles.td}>{st.image_url ? <button type="button" onClick={() => setPreview(st.image_url)} style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', padding: '3px 8px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>View</button> : '-'}</td>
+                      <td style={styles.td}>{st.image_url ? <button type="button" onClick={() => setPreview(st.image_url)} style={{ background: '#e0f2fe', color: '#0369a1', border: 'none', padding: '3px 8px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>{tr(`பார்`, `View`)}</button> : '-'}</td>
                     </tr>
                   ))}
                 </tbody>

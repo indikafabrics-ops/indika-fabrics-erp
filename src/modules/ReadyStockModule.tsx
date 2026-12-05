@@ -21,6 +21,7 @@ import { submitChange, isAdmin } from '../lib/approvals';
 import { confirmDeleteRow } from '../lib/deleteGuard';
 import { STOCK_CATS, catLabel, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
 import LocalNameEdit from '../components/LocalNameEdit';
+import { tr } from '../lib/i18n';
 import { Collapsible, EmptyRow, ErrorBanner, Loading, StatCard, TableWrap, notify, styles } from '../components/ui';
 
 const rnd = () => Math.floor(1000 + Math.random() * 9000);
@@ -93,7 +94,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
       });
       setShowrooms(combined);
     } catch (err: any) {
-      setError('Data load தோல்வி: ' + errMsg(err));
+      setError(tr('தரவு ஏற்ற முடியவில்லை: ', 'Could not load data: ') + errMsg(err));
     } finally {
       setLoading(false);
     }
@@ -110,10 +111,10 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
     setUploadingKey(key);
     try {
       await uploadCatalogPhoto(r.model_name, designOf(r), file);
-      notify(`📷 ${r.model_name} / ${designOf(r)} Photo சேமிக்கப்பட்டது.`, 'ok');
+      notify(tr(`📷 ${r.model_name} / ${designOf(r)} படம் சேமிக்கப்பட்டது.`, `📷 Photo saved for ${r.model_name} / ${designOf(r)}.`), 'ok');
       await loadAll();
     } catch (err: any) {
-      notify('Photo ஏறவில்லை: ' + errMsg(err), 'err');
+      notify(tr('படம் ஏறவில்லை: ', 'Photo upload failed: ') + errMsg(err), 'err');
     } finally {
       setUploadingKey('');
     }
@@ -133,7 +134,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
       }
     }
     setUploadingKey('');
-    notify(`📷 ${ok} Design-க்கு Photo சேமிக்கப்பட்டது.${fail ? ` ❌ ${fail} தோல்வி.` : ''}${unmatched.length ? ` பொருந்தாதவை: ${unmatched.slice(0, 5).join(', ')}` : ''}`, fail || unmatched.length ? 'warn' : 'ok');
+    notify(tr(`📷 ${ok} டிசைனுக்குப் படம் சேமிக்கப்பட்டது.${fail ? ` ❌ ${fail} தோல்வி.` : ''}${unmatched.length ? ` பொருந்தாதவை: ${unmatched.slice(0, 5).join(', ')}` : ''}`, `📷 Photos saved for ${ok} design(s).${fail ? ` ❌ ${fail} failed.` : ''}${unmatched.length ? ` Unmatched: ${unmatched.slice(0, 5).join(', ')}` : ''}`), fail || unmatched.length ? 'warn' : 'ok');
     await loadAll();
   };
 
@@ -153,7 +154,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
       out.push(...lines);
     });
     downloadCsv('erp-godown-busy-format.csv', out);
-    notify('Busy Stock Report வரிசையில் Download ஆனது. BCN (Barcode) காலியாக உள்ளது — Busy தானே உருவாக்கும்.', 'ok');
+    notify(tr('Busy இருப்பு அறிக்கை வரிசையில் பதிவிறக்கமானது. BCN (பார்கோடு) காலியாக உள்ளது — Busy தானே உருவாக்கும்.', 'Downloaded in the Busy Stock Report layout. BCN (barcode) is blank — Busy will generate it.'), 'ok');
   };
 
   /** 🗑️ on one size line: only that size goes; the last size removes the whole batch row */
@@ -161,26 +162,26 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
     const keys = Object.keys(szMap);
     const whole = keys.length <= 1 || sk === NO_SIZE;
     const q = whole ? Math.floor(num(r.ready_pieces)) : szMap[sk];
-    if (!whole && !isAdmin(user)) return notify('ஒரு Size வரியை மட்டும் நீக்க Admin வேண்டும். (✏️ Edit-ல் Qty மாற்றலாம்; முழு Batch Delete கோரிக்கை அனுப்பலாம்.)', 'err');
+    if (!whole && !isAdmin(user)) return notify(tr('ஒரு சைஸ் வரியை மட்டும் நீக்க நிர்வாகி வேண்டும். (✏️ திருத்து-ல் எண்ணிக்கையை மாற்றலாம்; முழு பேட்ச் நீக்கக் கோரிக்கை அனுப்பலாம்.)', 'Only an Admin can delete a single size row. (You can change the quantity with ✏️ Edit; or send a request to delete the whole batch.)'), 'err');
     const label = `Ready Stock ${r.batch_code} (${r.model_name})${whole ? '' : ' Size ' + sk}`;
     let impact: string[] | null = null;
-    if (whole) impact = await confirmDeleteRow('pommys_ready_stock', r, `"${r.batch_code}" (${r.model_name}) முழுவதும்`, isAdmin(user));
-    else if (!window.confirm(`${r.batch_code} — Size ${sk} (${q} Pcs) மட்டும் Delete செய்யவா?\n\nGodown-ல் இந்த Size-ன் ${q} Pcs குறையும்.`)) return;
+    if (whole) impact = await confirmDeleteRow('pommys_ready_stock', r, tr(`"${r.batch_code}" (${r.model_name}) முழுவதும்`, `"${r.batch_code}" (${r.model_name}) — whole batch`), isAdmin(user));
+    else if (!window.confirm(tr(`${r.batch_code} — சைஸ் ${sk} (${q} பீஸ்) மட்டும் நீக்கவா?\n\nகிடங்கில் இந்த சைஸின் ${q} பீஸ் குறையும்.`, `${r.batch_code} — delete only size ${sk} (${q} Pcs)?\n\nThe Godown will lose ${q} Pcs of this size.`))) return;
     if (whole && !impact) return;
     try {
       if (whole) {
         const res = await submitChange(user, { action: 'delete', table: 'pommys_ready_stock', rowId: r.id, label, before: r, changes: { 'பாதிப்பு': (impact || []).join(' • '), 'பாதிப்பு_list': impact || [] } });
         // the Size split is kept on purpose: if this delete is restored from the Recycle Bin the sizes come back with it
-        notify(res === 'done' ? '✅ Delete முடிந்தது.' : '📨 Delete கோரிக்கை Admin ஒப்புதலுக்கு அனுப்பப்பட்டது.', res === 'done' ? 'ok' : 'info');
+        notify(res === 'done' ? tr('✅ நீக்கம் முடிந்தது.', '✅ Delete done.') : tr('📨 நீக்கக் கோரிக்கை நிர்வாகி ஒப்புதலுக்கு அனுப்பப்பட்டது.', '📨 Delete request sent for Admin approval.'), res === 'done' ? 'ok' : 'info');
       } else {
         const rest = { ...szMap }; delete rest[sk];
         await submitChange(user, { action: 'update', table: 'pommys_ready_stock', rowId: r.id, label, changes: { ready_pieces: sumSizes(rest) }, before: { ready_pieces: r.ready_pieces } });
-        try { await saveSizeUpdates({ [r.batch_code]: rest }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை.', 'warn'); }
-        notify(`✅ Size ${sk} நீக்கப்பட்டது.`, 'ok');
+        try { await saveSizeUpdates({ [r.batch_code]: rest }); } catch { notify(tr('சைஸ் விவரம் சேமிக்க முடியவில்லை.', 'Could not save size details.'), 'warn'); }
+        notify(tr(`✅ சைஸ் ${sk} நீக்கப்பட்டது.`, `✅ Size ${sk} deleted.`), 'ok');
       }
       logAction(`Ready Stock Delete: ${label}`);
       await loadAll();
-    } catch (err: any) { notify('Delete தோல்வி: ' + errMsg(err), 'err'); }
+    } catch (err: any) { notify(tr('நீக்கம் தோல்வி: ', 'Delete failed: ') + errMsg(err), 'err'); }
   };
 
   const lines = computeShowroomLines(transfers).filter(l => l.pcs !== 0);
@@ -192,7 +193,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   const changeCat = async (code: string, c: StockCat) => {
     const prev = cats;
     setCats(p => ({ ...p, [code]: c }));
-    try { await saveStockCats({ [code]: c }); logAction(`Stock பிரிவு: ${code} → ${catLabel(c)}`); } catch (err: any) { setCats(prev); notify('பிரிவு மாற்ற முடியவில்லை: ' + errMsg(err), 'err'); }
+    try { await saveStockCats({ [code]: c }); logAction(`Stock பிரிவு: ${code} → ${catLabel(c)}`); } catch (err: any) { setCats(prev); notify(tr('பிரிவு மாற்ற முடியவில்லை: ', 'Could not change the category: ') + errMsg(err), 'err'); }
   };
   const totalGodownPcs = readyList.reduce((s, r) => s + num(r.ready_pieces), 0);
   const totalShowroomPcs = transfers.reduce((s, t) => s + num(t.transferred_pieces), 0);
@@ -201,19 +202,19 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   const handleAddShowroom = async (e: FormEvent) => {
     e.preventDefault();
     const name = newName.trim();
-    if (!name) return notify('Showroom Name உள்ளிடவும்.', 'err');
+    if (!name) return notify(tr('ஷோரூம் பெயரை உள்ளிடவும்.', 'Enter the showroom name.'), 'err');
     if (showrooms.some(s => String(s.showroom_name).trim().toLowerCase() === name.toLowerCase())) {
-      return notify(`"${name}" Showroom ஏற்கனவே உள்ளது.`, 'err');
+      return notify(tr(`"${name}" ஷோரூம் ஏற்கனவே உள்ளது.`, `Showroom "${name}" already exists.`), 'err');
     }
     setAddingShowroom(true);
     try {
       const { error: insErr } = await supabase.from('pommys_showrooms').insert([{ showroom_name: name, address: newAddress.trim(), phone: newPhone.trim() }]);
       if (insErr) throw insErr;
-      notify(`✅ Showroom "${name}" சேர்க்கப்பட்டது.`);
+      notify(tr(`✅ ஷோரூம் "${name}" சேர்க்கப்பட்டது.`, `✅ Showroom "${name}" added.`));
       setNewName(''); setNewAddress(''); setNewPhone('');
       await loadAll();
     } catch (err: any) {
-      notify('Showroom சேர்க்க முடியவில்லை: ' + errMsg(err), 'err');
+      notify(tr('ஷோரூம் சேர்க்க முடியவில்லை: ', 'Could not add the showroom: ') + errMsg(err), 'err');
     } finally {
       setAddingShowroom(false);
     }
@@ -223,30 +224,33 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   const godownSizes = (r: any, pcs?: number): SizeMap => sizesFor(r.batch_code, Math.floor(num(pcs ?? r.ready_pieces)), ledger, cutSizes);
 
   // ---------- showroom sale / return / damage ----------
+  // the chosen Showroom line is remembered by WHAT it is (showroom + item), not by its position in the list — the list changes whenever stock moves
+  const lineKey = (l: { showroom: string; model: string; design: string; color: string }) => [l.showroom, l.model, l.design, l.color].join('␟');
   const adjSizes: SizeMap = (() => {
-    const line = lines[Number(adjLine)];
+    const line = lines.find(l => lineKey(l) === adjLine);
     if (adjLine === '' || !line) return {};
     const out: SizeMap = {};
     sizeLines.filter(x => x.showroom === line.showroom && x.model === line.model && x.design === line.design && x.color === line.color && x.pcs > 0)
       .forEach(x => { out[x.size === '-' ? NO_SIZE : x.size] = x.pcs; });
     return out;
   })();
-  const adjLineInfo = (() => { const l = lines[Number(adjLine)]; return l ? dm(l.model, l.design) : undefined; })();
+  const adjLineInfo = (() => { const l = lines.find(x => lineKey(x) === adjLine); return l ? dm(l.model, l.design) : undefined; })();
 
   const handleAdjust = once('ReadyStockModule.tsx:handleAdjust', async (e: FormEvent) => {
     e.preventDefault();
-    const line = lines[Number(adjLine)];
-    if (adjLine === '' || !line) return notify('Showroom Stock வரி தேர்வு செய்யவும்.', 'err');
+    const line = lines.find(l => lineKey(l) === adjLine);
+    if (adjLine === '' || !line) return notify(tr('ஷோரூம் இருப்பு வரியைத் தேர்வு செய்யவும் (இருப்பு மாறியிருந்தால் மீண்டும் தேர்வு செய்யவும்).', 'Select a Showroom Stock row (select again if the stock has changed).'), 'err');
     const by: SizeMap = {};
     for (const sz of Object.keys(adjSizes)) {
       by[sz] = Math.max(0, Math.floor(num(adjBy[sz])));
-      if (by[sz] > adjSizes[sz]) return notify(`Size ${sz}: ${line.showroom}-ல் ${adjSizes[sz]} Pcs மட்டுமே உள்ளது.`, 'err');
+      if (by[sz] > adjSizes[sz]) return notify(tr(`சைஸ் ${sz}: ${line.showroom}-ல் ${adjSizes[sz]} பீஸ் மட்டுமே உள்ளது.`, `Size ${sz}: only ${adjSizes[sz]} Pcs in ${line.showroom}.`), 'err');
     }
     const pcs = sumSizes(by);
-    if (pcs <= 0) return notify('குறைந்தது ஒரு Size-ல் Pieces உள்ளிடவும்.', 'err');
-    if (pcs > line.pcs) return notify(`${line.showroom}-ல் இந்த Item ${line.pcs} Pcs மட்டுமே உள்ளது.`, 'err');
+    if (pcs <= 0) return notify(tr('குறைந்தது ஒரு சைஸில் பீஸ் உள்ளிடவும்.', 'Enter pieces for at least one size.'), 'err');
+    if (pcs > line.pcs) return notify(tr(`${line.showroom}-ல் இந்த பொருள் ${line.pcs} பீஸ் மட்டுமே உள்ளது.`, `Only ${line.pcs} Pcs of this item in ${line.showroom}.`), 'err');
 
     setAdjusting(true);
+    let insertedRef = '';
     try {
       const status = adjType === 'SALE' ? 'Showroom Sale' : adjType === 'RETURN' ? 'Returned to Godown' : 'Showroom Damage';
       const ref = `${adjType === 'SALE' ? 'SAL' : adjType === 'RETURN' ? 'RTN' : 'DMG'}-${rnd()}`;
@@ -259,6 +263,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
       }));
       const { error: insErr } = await supabase.from('pommys_showroom_transfers').insert(rows);
       if (insErr) throw insErr;
+      insertedRef = ref; // from here on a failure removes these rows again, so the pieces never vanish from the Showroom
 
       if (adjType === 'RETURN') {
         const { error } = await supabase.from('pommys_ready_stock').insert([{ batch_code: ref, model_name: line.model, design_no: line.design, color: line.color, ready_pieces: pcs }]);
@@ -279,14 +284,15 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
           total += r.price * by[sz];
           return [sz, by[sz], r.price || '-', r.mrp || '-', r.price ? r.price * by[sz] : '-'];
         });
-        setLastSale({ title: `Sale ${ref}`, subtitle: `${line.showroom} • ${line.model} ${line.design !== '-' ? line.design : ''} ${line.color !== '-' ? '(' + line.color + ')' : ''}`, headers: ['Size', 'Qty', 'Rate ₹', 'MRP ₹', 'Amount ₹'], rows: slipRows, footer: [`மொத்தம்: ${pcs} Pcs • ₹${total}`] });
+        setLastSale({ title: `${tr('விற்பனை', 'Sale')} ${ref}`, subtitle: `${line.showroom} • ${line.model} ${line.design !== '-' ? line.design : ''} ${line.color !== '-' ? '(' + line.color + ')' : ''}`, headers: [tr('சைஸ்', 'Size'), tr('எண்ணிக்கை', 'Qty'), tr('விலை ₹', 'Rate ₹'), 'MRP ₹', tr('தொகை ₹', 'Amount ₹')], rows: slipRows, footer: [`${tr('மொத்தம்', 'Total')}: ${pcs} ${tr('பீஸ்', 'Pcs')} • ₹${total}`] });
       }
       logAction(`${status} ${ref}: ${line.showroom} ${pcs} pcs (${fmtSizes(by)})`);
       notify(`✅ ${line.showroom}: ${pcs} pcs ${status}`);
       setAdjBy({}); setAdjLine('');
       await loadAll();
     } catch (err: any) {
-      notify('Save தோல்வி: ' + errMsg(err), 'err');
+      if (insertedRef) { try { await supabase.from('pommys_showroom_transfers').delete().eq('challan_no', insertedRef); } catch { /* the message below tells the user to check */ } await loadAll(); }
+      notify(tr('சேமிப்பு தோல்வி (எதுவும் மாற்றப்படவில்லை): ', 'Save failed (nothing was changed): ') + errMsg(err), 'err');
     } finally {
       setAdjusting(false);
     }
@@ -299,46 +305,46 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
       {error && <ErrorBanner message={error} onRetry={loadAll} />}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-        <StatCard label="CENTRAL GODOWN READY STOCK" value={`${pcs(totalGodownPcs)} Pcs`} color="#059669" />
-        <StatCard label="REGISTERED SHOWROOMS" value={showrooms.length} color="#7c3aed" />
+        <StatCard label={tr('சென்ட்ரல் கோடவுன் ரெடி ஸ்டாக்', 'CENTRAL GODOWN READY STOCK')} value={`${pcs(totalGodownPcs)} Pcs`} color="#059669" />
+        <StatCard label={tr('பதிவு செய்த ஷோரூம்கள்', 'REGISTERED SHOWROOMS')} value={showrooms.length} color="#7c3aed" />
       </div>
 
       {canDelete && <PackingSlipPanel readyList={readyList} showrooms={showrooms} user={user} designOf={designOf} colorOf={colorOf} infoOf={infoOf} godownSizes={godownSizes} onDone={loadAll} names={names} cats={cats} />}
 
       <div style={styles.card}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-          <h4 style={{ margin: 0, color: '#0f172a' }}>👕 Central Godown Ready Stock</h4>
-          <input type="text" placeholder="🔍 Local Name / Batch / Model / Design..." value={rq} onChange={e => setRq(e.target.value)} style={{ ...styles.input, maxWidth: '260px' }} />
-          <ShareBar doc={{ title: 'Godown Ready Stock', headers: ['Batch', 'Stock பிரிவு', 'Local Name', 'Design', 'Model', 'Size', 'Color', 'Price', 'MRP', 'Pcs'], rows: readyShown.flatMap((r: any) => { const m = godownSizes(r); const ks = Object.keys(m).length ? Object.keys(m).sort(sortSizes) : [NO_SIZE]; return ks.map(k => { const rt = rateFor(infoOf(r), k); return [r.batch_code, catLabel(catOf(cats, r.batch_code)), nameFor(names, r.batch_code) || '-', designOf(r), r.model_name, k, colorOf(r), rt.price ? `₹${rt.price}` : '-', rt.mrp ? `₹${rt.mrp}` : '-', Object.keys(m).length ? m[k] : r.ready_pieces]; }); }), footer: [`மொத்தம்: ${readyShown.reduce((a: number, r: any) => a + num(r.ready_pieces), 0)} Pcs`, STOCK_CATS.map(c => `${c}: ${catPcs(c)}`).join(' | ')] }} />
-          <button type="button" onClick={busyExport} style={{ ...styles.secondaryBtn, fontSize: '12px' }}>⬇️ Busy Format Excel</button>
+          <h4 style={{ margin: 0, color: '#0f172a' }}>{tr('👕 மைய கிடங்கு தயார் இருப்பு', '👕 Central Godown Ready Stock')}</h4>
+          <input type="text" placeholder={tr('🔍 உள்ளூர் பெயர் / பேட்ச் / மாடல் / டிசைன்...', '🔍 Local Name / Batch / Model / Design...')} value={rq} onChange={e => setRq(e.target.value)} style={{ ...styles.input, maxWidth: '260px' }} />
+          <ShareBar doc={{ title: tr('கிடங்கு தயார் இருப்பு', 'Godown Ready Stock'), headers: [tr('பேட்ச்', 'Batch'), tr('இருப்புப் பிரிவு', 'Stock Category'), tr('உள்ளூர் பெயர்', 'Local Name'), tr('டிசைன்', 'Design'), tr('மாடல்', 'Model'), tr('சைஸ்', 'Size'), tr('நிறம்', 'Color'), tr('விலை', 'Price'), 'MRP', tr('பீஸ்', 'Pcs')], rows: readyShown.flatMap((r: any) => { const m = godownSizes(r); const ks = Object.keys(m).length ? Object.keys(m).sort(sortSizes) : [NO_SIZE]; return ks.map(k => { const rt = rateFor(infoOf(r), k); return [r.batch_code, catLabel(catOf(cats, r.batch_code)), nameFor(names, r.batch_code) || '-', designOf(r), r.model_name, k, colorOf(r), rt.price ? `₹${rt.price}` : '-', rt.mrp ? `₹${rt.mrp}` : '-', Object.keys(m).length ? m[k] : r.ready_pieces]; }); }), footer: [tr(`மொத்தம்: ${readyShown.reduce((a: number, r: any) => a + num(r.ready_pieces), 0)} பீஸ்`, `Total: ${readyShown.reduce((a: number, r: any) => a + num(r.ready_pieces), 0)} Pcs`), STOCK_CATS.map(c => `${catLabel(c)}: ${catPcs(c)}`).join(' | ')] }} />
+          <button type="button" onClick={busyExport} style={{ ...styles.secondaryBtn, fontSize: '12px' }}>{tr(`⬇️ பிசி வடிவ எக்செல்`, `⬇️ Busy Format Excel`)}</button>
           <label style={{ background: '#fdf4ff', color: '#a21caf', border: '1px solid #e9a8f5', padding: '7px 12px', borderRadius: '6px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>
-            {uploadingKey === '__bulk__' ? 'ஏற்றுகிறது...' : '📷 பல Photo ஒரே நேரத்தில் (File பெயர் = Design எண்)'}
+            {uploadingKey === '__bulk__' ? tr('ஏற்றுகிறது...', 'Uploading...') : tr('📷 பல படங்கள் ஒரே நேரத்தில் (கோப்புப் பெயர் = டிசைன் எண்)', '📷 Many photos at once (file name = Design no.)')}
             <input type="file" accept="image/*" multiple disabled={uploadingKey === '__bulk__'} style={{ display: 'none' }} onChange={e => { handleBulkPhotos(e.target.files); e.target.value = ''; }} />
           </label>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-          <button type="button" aria-label="Stock tab All" onClick={() => setCatTab('ALL')} style={{ ...styles.secondaryBtn, background: catTab === 'ALL' ? '#1e293b' : '#e2e8f0', color: catTab === 'ALL' ? 'white' : '#475569' }}>எல்லாம் ({pcs(totalGodownPcs)})</button>
+          <button type="button" aria-label={tr('ஸ்டாக் டேப் எல்லாம்', 'Stock tab All')} onClick={() => setCatTab('ALL')} style={{ ...styles.secondaryBtn, background: catTab === 'ALL' ? '#1e293b' : '#e2e8f0', color: catTab === 'ALL' ? 'white' : '#475569' }}>{tr('அனைத்தும்', 'All')} ({pcs(totalGodownPcs)})</button>
           {STOCK_CATS.map(c => <button key={c} type="button" aria-label={`Stock tab ${c}`} onClick={() => setCatTab(c)} style={{ ...styles.secondaryBtn, background: catTab === c ? '#059669' : '#e2e8f0', color: catTab === c ? 'white' : '#475569' }}>{catLabel(c)} ({pcs(catPcs(c))})</button>)}
         </div>
         <TableWrap minWidth={1000}>
           <thead>
             <tr style={{ background: '#0f172a', color: 'white' }}>
-              <th style={styles.thSub}>Photo</th>
-              <th style={styles.thSub}>Batch Code</th>
-              <th style={styles.thSub}>Stock பிரிவு</th>
-              <th style={styles.thSub}>Local Name</th>
-              <th style={styles.thSub}>Design No</th>
-              <th style={styles.thSub}>Model</th>
-              <th style={styles.thSub}>Size</th>
-              <th style={styles.thSub}>Color</th>
-              <th style={styles.thSub}>Price</th>
-              <th style={styles.thSub}>MRP</th>
-              <th style={styles.thSub}>Godown Pcs</th>
-              {canDelete && user && <th style={{ ...styles.thSub, width: '170px', textAlign: 'center' }}>Action</th>}
+              <th style={styles.thSub}>{tr('படம்', 'Photo')}</th>
+              <th style={styles.thSub}>{tr('பேட்ச் குறியீடு', 'Batch Code')}</th>
+              <th style={styles.thSub}>{tr('இருப்புப் பிரிவு', 'Stock Category')}</th>
+              <th style={styles.thSub}>{tr('உள்ளூர் பெயர்', 'Local Name')}</th>
+              <th style={styles.thSub}>{tr('டிசைன் எண்', 'Design No')}</th>
+              <th style={styles.thSub}>{tr('மாடல்', 'Model')}</th>
+              <th style={styles.thSub}>{tr('சைஸ்', 'Size')}</th>
+              <th style={styles.thSub}>{tr('நிறம்', 'Color')}</th>
+              <th style={styles.thSub}>{tr('விலை', 'Price')}</th>
+              <th style={styles.thSub}>{tr(`எம்ஆர்பி`, `MRP`)}</th>
+              <th style={styles.thSub}>{tr('கிடங்கு பீஸ்', 'Godown Pcs')}</th>
+              {canDelete && user && <th style={{ ...styles.thSub, width: '170px', textAlign: 'center' }}>{tr('செயல்', 'Action')}</th>}
             </tr>
           </thead>
           <tbody>
-            {readyShown.length === 0 ? <EmptyRow cols={canDelete && user ? 12 : 11} text={readyList.length ? 'தேடலுக்கு பொருந்தும் வரி இல்லை.' : 'Central Godown-ல் Ready Stock இல்லை.'} /> : readyShown.flatMap((r, idx) => { const szMap = godownSizes(r); const szKeys = Object.keys(szMap).length ? Object.keys(szMap).sort(sortSizes) : [NO_SIZE]; return szKeys.map(sk => { const rt = rateFor(infoOf(r), sk); const qtyHere = Object.keys(szMap).length ? szMap[sk] : r.ready_pieces; return (
+            {readyShown.length === 0 ? <EmptyRow cols={canDelete && user ? 12 : 11} text={readyList.length ? tr('தேடலுக்குப் பொருந்தும் வரி இல்லை.', 'No rows match the search.') : tr('மைய கிடங்கில் தயார் இருப்பு இல்லை.', 'No Ready Stock in the Central Godown.')} /> : readyShown.flatMap((r, idx) => { const szMap = godownSizes(r); const szKeys = Object.keys(szMap).length ? Object.keys(szMap).sort(sortSizes) : [NO_SIZE]; return szKeys.map(sk => { const rt = rateFor(infoOf(r), sk); const qtyHere = Object.keys(szMap).length ? szMap[sk] : r.ready_pieces; return (
               <tr key={`${r.id ?? idx}-${sk}`} data-size={sk} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={styles.td}>
                   {(() => {
@@ -348,10 +354,10 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         {img ? <img src={img} alt="" loading="lazy" style={{ width: 38, height: 38, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1' }} /> : null}
                         <label style={{ ...styles.secondaryBtn, padding: '5px 8px', fontSize: '11px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                          {busy ? '...' : img ? '🔄' : '📷 Photo'}
+                          {busy ? '...' : img ? '🔄' : tr('📷 படம்', '📷 Photo')}
                           <input type="file" accept="image/*" disabled={busy} onChange={e => { handlePhoto(r, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} style={{ display: 'none' }} />
                         </label>
-                        <button type="button" title="4 Photo + Colour Squares" onClick={() => setGallery({ model: r.model_name, design: designOf(r) })} style={{ ...styles.secondaryBtn, padding: '5px 8px', fontSize: '11px' }}>🖼️</button>
+                        <button type="button" title={tr('4 படங்கள் + நிறச் சதுரங்கள்', '4 photos + colour squares')} onClick={() => setGallery({ model: r.model_name, design: designOf(r) })} style={{ ...styles.secondaryBtn, padding: '5px 8px', fontSize: '11px' }}>🖼️</button>
                       </div>
                     );
                   })()}
@@ -375,8 +381,8 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
                 {canDelete && user && (
                   <td style={{ ...styles.td, textAlign: 'center' }}>
                     <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
-                      <button type="button" onClick={() => setEditRow({ r, size: sk })} style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '5px 9px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>✏️ Edit</button>
-                      <button type="button" onClick={() => delSize(r, sk, szMap)} style={styles.dangerBtn}>🗑️ Delete</button>
+                      <button type="button" onClick={() => setEditRow({ r, size: sk })} style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '5px 9px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>{tr('✏️ திருத்து', '✏️ Edit')}</button>
+                      <button type="button" onClick={() => delSize(r, sk, szMap)} style={styles.dangerBtn}>{tr('🗑️ நீக்கு', '🗑️ Delete')}</button>
                     </div>
                   </td>
                 )}
@@ -389,32 +395,32 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
       {editRow && user && <ReadyEdit user={user} row={editRow.r} name={nameFor(names, editRow.r.batch_code)} info={infoOf(editRow.r)} sizes={(() => { const m = godownSizes(editRow.r); return Object.keys(m).length ? m : {}; })()} focusSize={editRow.size} nameOptions={uniqueNames(names)} onClose={() => setEditRow(null)} onDone={loadAll} />}
 
       <div style={styles.card}>
-        <h4 style={{ margin: '0 0 6px 0', color: '#0f172a' }}>🛒 Showroom Sale / Return / Damage</h4>
-        <p style={{ fontSize: '12px', color: '#64748b', marginBottom: '12px' }}>Showroom-ல் விற்றது, Godown-க்குத் திரும்பியது அல்லது Damage ஆனதைப் பதிவு செய்தால் Showroom Stock சரியாகக் குறையும்.</p>
+        <h4 style={{ margin: '0 0 6px 0', color: '#0f172a' }}>{tr('🛒 ஷோரூம் விற்பனை / திரும்பல் / சேதம்', '🛒 Showroom Sale / Return / Damage')}</h4>
+        <p style={{ fontSize: '12px', color: '#64748b', marginBottom: '12px' }}>{tr('ஷோரூமில் விற்றது, கிடங்குக்குத் திரும்பியது அல்லது சேதமானதைப் பதிவு செய்தால் ஷோரூம் இருப்பு சரியாகக் குறையும்.', 'Record what was sold, returned to the Godown, or damaged, and the Showroom Stock reduces correctly.')}</p>
         {lines.length === 0 ? (
-          <p style={{ color: '#64748b', fontSize: '13px' }}>Showroom-ல் Stock எதுவும் இல்லை.</p>
+          <p style={{ color: '#64748b', fontSize: '13px' }}>{tr('ஷோரூமில் இருப்பு எதுவும் இல்லை.', 'No stock in any showroom.')}</p>
         ) : (
           <form onSubmit={handleAdjust} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '12px', alignItems: 'end' }}>
             <div style={{ gridColumn: 'span 2' }}>
-              <label style={styles.label}>Showroom Stock *</label>
+              <label style={styles.label}>{tr('ஷோரூம் இருப்பு *', 'Showroom Stock *')}</label>
               <select value={adjLine} onChange={e => { setAdjLine(e.target.value); setAdjBy({}); }} style={styles.input}>
-                <option value="">-- Select Showroom / Item --</option>
+                <option value="">{tr('-- ஷோரூம் / பொருள் தேர்வு --', '-- Select Showroom / Item --')}</option>
                 {lines.map((l, i) => (
-                  <option key={i} value={i}>{l.showroom} | {l.model}{l.design !== '-' ? ` | ${l.design}` : ''}{l.color !== '-' ? ` (${l.color})` : ''} — {l.pcs} Pcs</option>
+                  <option key={i} value={lineKey(l)}>{l.showroom} | {l.model}{l.design !== '-' ? ` | ${l.design}` : ''}{l.color !== '-' ? ` (${l.color})` : ''} — {l.pcs} {tr('பீஸ்', 'Pcs')}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label style={styles.label}>Type</label>
+              <label style={styles.label}>{tr('வகை', 'Type')}</label>
               <select value={adjType} onChange={e => setAdjType(e.target.value as any)} style={styles.input}>
-                <option value="SALE">🛒 Sold (விற்பனை)</option>
-                <option value="RETURN">↩️ Return to Godown</option>
-                <option value="DAMAGE">⚠️ Damage</option>
+                <option value="SALE">{tr('🛒 விற்றது (விற்பனை)', '🛒 Sold')}</option>
+                <option value="RETURN">{tr('↩️ கிடங்குக்குத் திரும்பியது', '↩️ Return to Godown')}</option>
+                <option value="DAMAGE">{tr('⚠️ சேதம்', '⚠️ Damage')}</option>
               </select>
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Pieces * (Size வாரியாக)</label>
-              {Object.keys(adjSizes).length === 0 ? <div style={{ fontSize: '12px', color: '#64748b' }}>முதலில் Showroom Stock வரி தேர்வு செய்யவும்.</div> : (
+              <label style={styles.label}>{tr('பீஸ் * (சைஸ் வாரியாக)', 'Pieces * (size-wise)')}</label>
+              {Object.keys(adjSizes).length === 0 ? <div style={{ fontSize: '12px', color: '#64748b' }}>{tr('முதலில் ஷோரூம் இருப்பு வரியைத் தேர்வு செய்யவும்.', 'First select a Showroom Stock row.')}</div> : (
                 <div>
                   <SizeQty avail={adjSizes} value={adjBy} onChange={setAdjBy} placeholder="0" />
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '6px', fontSize: '12px', color: '#475569' }}>
@@ -423,7 +429,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
                 </div>
               )}
             </div>
-            <button type="submit" disabled={adjusting} style={{ ...styles.primaryBtn, background: '#7c3aed' }}>{adjusting ? 'Saving...' : 'Save'}</button>
+            <button type="submit" disabled={adjusting} style={{ ...styles.primaryBtn, background: '#7c3aed' }}>{adjusting ? tr('சேமிக்கிறது...', 'Saving...') : tr('சேமி', 'Save')}</button>
           </form>
         )}
       </div>
@@ -437,23 +443,23 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
       )}
 
       <div style={styles.card}>
-        <h4 style={{ margin: '0 0 14px 0', color: '#0f172a' }}>📄 Showroom Transfer, Sale & Opening Log</h4>
+        <h4 style={{ margin: '0 0 14px 0', color: '#0f172a' }}>{tr('📄 ஷோரூம் மாற்றம், விற்பனை & தொடக்க இருப்புப் பதிவு', '📄 Showroom Transfer, Sale & Opening Log')}</h4>
         <TableWrap minWidth={720}>
           <thead>
             <tr style={{ background: '#1e293b', color: 'white' }}>
-              <th style={styles.thSub}>Challan / Ref</th>
-              <th style={styles.thSub}>Date</th>
-              <th style={styles.thSub}>Showroom</th>
-              <th style={styles.thSub}>Model</th>
-              <th style={styles.thSub}>Design / Color</th>
-              <th style={styles.thSub}>Type</th>
-              <th style={styles.thSub}>Pcs</th>
-              <th style={styles.thSub}>Challan</th>
-              {user && <th style={styles.thSub}>Action</th>}
+              <th style={styles.thSub}>{tr('சலான் / குறிப்பு எண்', 'Challan / Ref')}</th>
+              <th style={styles.thSub}>{tr('தேதி', 'Date')}</th>
+              <th style={styles.thSub}>{tr('ஷோரூம்', 'Showroom')}</th>
+              <th style={styles.thSub}>{tr('மாடல்', 'Model')}</th>
+              <th style={styles.thSub}>{tr('டிசைன் / நிறம்', 'Design / Color')}</th>
+              <th style={styles.thSub}>{tr('வகை', 'Type')}</th>
+              <th style={styles.thSub}>{tr('பீஸ்', 'Pcs')}</th>
+              <th style={styles.thSub}>{tr('சலான்', 'Challan')}</th>
+              {user && <th style={styles.thSub}>{tr('செயல்', 'Action')}</th>}
             </tr>
           </thead>
           <tbody>
-            {transfers.length === 0 ? <EmptyRow cols={user ? 9 : 8} text="Showroom Stock பதிவுகள் இல்லை." /> : transfers.slice(0, 300).map((t, idx) => (
+            {transfers.length === 0 ? <EmptyRow cols={user ? 9 : 8} text={tr('ஷோரூம் இருப்புப் பதிவுகள் இல்லை.', 'No showroom stock records.')} /> : transfers.slice(0, 300).map((t, idx) => (
               <tr key={t.id ?? idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={styles.td}><strong>{t.challan_no}</strong></td>
                 <td style={styles.td}>{fmtDate(t.transfer_date) || '-'}</td>
@@ -465,11 +471,11 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
                 <td style={styles.td}>
                   {(() => {
                     const same = transfers.filter(x => x.challan_no === t.challan_no);
-                    const doc = { title: `Challan ${t.challan_no}`, subtitle: `${t.showroom_name} • ${t.transfer_date || ''}`, headers: ['Batch', 'Model', 'Design', 'Color', 'Pcs'], rows: same.map(x => [x.batch_code || '-', x.model_name, x.design_no || '-', x.color || '-', x.transferred_pieces]), footer: [`மொத்தம்: ${same.reduce((a, x) => a + num(x.transferred_pieces), 0)} Pcs`] };
+                    const doc = { title: `${tr('சலான்', 'Challan')} ${t.challan_no}`, subtitle: `${t.showroom_name} • ${t.transfer_date || ''}`, headers: [tr('பேட்ச்', 'Batch'), tr('மாடல்', 'Model'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Color'), tr('பீஸ்', 'Pcs')], rows: same.map(x => [x.batch_code || '-', x.model_name, x.design_no || '-', x.color || '-', x.transferred_pieces]), footer: [`${tr('மொத்தம்', 'Total')}: ${same.reduce((a, x) => a + num(x.transferred_pieces), 0)} ${tr('பீஸ்', 'Pcs')}`] };
                     const ph = (showrooms.find(sr => String(sr.showroom_name).trim().toLowerCase() === String(t.showroom_name).trim().toLowerCase()) || {}).phone;
                     return (<div style={{ display: 'flex', gap: '4px' }}>
-                      <button type="button" title="Challan Print" onClick={() => printDoc(doc)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '3px 7px' }}>🖨️</button>
-                      <button type="button" title="Challan WhatsApp" onClick={() => whatsAppPdf(doc, ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '3px 7px' }}>📲</button>
+                      <button type="button" title={tr('சலான் அச்சிடு', 'Print challan')} onClick={() => printDoc(doc)} style={{ background: '#e2e8f0', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '3px 7px' }}>🖨️</button>
+                      <button type="button" title={tr('சலான் வாட்ஸ்அப்', 'Challan on WhatsApp')} onClick={() => whatsAppPdf(doc, ph)} style={{ background: '#dcfce7', border: 'none', borderRadius: '4px', cursor: 'pointer', padding: '3px 7px' }}>📲</button>
                     </div>);
                   })()}
                 </td>
@@ -478,18 +484,18 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
             ))}
           </tbody>
         </TableWrap>
-      {transfers.length > 300 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>⚠️ Showroom Stock பதிவுகள் — முதல் 300 மட்டும் காட்டப்படுகின்றன. மற்றவற்றைக் காண தேடல் / Filter பயன்படுத்தவும்.</div>}
-        {transfers.length > 300 && <p style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>சமீபத்திய 300 பதிவுகள் மட்டும் காட்டப்படுகின்றன. முழு விவரம்: Reports → Godown & Showroom → Export.</p>}
+      {transfers.length > 300 && <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>{tr('⚠️ ஷோரூம் இருப்புப் பதிவுகள் — முதல் 300 மட்டும் காட்டப்படுகின்றன. மற்றவற்றைக் காண தேடல் / வடிகட்டி பயன்படுத்தவும்.', '⚠️ Showroom stock records — only the first 300 are shown. Use search / filters to see the rest.')}</div>}
+        {transfers.length > 300 && <p style={{ fontSize: '12px', color: '#64748b', marginTop: '8px' }}>{tr('சமீபத்திய 300 பதிவுகள் மட்டும் காட்டப்படுகின்றன. முழு விவரம்: அறிக்கைகள் → கிடங்கு & ஷோரூம் → Export.', 'Only the latest 300 records are shown. Full details: Reports → Godown & Showroom → Export.')}</p>}
       </div>
-      <Collapsible title="🏪 Retail Showroom சேர்க்க (Setup)" defaultOpen={showrooms.length === 0}>
+      <Collapsible title={tr('🏪 சில்லறை ஷோரூம் சேர்க்க (அமைப்பு)', '🏪 Add Retail Showroom (Setup)')} defaultOpen={showrooms.length === 0}>
       <div style={{ padding: '0 18px 14px' }}>
-        <h4 style={{ display: 'none' }}>Add Retail Showroom</h4>
+        <h4 style={{ display: 'none' }}>{tr(`சில்லறை ஷோரூம் சேர்`, `Add Retail Showroom`)}</h4>
         <form onSubmit={handleAddShowroom} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-          <div><label style={styles.label}>Showroom Name *</label><input type="text" placeholder="Showroom Name" value={newName} onChange={e => setNewName(e.target.value)} style={styles.input} /></div>
-          <div><label style={styles.label}>Full Address</label><input type="text" placeholder="Door No, Street, Area, City, Pincode" value={newAddress} onChange={e => setNewAddress(e.target.value)} style={styles.input} /></div>
-          <div><label style={styles.label}>Phone (Optional)</label><input type="text" placeholder="Mobile / Landline" value={newPhone} onChange={e => setNewPhone(e.target.value)} style={styles.input} /></div>
+          <div><label style={styles.label}>{tr('ஷோரூம் பெயர் *', 'Showroom Name *')}</label><input type="text" placeholder={tr('ஷோரூம் பெயர்', 'Showroom Name')} value={newName} onChange={e => setNewName(e.target.value)} style={styles.input} /></div>
+          <div><label style={styles.label}>{tr('முழு முகவரி', 'Full Address')}</label><input type="text" placeholder={tr('கதவு எண், தெரு, பகுதி, நகரம், பின்கோடு', 'Door No, Street, Area, City, Pincode')} value={newAddress} onChange={e => setNewAddress(e.target.value)} style={styles.input} /></div>
+          <div><label style={styles.label}>{tr('தொலைபேசி (விருப்பம்)', 'Phone (Optional)')}</label><input type="text" placeholder={tr('மொபைல் / landline', 'Mobile / Landline')} value={newPhone} onChange={e => setNewPhone(e.target.value)} style={styles.input} /></div>
           <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-            <button type="submit" disabled={addingShowroom} style={{ ...styles.successBtn, width: '100%' }}>{addingShowroom ? 'Saving...' : '+ Add Showroom'}</button>
+            <button type="submit" disabled={addingShowroom} style={{ ...styles.successBtn, width: '100%' }}>{addingShowroom ? tr('சேமிக்கிறது...', 'Saving...') : tr('+ ஷோரூம் சேர்', '+ Add Showroom')}</button>
           </div>
         </form>
       </div>

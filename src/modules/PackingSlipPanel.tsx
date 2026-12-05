@@ -25,6 +25,7 @@ import ShareBar from '../components/ShareBar';
 import OrderPicker from './OrderPicker';
 import type { ShareDoc } from '../lib/share';
 import { EmptyRow, Modal, TableWrap, notify, styles } from '../components/ui';
+import { tr } from '../lib/i18n';
 
 interface Props {
   readyList: any[]; showrooms: { showroom_name: string; address?: string }[]; user?: any;
@@ -151,13 +152,19 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
 
   const createReturn = once('PackingSlipPanel.tsx:createReturn:150', async () => {
     if (isLockedDate(date || todayStr())) return notify(lockMessage(date || todayStr()), 'err');
-    if (!billSel) return notify('எந்த Bill Slip-க்கான Return என்று தேர்வு செய்யவும்.', 'err');
+    if (!billSel) return notify(tr('எந்த பில் ஸ்லிப்புக்கான ரிட்டர்ன் என்று தேர்வு செய்யவும்.', 'Select which Bill Slip this Return is for.'), 'err');
     const lines: SlipLine[] = [];
-    billSel.lines.forEach((l, i) => { const q = Math.max(0, Math.floor(num(retBy[String(i)]))); if (q > left(billSel, l)) throw new Error('over'); if (q > 0) lines.push({ ...l, qty: q }); });
-    if (lines.length === 0) return notify('திரும்பிய Pcs உள்ளிடவும்.', 'err');
+    for (let i = 0; i < billSel.lines.length; i++) {
+      const l = billSel.lines[i]; const q = Math.max(0, Math.floor(num(retBy[String(i)])));
+      if (q > left(billSel, l)) return notify(tr(`${l.model}${l.design && l.design !== '-' ? ' ' + l.design : ''} சைஸ் ${l.size}: பில்லில் இன்னும் திரும்பாதது ${left(billSel, l)} பீஸ் மட்டுமே (நீங்கள் ${q} உள்ளிட்டுள்ளீர்கள்).`, `${l.model}${l.design && l.design !== '-' ? ' ' + l.design : ''} size ${l.size}: only ${left(billSel, l)} Pcs of the bill are still to be returned (you entered ${q}).`), 'err');
+      if (q > 0) lines.push({ ...l, qty: q });
+    }
+    if (lines.length === 0) return notify(tr('திரும்பிய பீஸ் உள்ளிடவும்.', 'Enter the returned Pcs.'), 'err');
     setBusy(true);
+    let madeNo = '';
     try {
       const slip = await addSlip(no => ({ no: no.replace('PS-', 'RT-'), date: date || todayStr(), kind: 'Return', party: billSel.party, partyPhone: billSel.partyPhone, partyGst: billSel.partyGst, note: note.trim(), ref: billSel.no, lines, by: String(user?.full_name || user?.username || ''), at: new Date().toISOString() }));
+      madeNo = slip.no;
       // put the pieces back into the godown (same batch row; created again if it was fully used)
       const byBatch = new Map<string, SlipLine[]>(); lines.forEach(l => byBatch.set(l.batch, [...(byBatch.get(l.batch) || []), l]));
       for (const [batch, ls] of byBatch) {
@@ -167,34 +174,34 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
         ls.forEach(l => { sizes[l.size] = (sizes[l.size] || 0) + l.qty; });
         if (cur && cur[0]) { await adjustReady(cur[0].id, add); }
         else { const { error } = await supabase.from('pommys_ready_stock').insert([{ batch_code: batch, model_name: ls[0].model, design_no: ls[0].design, color: ls[0].color, ready_pieces: add }]); if (error) throw error; }
-        try { await saveSizeUpdates({ [batch]: sizes }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை.', 'warn'); }
+        try { await saveSizeUpdates({ [batch]: sizes }); } catch { notify(tr('சைஸ் விவரத்தைச் சேமிக்க முடியவில்லை.', 'Could not save size details.'), 'warn'); }
       }
       logAction(`Return Slip ${slip.no} (Bill ${billSel.no}): ${billSel.party} ${slipPcs(slip)} pcs`);
-      notify(`✅ Return ${slip.no}: ${slipPcs(slip)} Pcs Godown-க்குத் திரும்பியது.`);
+      notify(tr(`✅ ரிட்டர்ன் ${slip.no}: ${slipPcs(slip)} பீஸ் கோடவுனுக்குத் திரும்பியது.`, `✅ Return ${slip.no}: ${slipPcs(slip)} Pcs returned to Godown.`));
       setLast(slip); setAllSlips(x => [...x, slip]); setRetBy({}); setRetSlip(''); setNote('');
       await onDone();
-    } catch (err: any) { notify('Return தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
+    } catch (err: any) { notify(tr('ரிட்டர்ன் தோல்வி: ', 'Return failed: ') + errMsg(err) + (madeNo ? tr(` — ⚠️ ஸ்லிப் ${madeNo} உருவாகிவிட்டது; கோடவுன் ஸ்டாக் முழுமையாகச் சேரவில்லை. ஸ்லிப்பை நீக்கி மீண்டும் முயற்சிக்கவும், அல்லது ஸ்டாக்கைச் சரிபார்க்கவும்.`, ` — ⚠️ Slip ${madeNo} was created; Godown stock was not fully added. Delete the slip and try again, or check the stock.`) : ''), 'err'); } finally { setBusy(false); }
   });
 
   const byName = String(user?.full_name || user?.username || '');
 
   /** Party Order: nothing is taken from stock; the Office approves and turns it into a Packing Slip */
   const createOrder = once('PackingSlipPanel.tsx:createOrder:179', async () => {
-    if (isOffline()) return notify(OFFLINE_MSG + ' (Order Stock சரிபார்ப்புடன் Online-ல் மட்டுமே.)', 'err');
-    if (cart.length === 0) return notify('Order-ல் எந்த Item-உம் இல்லை.', 'err');
-    if (!partyRec) return notify('பட்டியலில் இருந்து Party-ஐத் தேர்வு செய்யவும் (அல்லது ➕ புதிய Party சேர்க்கவும்).', 'err');
+    if (isOffline()) return notify(OFFLINE_MSG + tr(' (ஆர்டர் ஸ்டாக் சரிபார்ப்புடன் ஆன்லைனில் மட்டுமே.)', ' (Online only, with order stock check.)'), 'err');
+    if (cart.length === 0) return notify(tr('ஆர்டரில் எந்தப் பொருளும் இல்லை.', 'The order has no items.'), 'err');
+    if (!partyRec) return notify(tr('பட்டியலில் இருந்து பார்ட்டியைத் தேர்வு செய்யவும் (அல்லது ➕ புதிய பார்ட்டி சேர்க்கவும்).', 'Select a party from the list (or add a ➕ new party).'), 'err');
     { // an item+size must not be promised more than the godown holds (colour wishes share the item's total)
       const need = new Map<string, number>(); const have = new Map<string, number>();
       oLines.forEach(l => { const x = byKey.get(`${l.batch}|${l.size}`); if (!x) return; const g = `${labelOf(x)}|${l.size}`; need.set(g, (need.get(g) || 0) + l.qty); if (!have.has(g)) have.set(g, stockRows.filter(y => labelOf(y) === labelOf(x) && y.size === l.size).reduce((a, y) => a + y.left, 0)); });
-      for (const [g, n] of need) if (n > (have.get(g) || 0)) return notify(`${g.replace('|', ' Size ')}: Stock-ல் ${have.get(g) || 0} Pcs மட்டுமே உள்ளது.`, 'err');
+      for (const [g, n] of need) if (n > (have.get(g) || 0)) return notify(tr(`${g.replace('|', ' சைஸ் ')}: ஸ்டாக்கில் ${have.get(g) || 0} பீஸ் மட்டுமே உள்ளது.`, `${g.replace('|', ' Size ')}: only ${have.get(g) || 0} Pcs in stock.`), 'err');
     }
     setBusy(true);
     try {
       const o = await addOrder(no => ({ no, date: date || todayStr(), party: partyRec.name, partyPhone: partyRec.phone, partyGst: partyRec.gst, note: note.trim(), lines: cart, status: 'SUBMITTED', by: byName, byRole: normalizeRole(user?.role), at: new Date().toISOString(), ...(expected ? { expected } : {}), events: [{ t: 'CREATE', by: byName, at: new Date().toISOString() }] }));
       logAction(`Order ${o.no}: ${o.party} ${orderPcs(o)} pcs`);
-      notify(`✅ Order ${o.no} பதிவானது (${orderPcs(o)} Pcs). Office Approve செய்தபின் Packing Slip ஆகும்.`);
+      notify(tr(`✅ ஆர்டர் ${o.no} பதிவானது (${orderPcs(o)} பீஸ்). ஆபீஸ் ஒப்புதல் அளித்தபின் பேக்கிங் ஸ்லிப் ஆகும்.`, `✅ Order ${o.no} recorded (${orderPcs(o)} Pcs). It becomes a Packing Slip after the Office approves.`));
       setLastOrder(o); resetBill(); chooseParty(''); setNote(''); setExpected('');
-    } catch (err: any) { notify('Order பதிவு தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
+    } catch (err: any) { notify(tr('ஆர்டர் பதிவு தோல்வி: ', 'Order entry failed: ') + errMsg(err), 'err'); } finally { setBusy(false); }
   });
 
   // opened from "Sales Orders": Approve → Slip (the order rows are filled in; Office checks and creates the slip)
@@ -206,8 +213,8 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       Promise.all([loadOrders(), loadSlipsAll()]).then(([all, sl]) => {
         const o = all.find(x => x.no === no);
         if (o && o.status === 'PROCESSING' && o.lockedBy === byName) { prefillDone.current = false; setFromSlips(sl); setFromOrder(o); }
-        else notify('இந்த Order-ஐ எடுக்க முடியவில்லை (வேறொருவர் எடுத்திருக்கலாம்). Sales Orders-ல் பார்க்கவும்.', 'err');
-      }).catch(() => notify('Order படிக்க முடியவில்லை.', 'err'));
+        else notify(tr('இந்த ஆர்டரை எடுக்க முடியவில்லை (வேறொருவர் எடுத்திருக்கலாம்). சேல்ஸ் ஆர்டர்களில் பார்க்கவும்.', 'Could not take this order (someone else may have taken it). Check Sales Orders.'), 'err');
+      }).catch(() => notify(tr('ஆர்டரைப் படிக்க முடியவில்லை.', 'Could not read the order.'), 'err'));
     } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -227,30 +234,30 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       const flexible = !!l.pref || l.src === 'WIP' || !x;
       const order = flexible ? [...(x ? [x] : []), ...same.filter(y => !x || y.key !== x.key)] : [x!];
       const nm = `${l.model} ${l.design === '-' ? '' : l.design} ${l.size}`;
-      if (order.length === 0) { short.push(`${nm} ×${want} (${l.src === 'WIP' ? 'இன்னும் Production-ல் / Stock வரவில்லை' : 'Stock இல்லை'})`); return; }
+      if (order.length === 0) { short.push(`${nm} ×${want} (${l.src === 'WIP' ? tr('இன்னும் புரொடக்ஷனில் / ஸ்டாக் வரவில்லை', 'Still in Production / stock not arrived') : tr('ஸ்டாக் இல்லை', 'No stock')})`); return; }
       let need = want;
       for (const y of order) { const room = y.left - (put.get(y.key) || 0); const t = Math.min(need, Math.max(0, room)); if (t > 0) { put.set(y.key, (put.get(y.key) || 0) + t); need -= t; } if (need <= 0) break; }
-      if (need > 0) short.push(`${nm}: ${want} வேண்டும், ${want - need} மட்டுமே கிடைத்தது${l.src === 'WIP' ? ' (மீதி Production-ல்)' : ''}`);
-      if (l.pref) short.push(`${nm}: Colour விருப்பம் "${l.pref}" — Colour-ஐ சரிபார்க்கவும்`);
+      if (need > 0) short.push(tr(`${nm}: ${want} வேண்டும், ${want - need} மட்டுமே கிடைத்தது${l.src === 'WIP' ? tr(' (மீதி புரொடக்ஷனில்)', ' (rest in Production)') : ''}`, `${nm}: ${want} needed, only ${want - need} available${l.src === 'WIP' ? tr(' (மீதி புரொடக்ஷனில்)', ' (rest in Production)') : ''}`));
+      if (l.pref) short.push(tr(`${nm}: நிற விருப்பம் "${l.pref}" — நிறத்தைச் சரிபார்க்கவும்`, `${nm}: colour preference "${l.pref}" — check the colour`));
       if (l.remark) remarks.push(`${nm}: ${l.remark}`);
     });
     put.forEach((qn, key) => { const y = byKey.get(key)!; out.push({ q: labelOf(y), key, qty: String(qn) }); });
     if (fromOrder.kind === 'INDENT') { setKind('Showroom'); setShowroom(fromOrder.showroom || fromOrder.party); } else { setKind('Bill'); chooseParty(fromOrder.party); }
     setDate(todayStr()); setNote(`Order ${fromOrder.no}${fromOrder.note ? ' — ' + fromOrder.note : ''}${remarks.length ? ' | ' + remarks.join('; ') : ''}`);
     setRows([...out, blank()]);
-    if (short.length) notify('⚠️ கவனிக்க — qty தானாகக் குறைக்கப்பட்டது / சரிபார்க்கவும்:\n' + short.join('\n'), 'warn');
+    if (short.length) notify(tr('⚠️ கவனிக்க — எண்ணிக்கை தானாகக் குறைக்கப்பட்டது / சரிபார்க்கவும்:\n', '⚠️ Note — quantity was reduced automatically / please check:\n') + short.join('\n'), 'warn');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromOrder, fromSlips, stockRows]);
   const dropFromOrder = async () => {
     if (fromOrder) { try { await releaseOrder(fromOrder.no, byName); } catch { /* ignore */ } }
-    setFromOrder(null); resetBill(); chooseParty(''); setNote(''); notify('Order விடுவிக்கப்பட்டது (Pending-ல் மீண்டும் உள்ளது).');
+    setFromOrder(null); resetBill(); chooseParty(''); setNote(''); notify(tr('ஆர்டர் விடுவிக்கப்பட்டது (நிலுவையில் மீண்டும் உள்ளது).', 'Order released (back in Pending).'));
   };
 
   /** Stock மாற்றம்: Central Godown-ல் உள்ள எந்த Item / எந்த Qty-ஐயும் வேறு Stock பிரிவுக்கு மாற்றும் (Slip No / Print இல்லை) */
   const createMove = once('PackingSlipPanel.tsx:createMove:247', async () => {
     if (isLockedDate(date || todayStr())) return notify(lockMessage(date || todayStr()), 'err');
     if (isOffline()) return notify(OFFLINE_MSG, 'err');
-    if (cart.length === 0) return notify('மாற்ற வேண்டிய Item-ஐத் தேர்வு செய்யவும்.', 'err');
+    if (cart.length === 0) return notify(tr('மாற்ற வேண்டிய பொருளைத் தேர்வு செய்யவும்.', 'Select the item to move.'), 'err');
     setBusy(true);
     const undo: (() => Promise<void>)[] = [];
     try {
@@ -260,12 +267,12 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       let moved = 0;
       for (const [batch, ls] of groups) {
         const row = readyList.find(r => r.batch_code === batch);
-        if (!row) throw new Error(`Batch ${batch} கிடைக்கவில்லை.`);
+        if (!row) throw new Error(tr(`பேட்ச் ${batch} கிடைக்கவில்லை.`, `Batch ${batch} not found.`));
         const { data: curA, error: ce } = await supabase.from('pommys_ready_stock').select('*').eq('id', row.id).limit(1);
-        if (ce || !curA || !curA[0]) throw ce || new Error(`Batch ${batch} கிடைக்கவில்லை.`);
+        if (ce || !curA || !curA[0]) throw ce || new Error(tr(`பேட்ச் ${batch} கிடைக்கவில்லை.`, `Batch ${batch} not found.`));
         const cur = curA[0]; const have = Math.floor(num(cur.ready_pieces)); const av = godownSizes(cur, have);
         const take: SizeMap = {}; ls.forEach(l => { take[l.size] = (take[l.size] || 0) + l.qty; });
-        for (const k of Object.keys(take)) if (take[k] > (av[k] || 0)) throw new Error(`${batch} Size ${k === NO_SIZE ? '—' : k}: ${av[k] || 0} Pcs மட்டுமே உள்ளது.`);
+        for (const k of Object.keys(take)) if (take[k] > (av[k] || 0)) throw new Error(tr(`${batch} சைஸ் ${k === NO_SIZE ? '—' : k}: ${av[k] || 0} பீஸ் மட்டுமே உள்ளது.`, `${batch} size ${k === NO_SIZE ? '—' : k}: only ${av[k] || 0} Pcs.`));
         const pcs = sumSizes(take);
         if (pcs >= have) {
           // the whole batch row moves → only its Stock பிரிவு changes
@@ -296,17 +303,17 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
           await adjustReady(cur.id, -pcs);
           undo.push(async () => { await adjustReady(cur.id, pcs); });
           await saveStockCats({ [kidCode]: moveTo });
-          try { await saveSizeUpdates({ [batch]: rest, [kidCode]: kidSizes }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை (Pcs சரியாக மாறியுள்ளது).', 'warn'); }
+          try { await saveSizeUpdates({ [batch]: rest, [kidCode]: kidSizes }); } catch { notify(tr('சைஸ் விவரத்தைச் சேமிக்க முடியவில்லை (பீஸ் சரியாக மாறியுள்ளது).', 'Could not save size details (Pcs were changed correctly).'), 'warn'); }
         }
         moved += pcs;
       }
       logAction(`Stock மாற்றம்: ${moved} pcs → ${moveTo} (${cart.map(l => `${l.batch} ${l.size} ×${l.qty}`).join(', ')})`);
-      notify(`✅ ${moved} Pcs → ${moveTo}-க்கு மாற்றப்பட்டது.`);
+      notify(tr(`✅ ${moved} பீஸ் → ${moveTo}-க்கு மாற்றப்பட்டது.`, `✅ ${moved} Pcs moved → ${moveTo}.`));
       resetBill(); setNote('');
       try { await onDone(); } finally { /* list refresh */ }
     } catch (err: any) {
       for (const u of undo.reverse()) { try { await u(); } catch { logAction('⚠️ Rollback முழுமையடையவில்லை — Stock / Slip-ஐச் சரிபார்க்கவும்'); } }
-      notify('Stock மாற்றம் தோல்வி (எதுவும் மாறவில்லை): ' + errMsg(err), 'err');
+      notify(tr('ஸ்டாக் மாற்றம் தோல்வி (எதுவும் மாறவில்லை): ', 'Stock move failed (nothing changed): ') + errMsg(err), 'err');
     } finally { setBusy(false); }
   });
 
@@ -314,10 +321,17 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
     if (isLockedDate(date || todayStr())) return notify(lockMessage(date || todayStr()), 'err');
     if (kind === 'Move') return createMove();
     if (kind === 'Order') return createOrder();
-    if (isOffline()) return notify(OFFLINE_MSG + ' (Stock குறைவதால் Slip Online-ல் மட்டுமே.)', 'err');
-    if (cart.length === 0) return notify('Slip-ல் எந்த Item-உம் இல்லை.', 'err');
-    if (kind === 'Bill' && !partyRec) return notify('பட்டியலில் இருந்து Party-ஐத் தேர்வு செய்யவும் (அல்லது புதிய Party சேர்க்கவும்).', 'err');
-    if (!dest) return notify(kind === 'Showroom' ? 'Showroom தேர்வு செய்யவும்.' : 'Party பெயர் உள்ளிடவும்.', 'err');
+    if (isOffline()) return notify(OFFLINE_MSG + tr(' (ஸ்டாக் குறைவதால் ஸ்லிப் ஆன்லைனில் மட்டுமே.)', ' (Since stock reduces, the slip works online only.)'), 'err');
+    if (cart.length === 0) return notify(tr('ஸ்லிப்பில் எந்தப் பொருளும் இல்லை.', 'The slip has no items.'), 'err');
+    if (kind === 'Bill' && !partyRec) return notify(tr('பட்டியலில் இருந்து பார்ட்டியைத் தேர்வு செய்யவும் (அல்லது புதிய பார்ட்டி சேர்க்கவும்).', 'Select a party from the list (or add a new party).'), 'err');
+    if (!dest) return notify(kind === 'Showroom' ? tr('ஷோரூம் தேர்வு செய்யவும்.', 'Select a showroom.') : tr('பார்ட்டி பெயர் உள்ளிடவும்.', 'Enter the party name.'), 'err');
+    { const noRate = kind === 'Bill' ? cart.filter(l => !(num(l.rate) > 0)) : []; if (noRate.length > 0 && !window.confirm(tr(`${noRate.length} வரியில் ரேட் இல்லை (₹0): ${noRate.slice(0, 3).map(l => `${l.model} ${l.design !== '-' ? l.design : ''} ${l.size}`.trim()).join(', ')}${noRate.length > 3 ? '…' : ''}
+
+பில்லில் இவற்றின் தொகை ₹0 ஆக வரும். அப்படியே பில் போடவா?
+(ரத்து = காஸ்டிங் & ரேட் ஃபிக்ஸர் / டிசைன் மாஸ்டரில் ரேட் போட்டுவிட்டு வரவும்)`, `${noRate.length} line(s) have no rate (₹0): ${noRate.slice(0, 3).map(l => `${l.model} ${l.design !== '-' ? l.design : ''} ${l.size}`.trim()).join(', ')}${noRate.length > 3 ? '…' : ''}
+
+Their amount will be ₹0 on the bill. Make the bill anyway?
+(Cancel = set the rate in Costing & Rate Fixer / Design Master and come back)`))) return; }
     setBusy(true);
     const done: { id: any; prev: number; batch: string; prevSizes: SizeMap }[] = [];
     let challan = '';
@@ -328,20 +342,20 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       const plan: { cur: any; avail: SizeMap; take: SizeMap; pcs: number }[] = [];
       for (const [batch, ls] of groups) {
         const row = readyList.find(r => r.batch_code === batch);
-        if (!row) throw new Error(`Batch ${batch} கிடைக்கவில்லை.`);
+        if (!row) throw new Error(tr(`பேட்ச் ${batch} கிடைக்கவில்லை.`, `Batch ${batch} not found.`));
         const { data: cur, error: ce } = await supabase.from('pommys_ready_stock').select('*').eq('id', row.id).limit(1);
-        if (ce || !cur || !cur[0]) throw ce || new Error(`Batch ${batch} கிடைக்கவில்லை.`);
+        if (ce || !cur || !cur[0]) throw ce || new Error(tr(`பேட்ச் ${batch} கிடைக்கவில்லை.`, `Batch ${batch} not found.`));
         const have = Math.floor(num(cur[0].ready_pieces)); const av = godownSizes(cur[0], have);
         const take: SizeMap = {}; ls.forEach(l => { take[l.size] = (take[l.size] || 0) + l.qty; });
-        for (const k of Object.keys(take)) if (take[k] > (av[k] || 0)) throw new Error(`${batch} Size ${k === NO_SIZE ? '—' : k}: Godown-ல் ${av[k] || 0} Pcs மட்டுமே உள்ளது.`);
-        const p = sumSizes(take); if (p > have) throw new Error(`${batch}: Godown-ல் ${have} Pcs மட்டுமே உள்ளது.`);
+        for (const k of Object.keys(take)) if (take[k] > (av[k] || 0)) throw new Error(tr(`${batch} சைஸ் ${k === NO_SIZE ? '—' : k}: கோடவுனில் ${av[k] || 0} பீஸ் மட்டுமே உள்ளது.`, `${batch} size ${k === NO_SIZE ? '—' : k}: only ${av[k] || 0} Pcs in Godown.`));
+        const p = sumSizes(take); if (p > have) throw new Error(tr(`${batch}: கோடவுனில் ${have} பீஸ் மட்டுமே உள்ளது.`, `${batch}: only ${have} Pcs in Godown.`));
         plan.push({ cur: cur[0], avail: av, take, pcs: p });
       }
       // 1b) order → slip: the order must still be ours and must not already have a slip
       if (fromOrder) {
         const o = (await loadOrders()).find(x => x.no === fromOrder.no);
-        if (!o || o.status !== 'PROCESSING' || o.lockedBy !== byName) throw new Error(`Order ${fromOrder.no} இப்போது உங்களிடம் இல்லை (மாற்றப்பட்டது / வேறொருவர் எடுத்தார்).`);
-        if (orderBalance(o, await loadSlipsAll()).every(b => b.left === 0)) throw new Error(`Order ${fromOrder.no} முழுவதும் ஏற்கனவே அனுப்பப்பட்டுவிட்டது.`);
+        if (!o || o.status !== 'PROCESSING' || o.lockedBy !== byName) throw new Error(tr(`ஆர்டர் ${fromOrder.no} இப்போது உங்களிடம் இல்லை (மாற்றப்பட்டது / வேறொருவர் எடுத்தார்).`, `Order ${fromOrder.no} is no longer with you (moved / taken by someone else).`));
+        if (orderBalance(o, await loadSlipsAll()).every(b => b.left === 0)) throw new Error(tr(`ஆர்டர் ${fromOrder.no} முழுவதும் ஏற்கனவே அனுப்பப்பட்டுவிட்டது.`, `Order ${fromOrder.no} has already been fully dispatched.`));
       }
       // 2) slip number from the latest file
       const slip = await addSlip(no => ({ no, date: date || todayStr(), kind: kind as SlipKind, ...(fromOrder ? { orderNo: fromOrder.no } : {}), party: dest, ...(kind === 'Bill' && partyRec ? { partyPhone: partyRec.phone, partyGst: partyRec.gst } : {}), note: note.trim(), ...(totals.discount ? { discount: totals.discount, ...(discPct ? { discountPct: discPct } : {}) } : {}), ...(totals.freight ? { freight: totals.freight } : {}), ...(totals.other ? { other: totals.other, otherLabel: otherLbl.trim() || 'Other charges' } : {}), ...(extras.gstPct ? { gstPct: extras.gstPct } : {}), ...(transport.trim() ? { transport: transport.trim() } : {}), ...(lr.trim() ? { lr: lr.trim() } : {}), ...(bundles.trim() ? { bundles: bundles.trim() } : {}), lines: cart.map(l => ({ ...l, size: l.size === NO_SIZE ? '-' : l.size })), by: String(user?.full_name || user?.username || ''), at: new Date().toISOString() }));
@@ -360,19 +374,19 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
         if (ue) { if (kind === 'Showroom') await supabase.from('pommys_showroom_transfers').delete().eq('challan_no', challan).eq('batch_code', p.cur.batch_code); throw ue; }
         done.push({ id: p.cur.id, prev: p.pcs, batch: p.cur.batch_code, prevSizes: p.avail });
         const rest: SizeMap = {}; Object.keys(p.avail).forEach(k => { rest[k] = p.avail[k] - (p.take[k] || 0); });
-        try { await saveSizeUpdates({ [p.cur.batch_code]: rest }); } catch { notify('Size விவரம் சேமிக்க முடியவில்லை (Pcs சரியாக குறைந்துள்ளது).', 'warn'); }
+        try { await saveSizeUpdates({ [p.cur.batch_code]: rest }); } catch { notify(tr('சைஸ் விவரத்தைச் சேமிக்க முடியவில்லை (பீஸ் சரியாகக் குறைந்துள்ளது).', 'Could not save size details (Pcs were reduced correctly).'), 'warn'); }
       }
       rememberName('transport', transport);
       logAction(`Packing Slip ${challan}: ${kind === 'Bill' ? 'Bill' : 'Transfer'} → ${dest} ${slipPcs(slip)} pcs (${fmtSizes(Object.fromEntries(plan.flatMap(p => Object.entries(p.take))))})`);
-      notify(`✅ Packing Slip ${challan}: ${slipPcs(slip)} Pcs → ${dest}. Godown Stock குறைந்தது.`);
-      if (fromOrder) { try { await markOrderBilled(fromOrder.no, slip.no, byName); } catch { notify(`Slip ${slip.no} உருவானது; Order நிலை Sales Orders-ல் தானாகச் சரியாகும்.`, 'warn'); } setFromOrder(null); }
+      notify(tr(`✅ பேக்கிங் ஸ்லிப் ${challan}: ${slipPcs(slip)} பீஸ் → ${dest}. கோடவுன் ஸ்டாக் குறைந்தது.`, `✅ Packing Slip ${challan}: ${slipPcs(slip)} Pcs → ${dest}. Godown stock reduced.`));
+      if (fromOrder) { try { await markOrderBilled(fromOrder.no, slip.no, byName); } catch { notify(tr(`ஸ்லிப் ${slip.no} உருவானது; ஆர்டர் நிலை சேல்ஸ் ஆர்டர்களில் தானாகச் சரியாகும்.`, `Slip ${slip.no} created; the order status will fix itself in Sales Orders.`), 'warn'); } setFromOrder(null); }
       setLast(slip); setAllSlips(s => [...s, slip]); resetBill(); setNote('');
       await onDone();
     } catch (err: any) {
       // undo stock already reduced; the half-written slip (if any) is removed too
       for (const d of done) { try { await adjustReady(d.id, d.prev); await saveSizeUpdates({ [d.batch]: d.prevSizes }); } catch { logAction('⚠️ Rollback முழுமையடையவில்லை — Stock / Slip-ஐச் சரிபார்க்கவும்'); } }
       if (challan) { try { await supabase.from('pommys_showroom_transfers').delete().eq('challan_no', challan); } catch { /* */ } try { const { readJson, writeJson } = await import('../lib/masterStore'); const j: any = await readJson<any>('store/slips.json'); await writeJson('store/slips.json', { slips: (j.slips || []).filter((s: any) => s.no !== challan) }); } catch { /* */ } }
-      notify('Packing Slip தோல்வி (Stock மாறவில்லை): ' + errMsg(err), 'err');
+      notify(tr('பேக்கிங் ஸ்லிப் தோல்வி (ஸ்டாக் மாறவில்லை): ', 'Packing Slip failed (stock unchanged): ') + errMsg(err), 'err');
     } finally { setBusy(false); }
   });
 
@@ -381,16 +395,20 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
   const reloadSlips = async () => { try { setAllSlips(await loadSlipsAll()); } catch { /* optional */ } await onDone(); };
   const delSlip = once('PackingSlipPanel.tsx:delSlip:377', async (s: PackingSlip) => {
     if (isOffline()) return notify(OFFLINE_MSG, 'err');
-    const effect = s.kind === 'Return' ? `Godown-ல் இருந்து ${slipPcs(s)} Pcs குறையும்` : `${slipPcs(s)} Pcs Godown-க்குத் திரும்பச் சேரும்${s.kind === 'Showroom' ? '; Showroom Transfer-ம் நீங்கும்' : ''}`;
-    if (!window.confirm(isAdmin(user) ? `Slip ${s.no} (${s.party}) Delete செய்யவா?\n${effect}.` : `Slip ${s.no} Delete செய்ய Admin-இடம் கோரிக்கை அனுப்பவா?\n(Admin ஒப்புதலுக்குப் பிறகு ${effect}.)`)) return;
+    const effect = s.kind === 'Return' ? tr(`கோடவுனில் இருந்து ${slipPcs(s)} பீஸ் குறையும்`, `${slipPcs(s)} Pcs will be deducted from Godown`) : tr(`${slipPcs(s)} பீஸ் கோடவுனுக்குத் திரும்பச் சேரும்${s.kind === 'Showroom' ? tr('; ஷோரூம் டிரான்ஸ்ஃபரும் நீங்கும்', '; the Showroom Transfer will also be removed') : ''}`, `${slipPcs(s)} Pcs will return to Godown${s.kind === 'Showroom' ? tr('; ஷோரூம் டிரான்ஸ்ஃபரும் நீங்கும்', '; the Showroom Transfer will also be removed') : ''}`);
+    if (!window.confirm(isAdmin(user) ? tr(`ஸ்லிப் ${s.no} (${s.party}) நீக்கவா?
+${effect}.`, `Delete Slip ${s.no} (${s.party})?
+${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மினிடம் கோரிக்கை அனுப்பவா?
+(அட்மின் ஒப்புதலுக்குப் பிறகு ${effect}.)`, `Send a request to Admin to delete Slip ${s.no}?
+(After Admin approval: ${effect}.)`))) return;
     setBusy(true);
     try {
       const op: SlipOp = { t: 'delete', no: s.no, by: who() };
       const r = await submitChange(user, { action: 'delete', table: SLIP_TABLE, rowId: s.no, label: `Packing Slip ${s.no} — ${s.party} (${slipPcs(s)} Pcs)`, changes: { 'மாற்றம்': `Slip நீக்கம்: ${effect}`, _op: op } });
       logAction(`Packing Slip ${s.no} Delete ${r === 'done' ? 'செய்யப்பட்டது' : 'கோரிக்கை'}`);
-      notify(r === 'done' ? `✅ Slip ${s.no} நீக்கப்பட்டது; ${effect}.` : `📨 Delete கோரிக்கை Admin ஒப்புதலுக்கு அனுப்பப்பட்டது.`, r === 'done' ? 'ok' : 'info');
+      notify(r === 'done' ? tr(`✅ ஸ்லிப் ${s.no} நீக்கப்பட்டது; ${effect}.`, `✅ Slip ${s.no} deleted; ${effect}.`) : tr('📨 நீக்கக் கோரிக்கை அட்மின் ஒப்புதலுக்கு அனுப்பப்பட்டது.', '📨 Delete request sent for Admin approval.'), r === 'done' ? 'ok' : 'info');
       if (r === 'done') { if (last?.no === s.no) setLast(null); await reloadSlips(); }
-    } catch (err: any) { notify('Delete தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
+    } catch (err: any) { notify(tr('நீக்க முடியவில்லை: ', 'Delete failed: ') + errMsg(err), 'err'); } finally { setBusy(false); }
   });
   type EditForm = { date: string; party: string; note: string; transport: string; lr: string; bundles: string; dMode: 'amt' | 'pct'; disc: string; freight: string; other: string; otherLbl: string; gst: string; qty: Record<string, string> };
   const [ef, setEf] = useState<EditForm | null>(null);
@@ -411,9 +429,9 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
     if (!edit || !ef) return;
     if (isOffline()) return notify(OFFLINE_MSG, 'err');
     const s = edit; const c = editCalc(s, ef);
-    if (!ef.date) return notify('Date தேவை.', 'err');
-    if (s.kind !== 'Return' && !ef.party.trim()) return notify(s.kind === 'Showroom' ? 'Showroom தேர்வு செய்யவும்.' : 'Party தேர்வு செய்யவும்.', 'err');
-    if (s.kind !== 'Return' && c.lines.length === 0) return notify('எல்லா வரிகளையும் 0 ஆக்க முடியாது. Slip-ஐ Delete செய்யவும்.', 'err');
+    if (!ef.date) return notify(tr('தேதி தேவை.', 'Date is required.'), 'err');
+    if (s.kind !== 'Return' && !ef.party.trim()) return notify(s.kind === 'Showroom' ? tr('ஷோரூம் தேர்வு செய்யவும்.', 'Select a showroom.') : tr('பார்ட்டி தேர்வு செய்யவும்.', 'Select a party.'), 'err');
+    if (s.kind !== 'Return' && c.lines.length === 0) return notify(tr('எல்லா வரிகளையும் 0 ஆக்க முடியாது. ஸ்லிப்பை நீக்கவும்.', 'Cannot set all lines to 0. Delete the slip instead.'), 'err');
     const patch: SlipPatch = {};
     if (ef.date !== s.date) patch.date = ef.date;
     if ((ef.note.trim()) !== (s.note || '')) patch.note = ef.note.trim();
@@ -439,16 +457,16 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       const op: SlipOp = { t: 'edit', no: s.no, by: who(), patch, ...(Object.keys(qty).length ? { qty } : {}) };
       const r = await submitChange(user, { action: 'update', table: SLIP_TABLE, rowId: s.no, label: `Packing Slip ${s.no} — ${s.party}`, changes: { 'மாற்றம்': describeEdit(s, patch, qty), _op: op } });
       logAction(`Packing Slip ${s.no} Edit ${r === 'done' ? 'செய்யப்பட்டது' : 'கோரிக்கை'}: ${describeEdit(s, patch, qty)}`);
-      notify(r === 'done' ? `✅ Slip ${s.no} மாற்றப்பட்டது${Object.keys(qty).length ? '; Godown Stock சரிசெய்யப்பட்டது' : ''}.` : `📨 Edit கோரிக்கை Admin ஒப்புதலுக்கு அனுப்பப்பட்டது. Admin Approve செய்தபின் நடக்கும்.`, r === 'done' ? 'ok' : 'info');
+      notify(r === 'done' ? tr(`✅ ஸ்லிப் ${s.no} மாற்றப்பட்டது${Object.keys(qty).length ? tr('; கோடவுன் ஸ்டாக் சரிசெய்யப்பட்டது', '; Godown stock adjusted') : ''}.`, `✅ Slip ${s.no} changed${Object.keys(qty).length ? tr('; கோடவுன் ஸ்டாக் சரிசெய்யப்பட்டது', '; Godown stock adjusted') : ''}.`) : tr('📨 திருத்தக் கோரிக்கை அட்மின் ஒப்புதலுக்கு அனுப்பப்பட்டது. அட்மின் ஒப்புதல் அளித்தபின் நடக்கும்.', '📨 Edit request sent for Admin approval. It happens after Admin approves.'), r === 'done' ? 'ok' : 'info');
       setEdit(null); setEf(null);
       if (r === 'done') { setLast(l => (l?.no === s.no ? null : l)); await reloadSlips(); }
-    } catch (err: any) { notify('Edit தோல்வி: ' + errMsg(err), 'err'); } finally { setBusy(false); }
+    } catch (err: any) { notify(tr('திருத்த முடியவில்லை: ', 'Edit failed: ') + errMsg(err), 'err'); } finally { setBusy(false); }
   });
 
   const slipButtons = (s: PackingSlip) => (
     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-      <button type="button" aria-label={`Slip CSV ${s.no}`} onClick={() => slipCsv(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px' }}>⬇️ CSV</button>
-      <button type="button" aria-label={`Slip Excel ${s.no}`} onClick={() => slipXlsx(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>⬇️ Excel</button>
+      <button type="button" aria-label={`Slip CSV ${s.no}`} onClick={() => slipCsv(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px' }}>{tr(`⬇️ CSV`, `⬇️ CSV`)}</button>
+      <button type="button" aria-label={`Slip Excel ${s.no}`} onClick={() => slipXlsx(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>{tr(`⬇️ எக்செல்`, `⬇️ Excel`)}</button>
     </div>
   );
   const slipDoc = (s: PackingSlip): ShareDoc => {
@@ -464,7 +482,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       header: company.name ? [...companyLines(company), toLine, ...buyer, ...(meta ? [meta] : [])] : [toLine, ...buyer, ...(meta ? [meta] : [])],
       headers: ['S.N', 'Local Name', 'Item', 'Design', 'Colour', 'Size', 'Qty', 'Rate ₹', 'Amount ₹'],
       rows: s.lines.map((l, i) => [i + 1, nameFor(names, l.batch) || '-', l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size === NO_SIZE || l.size === '-' ? '—' : l.size, l.qty, l.rate || '-', l.rate ? m2(l.qty * l.rate) : '-']),
-      footer: [`மொத்தம்: ${slipPcs(s)} Pcs`,
+      footer: [tr(`மொத்தம்: ${slipPcs(s)} பீஸ்`, `Total: ${slipPcs(s)} Pcs`),
         ...(money ? [`Goods value: ₹ ${m2(t.goods)}`, ...(t.discount ? [`Discount${s.discountPct ? ` (${s.discountPct}%)` : ''}: − ₹ ${m2(t.discount)}`] : []), ...(t.freight ? [`Freight: ₹ ${m2(t.freight)}`] : []), ...(t.other ? [`${s.otherLabel || 'Other charges'}: ₹ ${m2(t.other)}`] : []), ...gstLines, ...(t.roundOff ? [`Round off: ₹ ${m2(t.roundOff)}`] : []), `GRAND TOTAL: ₹ ${m2(t.grand)}`, rupeesInWords(t.grand)] : []),
         ...(s.note ? [`Note: ${s.note}`] : []), DECLARATION],
       terms: s.kind === 'Return' ? undefined : termsOf(company),
@@ -476,8 +494,8 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
     <div style={styles.card}>
       {fromOrder && (
         <div style={{ marginBottom: 12, border: '2px solid #2563eb', background: '#eff6ff', borderRadius: 8, padding: '10px 12px', display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div style={{ fontSize: 13 }}><b>📝 Order {fromOrder.no}</b> → Packing Slip • {fromOrder.party} • {orderPcs(fromOrder)} Pcs (₹ {orderValue(fromOrder).toFixed(2)})<div style={{ fontSize: 11, color: '#475569' }}>Rows நிரப்பப்பட்டுள்ளன. சரிபார்த்து (Discount / GST / Transport சேர்த்து) "Packing Slip உருவாக்கு" அழுத்தவும். இப்போது Stock குறையும்.</div></div>
-          <button type="button" aria-label="Release Order" onClick={dropFromOrder} style={{ ...styles.secondaryBtn, padding: '6px 12px' }}>↩️ Order-ஐ விடு</button>
+          <div style={{ fontSize: 13 }}><b>{tr(`📝 ஆர்டர் ${fromOrder.no}`, `📝 Order ${fromOrder.no}`)}</b> {tr(`→ பேக்கிங் ஸ்லிப் • ${fromOrder.party} • ${orderPcs(fromOrder)} பீஸ் (₹ ${orderValue(fromOrder).toFixed(2)})`, `→ Packing Slip • ${fromOrder.party} • ${orderPcs(fromOrder)} Pcs (₹ ${orderValue(fromOrder).toFixed(2)})`)}<div style={{ fontSize: 11, color: '#475569' }}>{tr(`வரிகள் நிரப்பப்பட்டுள்ளன. சரிபார்த்து (தள்ளுபடி / ஜிஎஸ்டி / போக்குவரத்து சேர்த்து) "பேக்கிங் ஸ்லிப் உருவாக்கு" அழுத்தவும். இப்போது ஸ்டாக் குறையும்.`, `Rows are filled in. Check them (add Discount / GST / Transport) and press "Create Packing Slip". Stock will reduce now.`)}</div></div>
+          <button type="button" aria-label={tr('ஆர்டர் விடுவி', 'Release Order')} onClick={dropFromOrder} style={{ ...styles.secondaryBtn, padding: '6px 12px' }}>{tr(`↩️ ஆர்டரை விடு`, `↩️ Release order`)}</button>
         </div>
       )}
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', paddingBottom: 12, borderBottom: '1px solid #e2e8f0', marginBottom: 12 }}>
@@ -486,76 +504,76 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
             <div style={{ fontSize: 20, fontWeight: 'bold', color: '#0f172a' }}>{company.name}</div>
             <div style={{ fontSize: 12, color: '#475569' }}>{[company.address, company.city].filter(Boolean).join(', ')}</div>
             <div style={{ fontSize: 12, color: '#475569' }}>{[company.gst && `GSTIN: ${company.gst}`, company.phone && `Mobile: ${company.phone}`, company.email].filter(Boolean).join(' • ')}</div>
-          </> : <div style={{ fontSize: 13, color: '#b45309' }}>⚠️ Company பெயர் / முகவரி / GST இன்னும் சேர்க்கவில்லை — Bill-ன் மேலே வர இதை நிரப்பவும்.</div>}
-          {isAdmin(user) && <button type="button" aria-label="Edit Company" onClick={() => { setCoForm(company); setCoEdit(v => !v); }} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12, marginTop: 6 }}>✏️ Company விவரம்</button>}
+          </> : <div style={{ fontSize: 13, color: '#b45309' }}>{tr(`⚠️ நிறுவனப் பெயர் / முகவரி / ஜிஎஸ்டி இன்னும் சேர்க்கவில்லை — பில்லின் மேலே வர இதை நிரப்பவும்.`, `⚠️ Company name / address / GST not added yet — fill this so it appears at the top of the bill.`)}</div>}
+          {isAdmin(user) && <button type="button" aria-label={tr('நிறுவனத்தைத் திருத்து', 'Edit Company')} onClick={() => { setCoForm(company); setCoEdit(v => !v); }} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12, marginTop: 6 }}>{tr(`✏️ நிறுவன விவரம்`, `✏️ Company details`)}</button>}
         </div>
         <div style={{ textAlign: 'right' }}>
-          <div style={{ fontWeight: 'bold', color: '#0f172a' }}>📦 PACKING SLIP / BILL</div>
-          <div style={{ fontSize: 12, color: '#475569', margin: '2px 0 6px' }}>Slip No: <b>{kind === 'Move' ? '— (Slip இல்லை)' : isOrder ? '— (Order No சமர்ப்பித்ததும் வரும்)' : isRet ? nextSlipNo(allSlips).replace('PS-', 'RT-') : nextSlipNo(allSlips)}</b></div>
-          <input aria-label="Slip Date" type="date" value={date} onChange={e => setDate(e.target.value)} style={{ ...styles.input, width: 160 }} />
+          <div style={{ fontWeight: 'bold', color: '#0f172a' }}>{tr(`📦 பேக்கிங் ஸ்லிப் / பில்`, `📦 PACKING SLIP / BILL`)}</div>
+          <div style={{ fontSize: 12, color: '#475569', margin: '2px 0 6px' }}>{tr(`ஸ்லிப் எண்:`, `Slip No:`)} <b>{kind === 'Move' ? tr('— (ஸ்லிப் இல்லை)', '— (no slip)') : isOrder ? tr('— (ஆர்டர் எண் சமர்ப்பித்ததும் வரும்)', '— (appears once the order is submitted)') : isRet ? nextSlipNo(allSlips).replace('PS-', 'RT-') : nextSlipNo(allSlips)}</b></div>
+          <input aria-label={tr('ஸ்லிப் தேதி', 'Slip Date')} type="date" value={date} onChange={e => setDate(e.target.value)} style={{ ...styles.input, width: 160 }} />
         </div>
       </div>
       {coEdit && (
         <div style={{ border: '2px solid #bfdbfe', background: '#f8fbff', borderRadius: 10, padding: 12, marginBottom: 12 }}>
-          <b>🏢 Company விவரம் (Bill-ன் மேலே அச்சாகும்)</b>
+          <b>{tr(`🏢 நிறுவன விவரம் (பில்லின் மேலே அச்சாகும்)`, `🏢 Company details (printed at the top of the bill)`)}</b>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 8 }}>
-            <div><label style={styles.label}>Company பெயர் *</label><input aria-label="Company Name" value={coForm.name} onChange={e => setCoForm({ ...coForm, name: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>முகவரி</label><input aria-label="Company Address" value={coForm.address} onChange={e => setCoForm({ ...coForm, address: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>ஊர் / Pincode</label><input aria-label="Company City" value={coForm.city} onChange={e => setCoForm({ ...coForm, city: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>GSTIN</label><input aria-label="Company GST" maxLength={15} value={coForm.gst} onChange={e => setCoForm({ ...coForm, gst: e.target.value.toUpperCase() })} style={styles.input} /></div>
-            <div><label style={styles.label}>Mobile</label><input aria-label="Company Phone" value={coForm.phone} onChange={e => setCoForm({ ...coForm, phone: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>Email</label><input aria-label="Company Email" value={coForm.email} onChange={e => setCoForm({ ...coForm, email: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`நிறுவனப் பெயர் *`, `Company name *`)}</label><input aria-label={tr('நிறுவனப் பெயர்', 'Company Name')} value={coForm.name} onChange={e => setCoForm({ ...coForm, name: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`முகவரி`, `Address`)}</label><input aria-label={tr('நிறுவன முகவரி', 'Company Address')} value={coForm.address} onChange={e => setCoForm({ ...coForm, address: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`ஊர் / பின்கோடு`, `Town / Pincode`)}</label><input aria-label={tr('நிறுவன ஊர்', 'Company City')} value={coForm.city} onChange={e => setCoForm({ ...coForm, city: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`ஜிஎஸ்டிஐஎன்`, `GSTIN`)}</label><input aria-label={tr('நிறுவன ஜிஎஸ்டி', 'Company GST')} maxLength={15} value={coForm.gst} onChange={e => setCoForm({ ...coForm, gst: e.target.value.toUpperCase() })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`மொபைல்`, `Mobile`)}</label><input aria-label={tr('நிறுவன தொலைபேசி', 'Company Phone')} value={coForm.phone} onChange={e => setCoForm({ ...coForm, phone: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`மின்னஞ்சல்`, `Email`)}</label><input aria-label={tr('நிறுவன மின்னஞ்சல்', 'Company Email')} value={coForm.email} onChange={e => setCoForm({ ...coForm, email: e.target.value })} style={styles.input} /></div>
           </div>
-          <label style={{ ...styles.label, marginTop: 10 }}>Terms &amp; conditions (ஒவ்வொரு வரியும் தனி விதி; காலியாக விட்டால் standard வாசகங்கள்; {'{city}'} = உங்கள் ஊர்)</label>
-          <textarea aria-label="Company Terms" rows={4} value={coForm.terms} placeholder={'Goods once sold will not be taken back or exchanged.\nSubject to {city} jurisdiction only. E. & O.E.'} onChange={e => setCoForm({ ...coForm, terms: e.target.value })} style={{ ...styles.input, width: '100%' }} />
+          <label style={{ ...styles.label, marginTop: 10 }}>{tr(`விதிமுறைகள் & நிபந்தனைகள் (ஒவ்வொரு வரியும் தனி விதி; காலியாக விட்டால் ஸ்டாண்டர்டு வாசகங்கள்; ${'{city}'} = உங்கள் ஊர்)`, `Terms & conditions (each line is a separate term; if left blank the standard wording is used; ${'{city}'} = your town)`)}</label>
+          <textarea aria-label={tr('நிறுவன விதிமுறைகள்', 'Company Terms')} rows={4} value={coForm.terms} placeholder={'Goods once sold will not be taken back or exchanged.\nSubject to {city} jurisdiction only. E. & O.E.'} onChange={e => setCoForm({ ...coForm, terms: e.target.value })} style={{ ...styles.input, width: '100%' }} />
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-            <button type="button" aria-label="Save Company" style={{ ...styles.successBtn, padding: '8px 16px' }} onClick={async () => { try { setCompany(await saveCompany(coForm)); setCoEdit(false); notify('✅ Company விவரம் சேமிக்கப்பட்டது.'); } catch (err: any) { notify(errMsg(err), 'err'); } }}>💾 சேமி</button>
-            <button type="button" style={styles.secondaryBtn} onClick={() => setCoEdit(false)}>ரத்து</button>
+            <button type="button" aria-label={tr('நிறுவனம் சேமி', 'Save Company')} style={{ ...styles.successBtn, padding: '8px 16px' }} onClick={async () => { try { setCompany(await saveCompany(coForm)); setCoEdit(false); notify(tr('✅ நிறுவன விவரம் சேமிக்கப்பட்டது.', '✅ Company details saved.')); } catch (err: any) { notify(errMsg(err), 'err'); } }}>{tr(`💾 சேமி`, `💾 Save`)}</button>
+            <button type="button" style={styles.secondaryBtn} onClick={() => setCoEdit(false)}>{tr(`ரத்து`, `Cancel`)}</button>
           </div>
         </div>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '12px', marginBottom: '12px' }}>
         <div>
-          <label style={styles.label}>Slip Type</label>
-          <select aria-label="Slip Type" value={kind} onChange={e => setKind(e.target.value as SlipKind | 'Move' | 'Order')} style={styles.input}>
-            {<option value="Showroom">🚚 Showroom Transfer</option>}
-            {<option value="Move">🔁 Stock மாற்றம் (Main / Online / Existing / Others)</option>}
-            {<option value="Bill">🧾 Party Bill (நேரடி விற்பனை)</option>}
-            {<option value="Return">↩️ Return (Party Bill திரும்பியது)</option>}
+          <label style={styles.label}>{tr(`ஸ்லிப் வகை`, `Slip Type`)}</label>
+          <select aria-label={tr('ஸ்லிப் வகை', 'Slip Type')} value={kind} onChange={e => setKind(e.target.value as SlipKind | 'Move' | 'Order')} style={styles.input}>
+            {<option value={tr('ஷோரூம்', 'Showroom')}>{tr(`🚚 ஷோரூம் டிரான்ஸ்ஃபர்`, `🚚 Showroom Transfer`)}</option>}
+            {<option value="Move">{tr(`🔁 ஸ்டாக் மாற்றம் (கோடவுன்-1 / ஆன்லைன் / கோடவுன்-2 / கோடவுன்-3)`, `🔁 Stock move (Godown-1 / Online / Godown-2 / Godown-3)`)}</option>}
+            {<option value="Bill">{tr(`🧾 பார்ட்டி பில் (நேரடி விற்பனை)`, `🧾 Party Bill (direct sale)`)}</option>}
+            {<option value="Return">{tr(`↩️ ரிட்டர்ன் (பார்ட்டி பில் திரும்பியது)`, `↩️ Return (Party Bill returned)`)}</option>}
           </select>
         </div>
         {!isRet && <div>
-          <label style={styles.label}>From (Godown)</label>
-          <select aria-label="Slip Stock Category" value={catF} onChange={e => setCatF(e.target.value)} style={styles.input}><option value="">Central Godown — எல்லா பிரிவு</option>{STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}</select>
+          <label style={styles.label}>{tr(`எங்கிருந்து (கோடவுன்)`, `From (Godown)`)}</label>
+          <select aria-label={tr('ஸ்லிப் ஸ்டாக் பிரிவு', 'Slip Stock Category')} value={catF} onChange={e => setCatF(e.target.value)} style={styles.input}><option value="">{tr(`சென்ட்ரல் கோடவுன் — எல்லா பிரிவு`, `Central Godown — all sections`)}</option>{STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}</select>
         </div>}
         {kind === 'Showroom' ? (
           <div>
-            <label style={styles.label}>Showroom *</label>
-            <select aria-label="Slip Showroom" value={showroom} onChange={e => setShowroom(e.target.value)} style={styles.input}>
-              {shopList.length === 0 && <option value="">-- Showroom சேர்க்கவும் --</option>}
+            <label style={styles.label}>{tr(`ஷோரூம் *`, `Showroom *`)}</label>
+            <select aria-label={tr('ஸ்லிப் ஷோரூம்', 'Slip Showroom')} value={showroom} onChange={e => setShowroom(e.target.value)} style={styles.input}>
+              {shopList.length === 0 && <option value="">{tr(`-- ஷோரூம் சேர்க்கவும் --`, `-- Add a showroom --`)}</option>}
               {shopList.map(n => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
         ) : isRet ? (
           <div>
-            <label style={styles.label}>எந்த Bill Slip? *</label>
-            <select aria-label="Return Bill Slip" value={retSlip} onChange={e => { setRetSlip(e.target.value); setRetBy({}); }} style={styles.input}>
-              <option value="">-- Bill Slip தேர்வு --</option>
+            <label style={styles.label}>{tr(`எந்த பில் ஸ்லிப்? *`, `Which Bill Slip? *`)}</label>
+            <select aria-label={tr('ரிட்டர்ன் பில் ஸ்லிப்', 'Return Bill Slip')} value={retSlip} onChange={e => { setRetSlip(e.target.value); setRetBy({}); }} style={styles.input}>
+              <option value="">{tr(`-- பில் ஸ்லிப் தேர்வு --`, `-- Select Bill Slip --`)}</option>
               {[...billSlips].reverse().map(b => <option key={b.no} value={b.no}>{b.no} — {b.party} ({fmtDate(b.date)})</option>)}
             </select>
           </div>
         ) : kind === 'Move' ? (
           <div>
-            <label style={styles.label}>To (மாற்ற வேண்டிய Stock) *</label>
-            <select aria-label="Move To Stock" value={moveTo} onChange={e => { setMoveTo(e.target.value as StockCat); setRows([blank()]); }} style={styles.input}>
+            <label style={styles.label}>{tr(`எங்கே (மாற்ற வேண்டிய ஸ்டாக்) *`, `To (stock to move) *`)}</label>
+            <select aria-label={tr('ஸ்டாக்குக்கு மாற்று', 'Move To Stock')} value={moveTo} onChange={e => { setMoveTo(e.target.value as StockCat); setRows([blank()]); }} style={styles.input}>
               {STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}
             </select>
           </div>
         ) : (
           <div style={{ position: 'relative' }}>
-            <label style={styles.label}>Party / Customer * — 1-4 எழுத்து தட்டவும்</label>
+            <label style={styles.label}>{tr(`பார்ட்டி / வாடிக்கையாளர் * — 1-4 எழுத்து தட்டவும்`, `Party / Customer * — type 1-4 characters`)}</label>
             <div style={{ display: 'flex', gap: 6 }}>
-              <input aria-label="Slip Party" autoComplete="off" value={partyQ} placeholder="Party பெயர் / ஊர் / Mobile" style={{ ...styles.input, flex: 1 }}
+              <input aria-label={tr('ஸ்லிப் பார்ட்டி', 'Slip Party')} autoComplete="off" value={partyQ} placeholder={tr('பார்ட்டி பெயர் / ஊர் / மொபைல்', 'Party name / town / Mobile')} style={{ ...styles.input, flex: 1 }}
                 onFocus={() => { setPartyOpen(true); setPartyHi(0); }} onBlur={() => setTimeout(() => setPartyOpen(false), 150)}
                 onChange={e => { setPartyQ(e.target.value); setParty(''); setPartyOpen(true); setPartyHi(0); }}
                 onKeyDown={e => {
@@ -565,13 +583,13 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
                   else if (e.key === 'Enter') { e.preventDefault(); if (l[partyHi]) chooseParty(l[partyHi].name); }
                   else if (e.key === 'Escape') setPartyOpen(false);
                 }} />
-              <button type="button" aria-label="New Party" title="புதிய Party சேர்க்க" onClick={() => setNewParty({ ...blankParty(), name: partyQ.trim() })} style={{ ...styles.secondaryBtn, padding: '6px 10px' }}>➕</button>
+              <button type="button" aria-label={tr('புதிய பார்ட்டி', 'New Party')} title={tr('புதிய பார்ட்டி சேர்க்க', 'Add a new party')} onClick={() => setNewParty({ ...blankParty(), name: partyQ.trim() })} style={{ ...styles.secondaryBtn, padding: '6px 10px' }}>➕</button>
             </div>
             {partyOpen && !party && partyQ.trim() && (() => {
               const l = searchParties(parties, partyQ);
               return (
                 <div role="listbox" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, border: '1px solid #94a3b8', borderRadius: 8, background: 'white', boxShadow: '0 6px 18px rgba(0,0,0,.15)', maxHeight: 280, overflowY: 'auto' }}>
-                  {l.length === 0 ? <div style={{ padding: '8px 10px', fontSize: 12, color: '#64748b' }}>பொருந்தும் Party இல்லை — ➕ அழுத்தி புதிதாகச் சேர்க்கவும்.</div> : l.map((x, j) => (
+                  {l.length === 0 ? <div style={{ padding: '8px 10px', fontSize: 12, color: '#64748b' }}>{tr(`பொருந்தும் பார்ட்டி இல்லை — ➕ அழுத்தி புதிதாகச் சேர்க்கவும்.`, `No matching party — press ➕ to add a new one.`)}</div> : l.map((x, j) => (
                     <div key={x.id} role="option" onMouseDown={e => { e.preventDefault(); chooseParty(x.name); }} onMouseEnter={() => setPartyHi(j)}
                       style={{ padding: '7px 10px', cursor: 'pointer', fontSize: 13, background: j === partyHi ? '#e0f2fe' : 'white', borderBottom: '1px solid #f1f5f9' }}>
                       <b>{x.name}</b> <span style={{ color: '#64748b', fontSize: 11 }}>{[x.city, x.phone, x.type].filter(Boolean).join(' • ')}</span>
@@ -584,30 +602,30 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
       </div>
       {(kind === 'Bill' || kind === 'Order') && newParty && (
         <div style={{ border: '2px solid #bfdbfe', background: '#f8fbff', borderRadius: 10, padding: 12, marginBottom: 12 }}>
-          <b>🧑‍💼 புதிய Party / Customer</b>
+          <b>{tr(`🧑‍💼 புதிய பார்ட்டி / வாடிக்கையாளர்`, `🧑‍💼 New Party / Customer`)}</b>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginTop: 8 }}>
-            <div><label style={styles.label}>பெயர் *</label><input aria-label="Party Name" value={newParty.name} onChange={e => setNewParty({ ...newParty, name: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>வகை</label><select aria-label="Party Type" value={newParty.type} onChange={e => setNewParty({ ...newParty, type: e.target.value })} style={styles.input}>{PARTY_TYPES.map(t => <option key={t}>{t}</option>)}</select></div>
-            <div><label style={styles.label}>Mobile</label><input aria-label="Party Mobile" value={newParty.phone} onChange={e => setNewParty({ ...newParty, phone: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>GST (Optional)</label><input aria-label="Party GST" maxLength={15} value={newParty.gst} onChange={e => setNewParty({ ...newParty, gst: e.target.value.toUpperCase() })} style={styles.input} /></div>
-            <div><label style={styles.label}>2வது Mobile</label><input aria-label="Party Mobile 2" value={newParty.phone2} onChange={e => setNewParty({ ...newParty, phone2: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>தொடர்பு நபர்</label><input aria-label="Party Contact" value={newParty.contact} onChange={e => setNewParty({ ...newParty, contact: e.target.value })} style={styles.input} /></div>
-            <div style={{ gridColumn: '1 / -1' }}><label style={styles.label}>முகவரி</label><input aria-label="Party Address" value={newParty.address} onChange={e => setNewParty({ ...newParty, address: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>ஊர்</label><input aria-label="Party City" value={newParty.city} onChange={e => setNewParty({ ...newParty, city: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>மாவட்டம்</label><input aria-label="Party District" value={newParty.district} onChange={e => setNewParty({ ...newParty, district: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>மாநிலம்</label><input aria-label="Party State" value={newParty.state} onChange={e => setNewParty({ ...newParty, state: e.target.value })} style={styles.input} /></div>
-            <div><label style={styles.label}>Pincode</label><input aria-label="Party Pincode" maxLength={6} value={newParty.pincode} onChange={e => setNewParty({ ...newParty, pincode: e.target.value.replace(/\D/g, '') })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`பெயர் *`, `Name *`)}</label><input aria-label={tr('பார்ட்டி பெயர்', 'Party Name')} value={newParty.name} onChange={e => setNewParty({ ...newParty, name: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`வகை`, `Type`)}</label><select aria-label={tr('பார்ட்டி வகை', 'Party Type')} value={newParty.type} onChange={e => setNewParty({ ...newParty, type: e.target.value })} style={styles.input}>{PARTY_TYPES.map(t => <option key={t}>{t}</option>)}</select></div>
+            <div><label style={styles.label}>{tr(`மொபைல்`, `Mobile`)}</label><input aria-label={tr('பார்ட்டி மொபைல்', 'Party Mobile')} value={newParty.phone} onChange={e => setNewParty({ ...newParty, phone: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`ஜிஎஸ்டி (விருப்பம்)`, `GST (Optional)`)}</label><input aria-label={tr('பார்ட்டி ஜிஎஸ்டி', 'Party GST')} maxLength={15} value={newParty.gst} onChange={e => setNewParty({ ...newParty, gst: e.target.value.toUpperCase() })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`2வது மொபைல்`, `2nd Mobile`)}</label><input aria-label={tr('பார்ட்டி மொபைல் 2', 'Party Mobile 2')} value={newParty.phone2} onChange={e => setNewParty({ ...newParty, phone2: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`தொடர்பு நபர்`, `Contact person`)}</label><input aria-label={tr('பார்ட்டி தொடர்பு', 'Party Contact')} value={newParty.contact} onChange={e => setNewParty({ ...newParty, contact: e.target.value })} style={styles.input} /></div>
+            <div style={{ gridColumn: '1 / -1' }}><label style={styles.label}>{tr(`முகவரி`, `Address`)}</label><input aria-label={tr('பார்ட்டி முகவரி', 'Party Address')} value={newParty.address} onChange={e => setNewParty({ ...newParty, address: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`ஊர்`, `Town`)}</label><input aria-label={tr('பார்ட்டி ஊர்', 'Party City')} value={newParty.city} onChange={e => setNewParty({ ...newParty, city: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`மாவட்டம்`, `District`)}</label><input aria-label={tr('பார்ட்டி மாவட்டம்', 'Party District')} value={newParty.district} onChange={e => setNewParty({ ...newParty, district: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`மாநிலம்`, `State`)}</label><input aria-label={tr('பார்ட்டி மாநிலம்', 'Party State')} value={newParty.state} onChange={e => setNewParty({ ...newParty, state: e.target.value })} style={styles.input} /></div>
+            <div><label style={styles.label}>{tr(`பின்கோடு`, `Pincode`)}</label><input aria-label={tr('பார்ட்டி பின்கோடு', 'Party Pincode')} maxLength={6} value={newParty.pincode} onChange={e => setNewParty({ ...newParty, pincode: e.target.value.replace(/\D/g, '') })} style={styles.input} /></div>
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-            <button type="button" aria-label="Save Party" style={{ ...styles.successBtn, padding: '8px 16px' }} onClick={async () => { try { if (isOffline()) { const nm = newParty.name.trim(); if (!nm) throw new Error('Party பெயர் தேவை.'); await outboxAdd('party', newParty); const tmp: Party = { id: 'tmp-' + nm, ...newParty, name: nm }; setParties(ps => [...ps.filter(x => x.name !== nm), tmp]); chooseParty(nm); setNewParty(null); notify(`📴 Offline: "${nm}" சேமிக்கப்பட்டது — Internet வந்ததும் தானாக அனுப்பப்படும்.`, 'info'); return; } const r = await saveParty(newParty); setParties(await loadParties()); chooseParty(r.name); setNewParty(null); notify(`✅ Party "${r.name}" சேர்க்கப்பட்டது.`); } catch (err: any) { notify(errMsg(err), 'err'); } }}>💾 சேமி</button>
-            <button type="button" style={styles.secondaryBtn} onClick={() => setNewParty(null)}>ரத்து</button>
+            <button type="button" aria-label={tr('பார்ட்டி சேமி', 'Save Party')} style={{ ...styles.successBtn, padding: '8px 16px' }} onClick={async () => { try { if (isOffline()) { const nm = newParty.name.trim(); if (!nm) throw new Error(tr('பார்ட்டி பெயர் தேவை.', 'Party name is required.')); await outboxAdd('party', newParty); const tmp: Party = { id: 'tmp-' + nm, ...newParty, name: nm }; setParties(ps => [...ps.filter(x => x.name !== nm), tmp]); chooseParty(nm); setNewParty(null); notify(tr(`📴 ஆஃப்லைன்: "${nm}" சேமிக்கப்பட்டது — இன்டர்நெட் வந்ததும் தானாக அனுப்பப்படும்.`, `📴 Offline: "${nm}" saved — it will be sent automatically when the internet returns.`), 'info'); return; } const r = await saveParty(newParty); setParties(await loadParties()); chooseParty(r.name); setNewParty(null); notify(tr(`✅ பார்ட்டி "${r.name}" சேர்க்கப்பட்டது.`, `✅ Party "${r.name}" added.`)); } catch (err: any) { notify(errMsg(err), 'err'); } }}>{tr(`💾 சேமி`, `💾 Save`)}</button>
+            <button type="button" style={styles.secondaryBtn} onClick={() => setNewParty(null)}>{tr(`ரத்து`, `Cancel`)}</button>
           </div>
         </div>
       )}
       {isRet && billSel && (
         <div style={{ marginBottom: '12px' }}>
           <TableWrap minWidth={600}>
-            <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Item', 'Design', 'Colour', 'Size', 'Billed', 'திரும்பப் பெறலாம்', 'திரும்பிய Pcs'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Item', 'Design', 'Colour', 'Size', 'Billed', tr('திரும்பப் பெறலாம்', 'Can be returned'), tr('திரும்பிய பீஸ்', 'Returned Pcs')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
             <tbody>{billSel.lines.map((l, i) => (
               <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={styles.td}>{l.model}</td><td style={styles.td}>{l.design}</td><td style={styles.td}>{l.color}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{l.size === NO_SIZE || l.size === '-' ? '—' : l.size}</td>
@@ -615,7 +633,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
                 <td style={styles.td}><input aria-label={`Return Qty ${i + 1}`} type="number" min={0} max={left(billSel, l)} value={retBy[String(i)] || ''} onChange={e => setRetBy(p => ({ ...p, [String(i)]: e.target.value }))} style={{ ...styles.tblInput, width: 70 }} /></td>
               </tr>))}</tbody>
           </TableWrap>
-          <button type="button" aria-label="Create Return Slip" disabled={busy} onClick={() => createReturn().catch(() => notify('திரும்பும் Pcs அதிகம் உள்ளது.', 'err'))} style={{ ...styles.primaryBtn, background: '#7c3aed', marginTop: 10 }}>{busy ? 'Saving...' : '↩️ Return Slip உருவாக்கு (Godown Stock கூடும்)'}</button>
+          <button type="button" aria-label={tr('ரிட்டர்ன் ஸ்லிப் உருவாக்கு', 'Create Return Slip')} disabled={busy} onClick={() => createReturn().catch(() => notify(tr('திரும்பும் பீஸ் அதிகம் உள்ளது.', 'Returned Pcs is too high.'), 'err'))} style={{ ...styles.primaryBtn, background: '#7c3aed', marginTop: 10 }}>{busy ? 'Saving...' : tr('↩️ ரிட்டர்ன் ஸ்லிப் உருவாக்கு (கோடவுன் ஸ்டாக் கூடும்)', '↩️ Create Return Slip (Godown stock will increase)')}</button>
         </div>
       )}
       {!isRet && (
@@ -623,7 +641,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
           {isOrder ? <OrderPicker stock={stockRows.filter(x => !catF || catOf(cats, x.r.batch_code) === catF)} labelOf={labelOf} colorOf={colorOf} designOf={designOf} infoOf={infoOf} lines={oLines} onChange={setOLines} focusItem={focusItem} onFocused={() => setFocusItem(null)} /> : (
           <TableWrap minWidth={880}>
             <thead><tr style={{ background: '#1e293b', color: 'white' }}>
-              <th style={{ ...styles.thSub, width: 44 }}>S.N</th><th style={styles.thSub}>Item — 2–3 எழுத்து தட்டவும்</th><th style={{ ...styles.thSub, width: 70 }}>Size</th><th style={{ ...styles.thSub, width: 110 }}>Color</th><th style={{ ...styles.thSub, width: 64 }}>Stock</th><th style={{ ...styles.thSub, width: 74 }}>Price</th><th style={{ ...styles.thSub, width: 84 }}>Qty</th><th style={{ ...styles.thSub, width: 100, textAlign: 'right' }}>Amount</th><th style={{ ...styles.thSub, width: 40 }} />
+              <th style={{ ...styles.thSub, width: 44 }}>S.N</th><th style={styles.thSub}>{tr(`பொருள் — 2–3 எழுத்து தட்டவும்`, `Item — type 2–3 characters`)}</th><th style={{ ...styles.thSub, width: 70 }}>{tr(`சைஸ்`, `Size`)}</th><th style={{ ...styles.thSub, width: 110 }}>{tr(`நிறம்`, `Color`)}</th><th style={{ ...styles.thSub, width: 64 }}>{tr(`ஸ்டாக்`, `Stock`)}</th><th style={{ ...styles.thSub, width: 74 }}>{tr(`விலை`, `Price`)}</th><th style={{ ...styles.thSub, width: 84 }}>{tr(`எண்ணிக்கை`, `Qty`)}</th><th style={{ ...styles.thSub, width: 100, textAlign: 'right' }}>{tr(`தொகை`, `Amount`)}</th><th style={{ ...styles.thSub, width: 40 }} />
             </tr></thead>
             <tbody>
               {rows.map((r, i) => {
@@ -635,7 +653,7 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
                   <tr key={'r' + i} data-bill-row={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                     <td style={styles.td}>{i + 1}</td>
                     <td style={styles.td}>
-                      <input aria-label={`Item search ${i + 1}`} ref={el => { itemRefs.current[i] = el; }} value={r.q} autoComplete="off" placeholder="Local Name / Design / Model / Batch" style={{ ...styles.tblInput, width: '100%' }}
+                      <input aria-label={`Item search ${i + 1}`} ref={el => { itemRefs.current[i] = el; }} value={r.q} autoComplete="off" placeholder={tr('லோக்கல் பெயர் / டிசைன் / மாடல் / பேட்ச்', 'Local Name / Design / Model / Batch')} style={{ ...styles.tblInput, width: '100%' }}
                         onFocus={() => { setOpenRow(i); setHi(0); }} onBlur={() => setTimeout(() => setOpenRow(o => (o === i ? -1 : o)), 150)}
                         onChange={e => { const v = e.target.value; setRows(prev => prev.map((row, j) => (j === i ? { q: v, key: '', qty: row.qty } : row))); setOpenRow(i); setHi(0); }}
                         onKeyDown={e => {
@@ -662,13 +680,13 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
                     <tr key={'s' + i}><td style={styles.td} />
                       <td colSpan={8} style={{ padding: '0 8px 8px' }}>
                         <div role="listbox" style={{ border: '1px solid #94a3b8', borderRadius: 8, background: 'white', overflow: 'hidden', maxWidth: 760 }}>
-                          {sg.length === 0 ? <div style={{ padding: '8px 10px', fontSize: 12, color: '#64748b' }}>பொருந்தும் Stock இல்லை.</div> : sg.map((c, j) => (
+                          {sg.length === 0 ? <div style={{ padding: '8px 10px', fontSize: 12, color: '#64748b' }}>{tr(`பொருந்தும் ஸ்டாக் இல்லை.`, `No matching stock.`)}</div> : sg.map((c, j) => (
                             <div key={c.key} role="option" data-key={c.key} onMouseDown={e => { e.preventDefault(); pick(i, c); }} onMouseEnter={() => setHi(j)}
                               style={{ padding: '7px 10px', display: 'flex', justifyContent: 'space-between', gap: 12, cursor: 'pointer', fontSize: 13, background: j === hi ? '#e0f2fe' : 'white', borderBottom: '1px solid #f1f5f9' }}>
                               <span><b>{labelOf(c)}</b> <span style={{ color: '#64748b', fontSize: 11 }}>{c.r.model_name} · {colorOf(c.r)} · {c.r.batch_code}</span></span>
                               <span style={{ color: '#334155', whiteSpace: 'nowrap' }}>{c.size === NO_SIZE ? '—' : c.size} · stock <b style={{ color: '#059669' }}>{c.left}</b> · {rateFor(infoOf(c.r), c.size).price ? `₹${rateFor(infoOf(c.r), c.size).price}` : '-'}</span>
                             </div>))}
-                          {sg.length > 0 && <div style={{ padding: '5px 10px', fontSize: 11, color: '#94a3b8' }}>↑ ↓ தேர்வு • Enter எடு • பிறகு Qty தட்டி Enter</div>}
+                          {sg.length > 0 && <div style={{ padding: '5px 10px', fontSize: 11, color: '#94a3b8' }}>{tr(`↑ ↓ தேர்வு • என்டர் எடு • பிறகு எண்ணிக்கை தட்டி என்டர்`, `↑ ↓ to choose • Enter to pick • then type Qty and Enter`)}</div>}
                         </div>
                       </td>
                     </tr>)
@@ -680,88 +698,88 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16, marginTop: 14, alignItems: 'start' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-              <div style={{ gridColumn: '1 / -1' }}><label style={styles.label}>Note (Optional)</label><input aria-label="Slip Note" type="text" value={note} onChange={e => setNote(e.target.value)} style={styles.input} /></div>
-              {kind !== 'Move' && !isOrder && <><div><label style={styles.label}>Transport</label><input aria-label="Slip Transport" list="slip-transports" value={transport} onChange={e => setTransport(e.target.value)} style={styles.input} /><datalist id="slip-transports">{transportList.map(t => <option key={t} value={t} />)}</datalist></div>
-              <div><label style={styles.label}>LR / Vehicle No</label><input aria-label="Slip LR" value={lr} onChange={e => setLr(e.target.value)} style={styles.input} /></div>
-              <div><label style={styles.label}>Bundles / Packages</label><input aria-label="Slip Bundles" value={bundles} onChange={e => setBundles(e.target.value)} style={styles.input} /></div></>}
+              <div style={{ gridColumn: '1 / -1' }}><label style={styles.label}>{tr(`குறிப்பு (விருப்பம்)`, `Note (Optional)`)}</label><input aria-label={tr('ஸ்லிப் குறிப்பு', 'Slip Note')} type="text" value={note} onChange={e => setNote(e.target.value)} style={styles.input} /></div>
+              {kind !== 'Move' && !isOrder && <><div><label style={styles.label}>{tr(`போக்குவரத்து`, `Transport`)}</label><input aria-label={tr('ஸ்லிப் போக்குவரத்து', 'Slip Transport')} list="slip-transports" value={transport} onChange={e => setTransport(e.target.value)} style={styles.input} /><datalist id="slip-transports">{transportList.map(t => <option key={t} value={t} />)}</datalist></div>
+              <div><label style={styles.label}>{tr(`எல்ஆர் / வாகன எண்`, `LR / Vehicle No`)}</label><input aria-label={tr('ஸ்லிப் எல்ஆர்', 'Slip LR')} value={lr} onChange={e => setLr(e.target.value)} style={styles.input} /></div>
+              <div><label style={styles.label}>{tr(`கட்டுகள் / பார்சல்கள்`, `Bundles / Packages`)}</label><input aria-label={tr('ஸ்லிப் கட்டுகள்', 'Slip Bundles')} value={bundles} onChange={e => setBundles(e.target.value)} style={styles.input} /></div></>}
             </div>
-            {kind === 'Move' || isOrder ? <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 13 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Items / Pcs</span><b>{cart.length} / {fmtPcs(cartPcs)}</b></div>{isOrder ? <><div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}><span>Order மதிப்பு (GST தவிர)</span><b>₹ {goodsNow.toFixed(2)}</b></div><div style={{ marginTop: 8 }}><label style={styles.label}>எதிர்பார்க்கும் தேதி (விருப்பம்)</label><input aria-label="Order Expected Date" type="date" value={expected} onChange={e => setExpected(e.target.value)} style={styles.input} /></div></> : <div style={{ color: '#64748b', marginTop: 4 }}>→ {moveTo}</div>}</div> : <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 13 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Items / Pcs</span><b>{cart.length} / {fmtPcs(cartPcs)}</b></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Goods value</span><b>₹ {totals.goods.toFixed(2)}</b></div>
+            {kind === 'Move' || isOrder ? <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 13 }}><div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{tr(`பொருட்கள் / பீஸ்`, `Items / Pcs`)}</span><b>{cart.length} / {fmtPcs(cartPcs)}</b></div>{isOrder ? <><div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}><span>{tr(`ஆர்டர் மதிப்பு (ஜிஎஸ்டி தவிர)`, `Order value (excl. GST)`)}</span><b>₹ {goodsNow.toFixed(2)}</b></div><div style={{ marginTop: 8 }}><label style={styles.label}>{tr(`எதிர்பார்க்கும் தேதி (விருப்பம்)`, `Expected date (optional)`)}</label><input aria-label={tr('ஆர்டர் எதிர்பார்க்கும் தேதி', 'Order Expected Date')} type="date" value={expected} onChange={e => setExpected(e.target.value)} style={styles.input} /></div></> : <div style={{ color: '#64748b', marginTop: 4 }}>→ {moveTo}</div>}</div> : <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 12px', fontSize: 13 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{tr(`பொருட்கள் / பீஸ்`, `Items / Pcs`)}</span><b>{cart.length} / {fmtPcs(cartPcs)}</b></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{tr(`பொருள் மதிப்பு`, `Goods value`)}</span><b>₹ {totals.goods.toFixed(2)}</b></div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, gap: 6 }}>
-                <span>Discount (−)</span>
+                <span>{tr(`தள்ளுபடி (−)`, `Discount (−)`)}</span>
                 <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                  <select aria-label="Discount mode" value={discMode} onChange={e => { setDiscMode(e.target.value as 'amt' | 'pct'); setDisc(''); }} style={{ ...styles.tblInput, width: 58 }}><option value="amt">₹</option><option value="pct">%</option></select>
-                  <input aria-label="Slip Discount" type="number" min={0} max={discMode === 'pct' ? 100 : undefined} step="any" placeholder={discMode === 'pct' ? '% எ.கா. 5' : '₹'} value={disc} onChange={e => setDisc(e.target.value)} style={{ ...styles.tblInput, width: 100, textAlign: 'right' }} />
+                  <select aria-label={tr('தள்ளுபடி முறை', 'Discount mode')} value={discMode} onChange={e => { setDiscMode(e.target.value as 'amt' | 'pct'); setDisc(''); }} style={{ ...styles.tblInput, width: 58 }}><option value="amt">₹</option><option value="pct">%</option></select>
+                  <input aria-label={tr('ஸ்லிப் தள்ளுபடி', 'Slip Discount')} type="number" min={0} max={discMode === 'pct' ? 100 : undefined} step="any" placeholder={discMode === 'pct' ? tr('% எ.கா. 5', '% e.g. 5') : '₹'} value={disc} onChange={e => setDisc(e.target.value)} style={{ ...styles.tblInput, width: 100, textAlign: 'right' }} />
                 </span>
               </div>
-              {discMode === 'pct' && discPct > 0 && <div aria-label="Discount amount" style={{ textAlign: 'right', fontSize: 11, color: '#64748b' }}>{discPct}% of ₹ {goodsNow.toFixed(2)} = − ₹ {discAmt.toFixed(2)}</div>}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}><span>Freight ₹</span><input aria-label="Slip Freight" type="number" min={0} value={freight} onChange={e => setFreight(e.target.value)} style={{ ...styles.tblInput, width: 100, textAlign: 'right' }} /></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, gap: 6 }}><input aria-label="Slip Other Label" value={otherLbl} placeholder="Other charges (எ.கா. Packing)" onChange={e => setOtherLbl(e.target.value)} style={{ ...styles.tblInput, flex: 1 }} /><input aria-label="Slip Other" type="number" min={0} value={other} onChange={e => setOther(e.target.value)} style={{ ...styles.tblInput, width: 100, textAlign: 'right' }} /></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}><span>GST %</span>
-                <select aria-label="Slip GST Percent" value={gstPct} onChange={e => setGstPct(e.target.value)} style={{ ...styles.tblInput, width: 100 }}>{gstChoices(gstPct).map(g => <option key={g} value={g}>{g === '0' ? 'GST இல்லை' : g + '%'}</option>)}</select></div>
+              {discMode === 'pct' && discPct > 0 && <div aria-label={tr('தள்ளுபடித் தொகை', 'Discount amount')} style={{ textAlign: 'right', fontSize: 11, color: '#64748b' }}>{tr(`₹ ${goodsNow.toFixed(2)}-ல் ${discPct}% = − ₹ ${discAmt.toFixed(2)}`, `${discPct}% of ₹ ${goodsNow.toFixed(2)} = − ₹ ${discAmt.toFixed(2)}`)}</div>}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}><span>{tr(`சரக்குக் கூலி ₹`, `Freight ₹`)}</span><input aria-label={tr('ஸ்லிப் சரக்குக் கூலி', 'Slip Freight')} type="number" min={0} value={freight} onChange={e => setFreight(e.target.value)} style={{ ...styles.tblInput, width: 100, textAlign: 'right' }} /></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, gap: 6 }}><input aria-label={tr('ஸ்லிப் மற்றவை பெயர்', 'Slip Other Label')} value={otherLbl} placeholder={tr('மற்ற கட்டணங்கள் (எ.கா. பேக்கிங்)', 'Other charges (e.g. Packing)')} onChange={e => setOtherLbl(e.target.value)} style={{ ...styles.tblInput, flex: 1 }} /><input aria-label={tr('ஸ்லிப் மற்றவை', 'Slip Other')} type="number" min={0} value={other} onChange={e => setOther(e.target.value)} style={{ ...styles.tblInput, width: 100, textAlign: 'right' }} /></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}><span>{tr(`ஜிஎஸ்டி %`, `GST %`)}</span>
+                <select aria-label={tr('ஸ்லிப் ஜிஎஸ்டி சதவீதம்', 'Slip GST Percent')} value={gstPct} onChange={e => setGstPct(e.target.value)} style={{ ...styles.tblInput, width: 100 }}>{gstChoices(gstPct).map(g => <option key={g} value={g}>{g === '0' ? tr('ஜிஎஸ்டி இல்லை', 'No GST') : g + '%'}</option>)}</select></div>
               {gstSplit(totals.gst, num(gstPct), company.gst, partyRec?.gst).parts.map(g => <div key={g.label} style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}><span>{g.label}</span><b>₹ {g.amount.toFixed(2)}</b></div>)}
-              {totals.roundOff !== 0 && <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2, color: '#64748b' }}><span>Round off</span><span>{totals.roundOff.toFixed(2)}</span></div>}
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, paddingTop: 6, borderTop: '1px solid #cbd5e1', fontSize: 16 }}><b>Total</b><b aria-label="Grand total">₹ {totals.grand.toFixed(2)}</b></div>
+              {totals.roundOff !== 0 && <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2, color: '#64748b' }}><span>{tr(`ரவுண்ட் ஆஃப்`, `Round off`)}</span><span>{totals.roundOff.toFixed(2)}</span></div>}
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, paddingTop: 6, borderTop: '1px solid #cbd5e1', fontSize: 16 }}><b>{tr(`மொத்தம்`, `Total`)}</b><b aria-label={tr('இறுதி மொத்தம்', 'Grand total')}>₹ {totals.grand.toFixed(2)}</b></div>
               {totals.grand > 0 && <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{rupeesInWords(totals.grand)}</div>}
             </div>}
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <button type="button" aria-label="Create Packing Slip" disabled={busy} onClick={create} style={{ ...styles.primaryBtn, background: '#059669' }}>{busy ? 'Saving...' : kind === 'Move' ? `🔁 ${moveTo}-க்கு மாற்று` : isOrder ? '📝 Order சமர்ப்பி (Stock குறையாது)' : '📦 Packing Slip உருவாக்கு (Stock குறையும்)'}</button>
+            <button type="button" aria-label={tr('பேக்கிங் ஸ்லிப் உருவாக்கு', 'Create Packing Slip')} disabled={busy} onClick={create} style={{ ...styles.primaryBtn, background: '#059669' }}>{busy ? 'Saving...' : kind === 'Move' ? tr(`🔁 ${moveTo}-க்கு மாற்று`, `🔁 Move to ${moveTo}`) : isOrder ? tr('📝 ஆர்டர் சமர்ப்பி (ஸ்டாக் குறையாது)', '📝 Submit order (stock does not reduce)') : tr('📦 பேக்கிங் ஸ்லிப் உருவாக்கு (ஸ்டாக் குறையும்)', '📦 Create Packing Slip (stock reduces)')}</button>
           </div>
         </div>
       )}
       {lastOrder && (
         <div style={{ marginTop: '14px', borderLeft: '4px solid #2563eb', background: '#eff6ff', padding: '10px 12px', borderRadius: 6 }}>
-          <b>📝 {lastOrder.no}</b> <span style={{ color: '#64748b', fontSize: '12px' }}>{lastOrder.party} • {fmtDate(lastOrder.date)} • {fmtPcs(orderPcs(lastOrder))} Pcs • Office Approve-க்குக் காத்திருக்கிறது</span>
+          <b>📝 {lastOrder.no}</b> <span style={{ color: '#64748b', fontSize: '12px' }}>{tr(`${lastOrder.party} • ${fmtDate(lastOrder.date)} • ${fmtPcs(orderPcs(lastOrder))} பீஸ் • ஆபீஸ் ஒப்புதலுக்குக் காத்திருக்கிறது`, `${lastOrder.party} • ${fmtDate(lastOrder.date)} • ${fmtPcs(orderPcs(lastOrder))} Pcs • Waiting for Office approval`)}</span>
           <div style={{ marginTop: '6px' }}><ShareBar doc={orderDoc(lastOrder, company, parties, names || {})} phone={lastOrder.partyPhone} /></div>
         </div>
       )}
       {last && (
         <div style={{ marginTop: '14px', borderLeft: '4px solid #059669', background: '#f0fdf4', padding: '10px 12px', borderRadius: 6 }}>
-          <b>✅ {last.no}</b> <span style={{ color: '#64748b', fontSize: '12px' }}>{last.party} • {fmtDate(last.date)} • {fmtPcs(slipPcs(last))} Pcs</span>
+          <b>✅ {last.no}</b> <span style={{ color: '#64748b', fontSize: '12px' }}>{tr(`${last.party} • ${fmtDate(last.date)} • ${fmtPcs(slipPcs(last))} பீஸ்`, `${last.party} • ${fmtDate(last.date)} • ${fmtPcs(slipPcs(last))} Pcs`)}</span>
           <div style={{ marginTop: '6px', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>{slipButtons(last)}<ShareBar doc={slipDoc(last)} /></div>
         </div>
       )}
       <div style={{ marginTop: '16px' }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <b style={{ fontSize: '13px' }}>🗂️ முந்தைய Packing Slips</b>
-          <input aria-label="Slip Search" placeholder="🔍 Slip No / Party / Order / தேதி..." value={slipQ} onChange={e => { setSlipQ(e.target.value); setSlipMax(50); }} style={{ ...styles.tblInput, maxWidth: 260 }} />
+          <b style={{ fontSize: '13px' }}>{tr(`🗂️ முந்தைய பேக்கிங் ஸ்லிப்கள்`, `🗂️ Previous Packing Slips`)}</b>
+          <input aria-label={tr('ஸ்லிப் தேடல்', 'Slip Search')} placeholder={tr('🔍 ஸ்லிப் எண் / பார்ட்டி / ஆர்டர் / தேதி...', '🔍 Slip No / Party / Order / Date...')} value={slipQ} onChange={e => { setSlipQ(e.target.value); setSlipMax(50); }} style={{ ...styles.tblInput, maxWidth: 260 }} />
           <span style={{ fontSize: 12, color: '#64748b' }}>{Math.min(slipMax, slipFiltered.length)} / {slipFiltered.length}</span>
         </div>
         <TableWrap minWidth={760}>
           <thead><tr style={{ background: '#334155', color: 'white' }}>{['Slip No', 'Date', 'Type', 'Party / Showroom', 'Pcs', 'Amount', 'View / Print / Download', 'Edit / Delete'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
           <tbody>
-            {slips.length === 0 ? <EmptyRow cols={8} text="Packing Slip இன்னும் இல்லை." /> : slipFiltered.slice(0, slipMax).map(s => {
+            {slips.length === 0 ? <EmptyRow cols={8} text={tr('பேக்கிங் ஸ்லிப் இன்னும் இல்லை.', 'No Packing Slip yet.')} /> : slipFiltered.slice(0, slipMax).map(s => {
               const g = slipTotals(s).grand;
               return (
               <tr key={s.no} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={styles.td}><b>{s.no}</b>{s.editedAt && <div style={{ fontSize: 10, color: '#b45309' }}>edited</div>}</td><td style={styles.td}>{fmtDate(s.date)}</td><td style={styles.td}>{s.kind === 'Bill' ? '🧾 Bill' : s.kind === 'Return' ? '↩️ Return' : '🚚 Transfer'}</td>
+                <td style={styles.td}><b>{s.no}</b>{s.editedAt && <div style={{ fontSize: 10, color: '#b45309' }}>{tr(`திருத்தப்பட்டது`, `edited`)}</div>}</td><td style={styles.td}>{fmtDate(s.date)}</td><td style={styles.td}>{s.kind === 'Bill' ? '🧾 Bill' : s.kind === 'Return' ? '↩️ Return' : '🚚 Transfer'}</td>
                 <td style={styles.td}>{s.party}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{fmtPcs(slipPcs(s))}</td><td style={styles.td}>{g > 0 ? `₹ ${g.toLocaleString('en-IN')}` : '-'}</td>
                 <td style={styles.td}>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: 6 }}>
-                    <button type="button" aria-label={`Slip View ${s.no}`} onClick={() => setView(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#e0f2fe', color: '#0369a1' }}>👁️ View</button>
-                    <button type="button" aria-label={`Slip Print ${s.no}`} onClick={() => printDoc(slipDoc(s))} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px' }}>🖨️ Print</button>
-                    <button type="button" aria-label={`Slip PDF ${s.no}`} title="Print window-ல் 'Save as PDF' தேர்வு செய்யவும்" onClick={() => printDoc(slipDoc(s))} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#fee2e2', color: '#b91c1c' }}>📄 PDF</button>
+                    <button type="button" aria-label={`Slip View ${s.no}`} onClick={() => setView(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#e0f2fe', color: '#0369a1' }}>{tr(`👁️ பார்`, `👁️ View`)}</button>
+                    <button type="button" aria-label={`Slip Print ${s.no}`} onClick={() => printDoc(slipDoc(s))} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px' }}>{tr(`🖨️ பிரிண்ட்`, `🖨️ Print`)}</button>
+                    <button type="button" aria-label={`Slip PDF ${s.no}`} title={tr('பிரிண்ட் விண்டோவில் \'Save as PDF\' தேர்வு செய்யவும்', 'In the print window choose \'Save as PDF\'')} onClick={() => printDoc(slipDoc(s))} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#fee2e2', color: '#b91c1c' }}>{tr(`📄 PDF`, `📄 PDF`)}</button>
                   </div>
                   {slipButtons(s)}
                 </td>
                 <td style={styles.td}>
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button type="button" aria-label={`Slip Edit ${s.no}`} disabled={busy} onClick={() => startEdit(s)} style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '5px 9px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>✏️ Edit</button>
-                    <button type="button" aria-label={`Slip Delete ${s.no}`} disabled={busy} onClick={() => delSlip(s)} style={styles.dangerBtn}>🗑️ Delete</button>
+                    <button type="button" aria-label={`Slip Edit ${s.no}`} disabled={busy} onClick={() => startEdit(s)} style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '5px 9px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>{tr(`✏️ திருத்து`, `✏️ Edit`)}</button>
+                    <button type="button" aria-label={`Slip Delete ${s.no}`} disabled={busy} onClick={() => delSlip(s)} style={styles.dangerBtn}>{tr(`🗑️ நீக்கு`, `🗑️ Delete`)}</button>
                   </div>
-                  {!isAdmin(user) && <div style={{ fontSize: 10, color: '#b45309', marginTop: 3 }}>Admin ஒப்புதல் தேவை</div>}
+                  {!isAdmin(user) && <div style={{ fontSize: 10, color: '#b45309', marginTop: 3 }}>{tr(`அட்மின் ஒப்புதல் தேவை`, `Admin approval required`)}</div>}
                 </td>
               </tr>); })}
           </tbody>
         </TableWrap>
-        {slipFiltered.length > slipMax && <div style={{ textAlign: 'center', marginTop: 8 }}><button type="button" style={styles.secondaryBtn} onClick={() => setSlipMax(m => m + 100)}>⬇️ மேலும் 100 காட்டு ({slipFiltered.length - slipMax} மீதம்)</button></div>}
+        {slipFiltered.length > slipMax && <div style={{ textAlign: 'center', marginTop: 8 }}><button type="button" style={styles.secondaryBtn} onClick={() => setSlipMax(m => m + 100)}>{tr(`⬇️ மேலும் 100 காட்டு (${slipFiltered.length - slipMax} மீதம்)`, `⬇️ Show 100 more (${slipFiltered.length - slipMax} left)`)}</button></div>}
       </div>
 
       {view && (() => { const d = slipDoc(view); return (
         <Modal onClose={() => setView(null)}>
-          <div aria-label="Slip preview" style={{ textAlign: 'left', maxHeight: '78vh', overflowY: 'auto' }}>
+          <div aria-label={tr('ஸ்லிப் முன்னோட்டம்', 'Slip preview')} style={{ textAlign: 'left', maxHeight: '78vh', overflowY: 'auto' }}>
             <div style={{ fontWeight: 'bold', fontSize: 17, color: '#0f172a' }}>{d.title}</div>
             {(d.header || [d.subtitle || '']).map((h, i) => <div key={i} style={{ fontSize: 12, color: '#475569' }}>{h}</div>)}
             <TableWrap minWidth={560}>
@@ -769,28 +787,28 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
               <tbody>{d.rows.map((r, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>{r.map((c, j) => <td key={j} style={styles.td}>{c}</td>)}</tr>)}</tbody>
             </TableWrap>
             <div style={{ marginTop: 8, fontSize: 13 }}>{(d.footer || []).map((f, i) => <div key={i} style={{ fontWeight: /TOTAL|மொத்தம்/.test(f) ? 'bold' : 'normal' }}>{f}</div>)}</div>
-            {d.terms && d.terms.length > 0 && <div style={{ marginTop: 8, fontSize: 11, color: '#64748b' }}><b>Terms &amp; conditions</b>{d.terms.map((t, i) => <div key={i}>{i + 1}. {t}</div>)}</div>}
+            {d.terms && d.terms.length > 0 && <div style={{ marginTop: 8, fontSize: 11, color: '#64748b' }}><b>{tr(`விதிமுறைகள் & நிபந்தனைகள்`, `Terms & conditions`)}</b>{d.terms.map((t, i) => <div key={i}>{i + 1}. {t}</div>)}</div>}
             <div style={{ marginTop: 12, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>{slipButtons(view)}<ShareBar doc={d} phone={view.partyPhone} /></div>
           </div>
-          <div style={{ textAlign: 'right', marginTop: 10 }}><button type="button" aria-label="Close Slip View" onClick={() => setView(null)} style={styles.secondaryBtn}>மூடு</button></div>
+          <div style={{ textAlign: 'right', marginTop: 10 }}><button type="button" aria-label={tr('ஸ்லிப் பார்வையை மூடு', 'Close Slip View')} onClick={() => setView(null)} style={styles.secondaryBtn}>{tr(`மூடு`, `Close`)}</button></div>
         </Modal>); })()}
 
       {edit && ef && (() => { const c = editCalc(edit, ef); const admin = isAdmin(user); const ret = edit.kind === 'Return'; return (
         <Modal onClose={() => { setEdit(null); setEf(null); }}>
-          <div aria-label="Slip edit form" style={{ textAlign: 'left', maxHeight: '78vh', overflowY: 'auto' }}>
-            <h4 style={{ margin: '0 0 4px 0', color: '#0f172a' }}>✏️ Edit — {edit.no} ({edit.party})</h4>
-            <div style={{ fontSize: 12, color: admin ? '#047857' : '#b45309', marginBottom: 10 }}>{admin ? 'Admin: உடனே மாற்றப்படும்.' : 'மாற்றம் Admin ஒப்புதலுக்குப் பிறகே நடைமுறைக்கு வரும்.'}{!ret && ' Qty மாற்றினால் Godown Stock அதற்கேற்ப கூடும் / குறையும்.'}</div>
+          <div aria-label={tr('ஸ்லிப் திருத்தப் படிவம்', 'Slip edit form')} style={{ textAlign: 'left', maxHeight: '78vh', overflowY: 'auto' }}>
+            <h4 style={{ margin: '0 0 4px 0', color: '#0f172a' }}>{tr(`✏️ திருத்து — ${edit.no} (${edit.party})`, `✏️ Edit — ${edit.no} (${edit.party})`)}</h4>
+            <div style={{ fontSize: 12, color: admin ? '#047857' : '#b45309', marginBottom: 10 }}>{admin ? tr('அட்மின்: உடனே மாற்றப்படும்.', 'Admin: changes apply immediately.') : tr('மாற்றம் அட்மின் ஒப்புதலுக்குப் பிறகே நடைமுறைக்கு வரும்.', 'The change takes effect only after Admin approval.')}{!ret && tr(' எண்ணிக்கையை மாற்றினால் கோடவுன் ஸ்டாக் அதற்கேற்ப கூடும் / குறையும்.', ' If you change a Qty, Godown stock increases / decreases accordingly.')}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
-              <div><label style={styles.label}>Date</label><input aria-label="Edit Slip Date" type="date" value={ef.date} onChange={e => setEf({ ...ef, date: e.target.value })} style={styles.input} /></div>
+              <div><label style={styles.label}>{tr(`தேதி`, `Date`)}</label><input aria-label={tr('ஸ்லிப் தேதி திருத்து', 'Edit Slip Date')} type="date" value={ef.date} onChange={e => setEf({ ...ef, date: e.target.value })} style={styles.input} /></div>
               {!ret && (edit.kind === 'Showroom' ? (
-                <div><label style={styles.label}>Showroom</label><select aria-label="Edit Slip Party" value={ef.party} onChange={e => setEf({ ...ef, party: e.target.value })} style={styles.input}>{[...new Set([ef.party, ...shopList])].map(n => <option key={n} value={n}>{n}</option>)}</select></div>
+                <div><label style={styles.label}>{tr(`ஷோரூம்`, `Showroom`)}</label><select aria-label={tr('ஸ்லிப் பார்ட்டி திருத்து', 'Edit Slip Party')} value={ef.party} onChange={e => setEf({ ...ef, party: e.target.value })} style={styles.input}>{[...new Set([ef.party, ...shopList])].map(n => <option key={n} value={n}>{n}</option>)}</select></div>
               ) : (
-                <div><label style={styles.label}>Party</label><select aria-label="Edit Slip Party" value={ef.party} onChange={e => setEf({ ...ef, party: e.target.value })} style={styles.input}>{[...new Set([ef.party, ...parties.map(x => x.name)])].map(n => <option key={n} value={n}>{n}</option>)}</select></div>
+                <div><label style={styles.label}>{tr(`பார்ட்டி`, `Party`)}</label><select aria-label={tr('ஸ்லிப் பார்ட்டி திருத்து', 'Edit Slip Party')} value={ef.party} onChange={e => setEf({ ...ef, party: e.target.value })} style={styles.input}>{[...new Set([ef.party, ...parties.map(x => x.name)])].map(n => <option key={n} value={n}>{n}</option>)}</select></div>
               ))}
-              <div style={{ gridColumn: '1 / -1' }}><label style={styles.label}>Note</label><input aria-label="Edit Slip Note" value={ef.note} onChange={e => setEf({ ...ef, note: e.target.value })} style={styles.input} /></div>
+              <div style={{ gridColumn: '1 / -1' }}><label style={styles.label}>{tr(`குறிப்பு`, `Note`)}</label><input aria-label={tr('ஸ்லிப் குறிப்பு திருத்து', 'Edit Slip Note')} value={ef.note} onChange={e => setEf({ ...ef, note: e.target.value })} style={styles.input} /></div>
             </div>
             {!ret && <>
-              <div style={{ margin: '12px 0 4px', fontWeight: 'bold', fontSize: 13 }}>Items (Qty 0 = அந்த வரி நீங்கும்; புதிய Item சேர்க்க புதிய Slip போடவும்)</div>
+              <div style={{ margin: '12px 0 4px', fontWeight: 'bold', fontSize: 13 }}>{tr(`பொருட்கள் (எண்ணிக்கை 0 = அந்த வரி நீங்கும்; புதிய பொருள் சேர்க்க புதிய ஸ்லிப் போடவும்)`, `Items (Qty 0 = that line is removed; to add a new item make a new Slip)`)}</div>
               <TableWrap minWidth={520}>
                 <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Item', 'Design', 'Size', 'Rate', 'Qty', 'Amount'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
                 <tbody>{edit.lines.map(l => { const k = lineKey(l); const q = Math.max(0, Math.floor(num(ef.qty[k]))); return (
@@ -802,24 +820,24 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
                   </tr>); })}</tbody>
               </TableWrap>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 10 }}>
-                <div><label style={styles.label}>Discount</label><div style={{ display: 'flex', gap: 4 }}>
-                  <select aria-label="Edit mode of Discount" value={ef.dMode} onChange={e => setEf({ ...ef, dMode: e.target.value as 'amt' | 'pct', disc: '' })} style={{ ...styles.input, width: 64 }}><option value="amt">₹</option><option value="pct">%</option></select>
-                  <input aria-label="Edit Discount" type="number" min={0} step="any" value={ef.disc} onChange={e => setEf({ ...ef, disc: e.target.value })} style={styles.input} /></div></div>
-                <div><label style={styles.label}>Freight ₹</label><input aria-label="Edit Freight" type="number" min={0} value={ef.freight} onChange={e => setEf({ ...ef, freight: e.target.value })} style={styles.input} /></div>
-                <div><label style={styles.label}>Other பெயர்</label><input aria-label="Edit Other Label" value={ef.otherLbl} onChange={e => setEf({ ...ef, otherLbl: e.target.value })} style={styles.input} /></div>
-                <div><label style={styles.label}>Other ₹</label><input aria-label="Edit Other" type="number" min={0} value={ef.other} onChange={e => setEf({ ...ef, other: e.target.value })} style={styles.input} /></div>
-                <div><label style={styles.label}>GST %</label><select aria-label="Edit GST Percent" value={ef.gst} onChange={e => setEf({ ...ef, gst: e.target.value })} style={styles.input}>{gstChoices(ef.gst).map(g => <option key={g} value={g}>{g === '0' ? 'GST இல்லை' : g + '%'}</option>)}</select></div>
-                <div><label style={styles.label}>Transport</label><input aria-label="Edit Transport" list="slip-transports" value={ef.transport} onChange={e => setEf({ ...ef, transport: e.target.value })} style={styles.input} /></div>
-                <div><label style={styles.label}>LR / Vehicle</label><input aria-label="Edit LR" value={ef.lr} onChange={e => setEf({ ...ef, lr: e.target.value })} style={styles.input} /></div>
-                <div><label style={styles.label}>Bundles</label><input aria-label="Edit Bundles" value={ef.bundles} onChange={e => setEf({ ...ef, bundles: e.target.value })} style={styles.input} /></div>
+                <div><label style={styles.label}>{tr(`தள்ளுபடி`, `Discount`)}</label><div style={{ display: 'flex', gap: 4 }}>
+                  <select aria-label={tr('தள்ளுபடி முறை திருத்து', 'Edit mode of Discount')} value={ef.dMode} onChange={e => setEf({ ...ef, dMode: e.target.value as 'amt' | 'pct', disc: '' })} style={{ ...styles.input, width: 64 }}><option value="amt">₹</option><option value="pct">%</option></select>
+                  <input aria-label={tr('தள்ளுபடி திருத்து', 'Edit Discount')} type="number" min={0} step="any" value={ef.disc} onChange={e => setEf({ ...ef, disc: e.target.value })} style={styles.input} /></div></div>
+                <div><label style={styles.label}>{tr(`சரக்குக் கூலி ₹`, `Freight ₹`)}</label><input aria-label={tr('சரக்குக் கூலி திருத்து', 'Edit Freight')} type="number" min={0} value={ef.freight} onChange={e => setEf({ ...ef, freight: e.target.value })} style={styles.input} /></div>
+                <div><label style={styles.label}>{tr(`மற்றவை பெயர்`, `Other name`)}</label><input aria-label={tr('மற்றவை பெயர் திருத்து', 'Edit Other Label')} value={ef.otherLbl} onChange={e => setEf({ ...ef, otherLbl: e.target.value })} style={styles.input} /></div>
+                <div><label style={styles.label}>{tr(`மற்றவை ₹`, `Other ₹`)}</label><input aria-label={tr('மற்றவை திருத்து', 'Edit Other')} type="number" min={0} value={ef.other} onChange={e => setEf({ ...ef, other: e.target.value })} style={styles.input} /></div>
+                <div><label style={styles.label}>{tr(`ஜிஎஸ்டி %`, `GST %`)}</label><select aria-label={tr('ஜிஎஸ்டி சதவீதம் திருத்து', 'Edit GST Percent')} value={ef.gst} onChange={e => setEf({ ...ef, gst: e.target.value })} style={styles.input}>{gstChoices(ef.gst).map(g => <option key={g} value={g}>{g === '0' ? tr('ஜிஎஸ்டி இல்லை', 'No GST') : g + '%'}</option>)}</select></div>
+                <div><label style={styles.label}>{tr(`போக்குவரத்து`, `Transport`)}</label><input aria-label={tr('போக்குவரத்து திருத்து', 'Edit Transport')} list="slip-transports" value={ef.transport} onChange={e => setEf({ ...ef, transport: e.target.value })} style={styles.input} /></div>
+                <div><label style={styles.label}>{tr(`எல்ஆர் / வாகனம்`, `LR / Vehicle`)}</label><input aria-label={tr('எல்ஆர் திருத்து', 'Edit LR')} value={ef.lr} onChange={e => setEf({ ...ef, lr: e.target.value })} style={styles.input} /></div>
+                <div><label style={styles.label}>{tr(`கட்டுகள்`, `Bundles`)}</label><input aria-label={tr('கட்டுகள் திருத்து', 'Edit Bundles')} value={ef.bundles} onChange={e => setEf({ ...ef, bundles: e.target.value })} style={styles.input} /></div>
               </div>
-              <div style={{ marginTop: 10, textAlign: 'right', fontSize: 13 }}>{c.lines.reduce((a, l) => a + l.qty, 0)} Pcs{c.totals.goods > 0 && <> • Goods ₹ {c.totals.goods.toFixed(2)}{c.discount > 0 && <> • Discount − ₹ {c.discount.toFixed(2)}</>} • <b aria-label="Edit Grand total">Total ₹ {c.totals.grand.toFixed(2)}</b></>}</div>
+              <div style={{ marginTop: 10, textAlign: 'right', fontSize: 13 }}>{c.lines.reduce((a, l) => a + l.qty, 0)} Pcs{c.totals.goods > 0 && <> • Goods ₹ {c.totals.goods.toFixed(2)}{c.discount > 0 && <> {tr(`• தள்ளுபடி − ₹ ${c.discount.toFixed(2)}`, `• Discount − ₹ ${c.discount.toFixed(2)}`)}</>} • <b aria-label={tr('இறுதி மொத்தம் திருத்து', 'Edit Grand total')}>{tr(`மொத்தம் ₹ ${c.totals.grand.toFixed(2)}`, `Total ₹ ${c.totals.grand.toFixed(2)}`)}</b></>}</div>
             </>}
-            {ret && <div style={{ fontSize: 12, color: '#64748b', marginTop: 8 }}>Return Slip-ல் Date / Note மட்டும் மாற்றலாம். Pcs தவறு என்றால் Delete செய்து புதிதாக Return போடவும்.</div>}
+            {ret && <div style={{ fontSize: 12, color: '#64748b', marginTop: 8 }}>{tr(`ரிட்டர்ன் ஸ்லிப்பில் தேதி / குறிப்பு மட்டும் மாற்றலாம். பீஸ் தவறு என்றால் நீக்கி புதிதாக ரிட்டர்ன் போடவும்.`, `In a Return Slip only Date / Note can be changed. If the Pcs are wrong, delete it and make a new Return.`)}</div>}
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
-            <button type="button" onClick={() => { setEdit(null); setEf(null); }} style={styles.secondaryBtn}>Cancel</button>
-            <button type="button" aria-label="Save Slip Edit" disabled={busy} onClick={saveEdit} style={styles.primaryBtn}>{busy ? '...' : admin ? 'Save' : 'Admin-க்கு அனுப்பு'}</button>
+            <button type="button" onClick={() => { setEdit(null); setEf(null); }} style={styles.secondaryBtn}>{tr(`ரத்து`, `Cancel`)}</button>
+            <button type="button" aria-label={tr('ஸ்லிப் திருத்தம் சேமி', 'Save Slip Edit')} disabled={busy} onClick={saveEdit} style={styles.primaryBtn}>{busy ? '...' : admin ? 'Save' : tr('அட்மினுக்கு அனுப்பு', 'Send to Admin')}</button>
           </div>
         </Modal>); })()}
     </div>
