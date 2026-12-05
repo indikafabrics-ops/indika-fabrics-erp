@@ -1,5 +1,5 @@
 import { loadSlips, type PackingSlip } from '../lib/packingSlip';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAll, errMsg } from '../lib/supabase';
 import { baseBatchCode, fmtDate, num, pcs, r2, r3 } from '../lib/helpers';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
@@ -24,6 +24,8 @@ interface Row {
   tIssued: Record<string, number>; tMain: number; tExtra: number; tRec: number; tPend: number; yetToIssue: number | null; diff: number | null;
   tailorRows: { date: string; tailor: string; work: string; issued: number; rec: number; status: string }[];
   transfers: { date: string; shop: string; qty: number }[];
+  /** wage lines: one per Work × Size × Rate (pcs = received pcs for received rows, issued pcs for pending rows — the same basis as `wage`) */
+  wageRows: { work: string; size: string; rate: number; pcs: number; amt: number }[];
   sizes: Record<string, number>;
   fabrics: { item: string; design: string; color: string; meters: number }[]; fit: string; material: string; price: number; mrp: number; created: string;
   stdSizes: number | null; rateKnown: boolean; fabRate: number; fabCost: number; wage: number; sheet: CostSheet | undefined; dInfo: DesignInfo | undefined;
@@ -105,7 +107,7 @@ export default function BatchReport() {
         const c = cut.find(x => baseBatchCode(x.batch_code) === b);
         const fabrics = asArr(c?.selected_fabrics_json);
         r = { code: b, name: nameFor(names, b), model: String(c?.product_model || '-'), cut: num(c?.total_pieces), hasCut: true, fabricM: r3(fabrics.reduce((a, f) => a + num(f.issueMeters), 0)), endBit: num(c?.end_bit_meters),
-          stages: {}, inProd: 0, godown: 0, toShow: 0, billed: 0, soldBack: 0, damage: 0, tIssued: {}, tMain: 0, tExtra: 0, tRec: 0, tPend: 0, yetToIssue: null, diff: null, tailorRows: [], transfers: [], sizes: {},
+          stages: {}, inProd: 0, godown: 0, toShow: 0, billed: 0, soldBack: 0, damage: 0, tIssued: {}, tMain: 0, tExtra: 0, tRec: 0, tPend: 0, yetToIssue: null, diff: null, tailorRows: [], transfers: [], wageRows: [], sizes: {},
           fabrics: fabrics.map((f: any) => ({ item: String(f.item_name || '-'), design: String(f.design_no || '-'), color: String(f.color || '-'), meters: num(f.issueMeters) })),
           fit: String(fabrics[0]?.fit || ''), material: String(fabrics[0]?.material || ''), price: num(fabrics[0]?.price), mrp: num(fabrics[0]?.mrp), created: String(c?.created_at || '').slice(0, 10),
           stdSizes: null, rateKnown: false, fabRate: 0, fabCost: 0, wage: 0, sheet: sheetFor(sheets, String(c?.product_model || '')), dInfo: undefined };
@@ -139,7 +141,18 @@ export default function BatchReport() {
       r.tIssued[w] = (r.tIssued[w] || 0) + issued;
       if (BASE_WORKS.includes(w)) r.tMain += issued; else r.tExtra += issued;
       if (BASE_WORKS.includes(w)) { r.tRec += rec; if (e.status !== 'Received') r.tPend += issued; }
-      r.wage = r2(r.wage + (e.status === 'Received' ? rec : issued) * num(e.rate_per_pc));
+      const basis = e.status === 'Received' ? rec : issued, rate = num(e.rate_per_pc);
+      r.wage = r2(r.wage + basis * rate);
+      { // split the same wage over sizes: received rows use the received sizes, pending rows the issued sizes; if the size split does not add up to the pieces, the whole line goes under "Size இல்லை" so the totals always agree
+        const sm = (e.status === 'Received' ? (x?.recSizes && Object.keys(x.recSizes).length ? x.recSizes : x?.sizes) : x?.sizes) || {};
+        const ent = Object.entries(sm).map(([k, q]) => [k, num(q)] as [string, number]).filter(([, q]) => q > 0);
+        const ok = ent.length > 0 && Math.abs(ent.reduce((a, [, q]) => a + q, 0) - basis) < 0.001;
+        (ok ? ent : [['Size இல்லை', basis] as [string, number]]).forEach(([k, q]) => {
+          if (!(q > 0)) return;
+          const ex = r.wageRows.find(y => y.work === w && y.size === k && y.rate === rate);
+          if (ex) { ex.pcs += q; ex.amt = r2(ex.amt + q * rate); } else r.wageRows.push({ work: w, size: k, rate, pcs: q, amt: r2(q * rate) });
+        });
+      }
       r.tailorRows.push({ date: dateOf(e, x), tailor: String(e.tailor_name), work: w, issued, rec, status: String(e.status) });
     });
     map.forEach(r => {
@@ -280,6 +293,10 @@ export default function BatchReport() {
             ...(sizeRows.length ? [sec('Size வாரி Cut'), ...sizeRows.map(([k, v]) => [k, '', pcs(v), cutN ? `${Math.round(v / cutN * 100)}%` : ''])] : []),
             sec('Tailor பதிவுகள்'),
             ...(cur.tailorRows.length ? cur.tailorRows.map(e => [e.tailor, `${e.work} • ${fmtDate(e.date) || '-'}`, `${pcs(e.issued)} / ${pcs(e.rec)}`, e.status === 'Received' ? 'Received' : 'Pending']) : [['Tailor-க்கு இன்னும் கொடுக்கவில்லை', '', '', '']]),
+            sec('Tailor சம்பளம் — Work வாரி'),
+            ...(cur.wageRows.length ? Array.from(new Set(cur.wageRows.map(y => y.work))).map(wk => { const a = cur.wageRows.filter(y => y.work === wk); return [wk, '', pcs(a.reduce((t, y) => t + y.pcs, 0)), '₹ ' + r2(a.reduce((t, y) => t + y.amt, 0)).toFixed(2)]; }) : [['-', '', '', '']]),
+            sec('Tailor சம்பளம் — Size வாரி'),
+            ...(cur.wageRows.length ? cur.wageRows.map(y => [y.size, y.work, `${pcs(y.pcs)} × ₹${y.rate}`, '₹ ' + y.amt.toFixed(2)]) : [['-', '', '', '']]),
             sec('Showroom Transfer'),
             ...(cur.transfers.length ? cur.transfers.map(e => [e.shop, fmtDate(e.date) || '-', pcs(e.qty), '']) : [['இன்னும் அனுப்பவில்லை', '', '', '']])
           ] as (string | number)[][],
@@ -402,7 +419,53 @@ export default function BatchReport() {
                 </TableWrap>
               </div>
             </div>
-            <div style={{ fontSize: 12, color: '#64748b' }}>Tailor சம்பளம் (₹) — Tailor Ledger → "Batch" tab-ல்.</div>
+            {(() => {
+              const wr = cur.wageRows, sumP = (a: typeof wr) => a.reduce((t, y) => t + y.pcs, 0), sumA = (a: typeof wr) => r2(a.reduce((t, y) => t + y.amt, 0));
+              const works = Array.from(new Set(wr.map(y => y.work))).sort((a, b) => { const ia = BASE_WORKS.indexOf(a), ib = BASE_WORKS.indexOf(b); return (ia < 0 ? 9 : ia) - (ib < 0 ? 9 : ib) || a.localeCompare(b); });
+              const sizesL = Array.from(new Set(wr.map(y => y.size))).sort((a, b) => (a === 'Size இல்லை' ? 1 : b === 'Size இல்லை' ? -1 : sortSizes(a, b)));
+              const byWork = works.map(wk => { const a = wr.filter(y => y.work === wk); return { wk, pcs: sumP(a), amt: sumA(a) }; });
+              const tot = sumA(wr), totPcs = sumP(wr), sizeTot = r2(sizesL.reduce((t, sz) => t + sumA(wr.filter(y => y.size === sz)), 0)), same = Math.abs(tot - cur.wage) < 0.01 && Math.abs(sizeTot - tot) < 0.01;
+              const inr2 = (n: number) => '₹ ' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+              return (
+                <div>
+                  <b style={{ fontSize: 13 }}>💰 Tailor சம்பளச் சரிபார்ப்பு</b>
+                  {wr.length === 0 ? <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>சம்பளம் கணக்கிட Tailor பதிவு / Rate இல்லை.</div> : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14, marginTop: 6 }}>
+                      <div>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 2 }}>① Work வாரி</div>
+                        <TableWrap minWidth={320}>
+                          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Work', 'Pcs', 'சராசரி Rate', 'தொகை'].map(th)}</tr></thead>
+                          <tbody>
+                            {byWork.map(b => <tr key={b.wk} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><b>{b.wk}</b></td><td style={styles.td}>{pcs(b.pcs)}</td><td style={styles.td}>{b.pcs ? inr2(b.amt / b.pcs) : '-'}</td><td style={styles.td}>{inr2(b.amt)}</td></tr>)}
+                            {totRow(['மொத்தம்', pcs(totPcs), '', inr2(tot)])}
+                          </tbody>
+                        </TableWrap>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 2 }}>② Size வாரி (Size × Work)</div>
+                        <TableWrap minWidth={380}>
+                          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Size', 'Work', 'Pcs', 'Rate', 'தொகை'].map(th)}</tr></thead>
+                          <tbody>
+                            {sizesL.map(sz => {
+                              const a = wr.filter(y => y.size === sz).sort((x, y) => BASE_WORKS.indexOf(x.work) - BASE_WORKS.indexOf(y.work) || x.work.localeCompare(y.work) || x.rate - y.rate);
+                              return (
+                                <React.Fragment key={sz}>
+                                  {a.map((y, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><b>{i === 0 ? sz : ''}</b></td><td style={styles.td}>{y.work}</td><td style={styles.td}>{pcs(y.pcs)}</td><td style={styles.td}>{inr2(y.rate)}</td><td style={styles.td}>{inr2(y.amt)}</td></tr>)}
+                                  <tr style={{ background: '#f8fafc', fontWeight: 600 }}><td style={styles.td} colSpan={2}>{sz} மொத்தம்</td><td style={styles.td}>{pcs(sumP(a))}</td><td style={styles.td}></td><td style={styles.td}>{inr2(sumA(a))}</td></tr>
+                                </React.Fragment>
+                              );
+                            })}
+                            {totRow(['மொத்தம்', '', pcs(totPcs), '', inr2(sizeTot)])}
+                          </tbody>
+                        </TableWrap>
+                      </div>
+                    </div>
+                  )}
+                  {wr.length > 0 && <div style={{ fontSize: 12, marginTop: 6, color: same ? '#15803d' : '#b91c1c', fontWeight: 700 }}>{same ? `✅ Work வாரி மொத்தம் = Size வாரி மொத்தம் = ${inr2(tot)}` : `⚠️ மொத்தம் பொருந்தவில்லை: Work ${inr2(tot)} • Size ${inr2(sizeTot)} • Batch சம்பளம் ${inr2(cur.wage)}`}</div>}
+                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>Received ஆனவை Received Pcs × Rate; இன்னும் வராதவை Issued Pcs × Rate. விரிவு — Tailor Ledger → "Batch" tab.</div>
+                </div>
+              );
+            })()}
           </div>
         );
       })()}
