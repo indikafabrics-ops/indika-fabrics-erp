@@ -124,7 +124,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
           </div>
         )}
         <button type="submit" disabled={saving} style={{ ...styles.primaryBtn, background: direction === 'IN' ? '#059669' : '#d97706' }}>
-          {saving ? 'Saving...' : direction === 'IN' ? '+ Add Stock' : '− Issue Stock'}
+          {saving ? tr('சேமிக்கிறது...', 'Saving...') : direction === 'IN' ? tr('+ ஸ்டாக் சேர்', '+ Add Stock') : tr('− ஸ்டாக் இஷ்யூ', '− Issue Stock')}
         </button>
       </form>
 
@@ -136,7 +136,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
 
       {!loading && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
-          <ShareBar doc={{ title: 'Store Room Trims', headers: ['Trim', 'Unit', 'Available', 'Min Level', 'Status'], rows: trims.map(t => [t.item_name, t.unit, num(t.qty), num(t.reorder_level ?? getSettings().lowStockDefault), num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault) ? 'LOW' : 'OK']), footer: [tr(`குறைவான ஸ்டாக்: ${trims.filter(t => num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault)).length}`, `Low stock: ${trims.filter(t => num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault)).length}`)] }} />
+          <ShareBar doc={{ title: tr('ஸ்டோர் ரூம் டிரிம்ஸ்', 'Store Room Trims'), headers: [tr('டிரிம்', 'Trim'), tr('அலகு', 'Unit'), tr('கிடைப்பது', 'Available'), tr('குறைந்தபட்ச அளவு', 'Min Level'), tr('நிலை', 'Status')], rows: trims.map(t => [t.item_name, t.unit, num(t.qty), num(t.reorder_level ?? getSettings().lowStockDefault), num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault) ? 'LOW' : 'OK']), footer: [tr(`குறைவான ஸ்டாக்: ${trims.filter(t => num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault)).length}`, `Low stock: ${trims.filter(t => num(t.qty) <= num(t.reorder_level ?? getSettings().lowStockDefault)).length}`)] }} />
         </div>
       )}
       {loading ? <Loading /> : (
@@ -162,7 +162,7 @@ export default function StoreRoomModule({ user }: { user?: any }) {
                   <td style={styles.td}>
                     <input type="number" min="0" defaultValue={t.reorder_level ?? getSettings().lowStockDefault} onBlur={e => saveMin(t, e.target.value)} style={{ ...styles.tblInput, width: '80px' }} />
                   </td>
-                  <td style={styles.td}>{low ? '⚠️ Low Stock' : '✅ Sufficient'}</td>
+                  <td style={styles.td}>{low ? tr('⚠️ ஸ்டாக் குறைவு', '⚠️ Low Stock') : tr('✅ போதுமானது', '✅ Sufficient')}</td>
                   {user && <td style={styles.td}><RowActions user={user} table="pommys_store_trims" row={t} label={`Trim ${t.item_name}`} fields={['item_name', 'unit', 'qty', 'reorder_level']} onDone={load} /></td>}
                 </tr>
               );

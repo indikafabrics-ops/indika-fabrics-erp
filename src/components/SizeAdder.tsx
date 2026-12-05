@@ -58,8 +58,8 @@ export default function SizeAdder({ options, avail, value, onChange, pcs, onPcs,
           {keys.map(k => (
             <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: 6, padding: '3px 6px', fontSize: 12 }}>
               <b>{k}</b>
-              <input aria-label={`Size ${k} Pcs`} type="number" min="1" step="1" max={avail && avail[k] !== undefined ? avail[k] : undefined} value={value[k]} onChange={e => onChange({ ...value, [k]: e.target.value })} style={{ ...styles.tblInput, width: 64, padding: '3px 4px' }} />
-              <button type="button" aria-label={`Remove size ${k}`} onClick={() => del(k)} style={{ border: 'none', background: 'transparent', color: '#dc2626', cursor: 'pointer', fontWeight: 'bold' }}>✕</button>
+              <input aria-label={tr(`சைஸ் ${k} பீஸ்`, `Size ${k} Pcs`)} type="number" min="1" step="1" max={avail && avail[k] !== undefined ? avail[k] : undefined} value={value[k]} onChange={e => onChange({ ...value, [k]: e.target.value })} style={{ ...styles.tblInput, width: 64, padding: '3px 4px' }} />
+              <button type="button" aria-label={tr(`சைஸை நீக்கு ${k}`, `Remove size ${k}`)} onClick={() => del(k)} style={{ border: 'none', background: 'transparent', color: '#dc2626', cursor: 'pointer', fontWeight: 'bold' }}>✕</button>
             </span>
           ))}
           {noSizeMode && (

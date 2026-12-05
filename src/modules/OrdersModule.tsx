@@ -223,13 +223,13 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
                   </td>
                   <td style={styles.td}>
                     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                      <button type="button" aria-label={`View ${o.no}`} onClick={() => setView(o)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 11 }}>{tr('👁 பார்', '👁 View')}</button>
-                      {isShow && o.kind === 'INDENT' && eff.slipNos.length > 0 && !o.received && <button type="button" aria-label={`Receive ${o.no}`} disabled={busy} onClick={() => receive(o)} style={{ ...styles.successBtn, padding: '4px 10px', fontSize: 11 }}>{tr('📦 பெற்றேன்', '📦 Received')}</button>}
-                      {(isSales || isAdmin) && sm && <button type="button" aria-label={`Salesman Approve ${o.no}`} disabled={busy} onClick={() => salesmanOk(o)} style={{ ...styles.primaryBtn, padding: '4px 10px', fontSize: 11 }}>{tr('👍 விற்பனையாளர் ஏற்பு', '👍 Salesman Approve')}</button>}
-                      {canTake && <button type="button" aria-label={`Approve ${o.no}`} disabled={busy} onClick={() => approve(o)} style={{ ...styles.successBtn, padding: '4px 10px', fontSize: 11 }}>{eff.status === 'PARTLY' ? tr('✅ மீதிக்கு சீட்டு', '✅ Slip for balance') : tr('✅ ஏற்று → சீட்டு', '✅ Approve → Slip')}</button>}
-                      {desk && eff.status === 'PARTLY' && eff.leftWip > 0 && <button type="button" aria-label={`Release ${o.no}`} disabled={busy} onClick={() => release(o)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 11 }}>{tr(`🔓 விடு`, `🔓 Release`)}</button>}
-                      {(desk || (isSales && o.byRole === 'CUSTOMER')) && eff.status === 'SUBMITTED' && <button type="button" aria-label={`Reject ${o.no}`} disabled={busy} onClick={() => reject(o)} style={{ ...styles.dangerBtn, fontSize: 11 }}>{tr('❌ நிராகரி', '❌ Reject')}</button>}
-                      {eff.status === 'SUBMITTED' && (desk || (o.by === me && !(isCust && o.salesmanOk))) && <button type="button" aria-label={`Cancel ${o.no}`} disabled={busy} onClick={() => cancel(o)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 11 }}>{tr(`🗑 ரத்து`, `🗑 Cancel`)}</button>}
+                      <button type="button" aria-label={tr(`பார் ${o.no}`, `View ${o.no}`)} onClick={() => setView(o)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 11 }}>{tr('👁 பார்', '👁 View')}</button>
+                      {isShow && o.kind === 'INDENT' && eff.slipNos.length > 0 && !o.received && <button type="button" aria-label={tr(`பெறு ${o.no}`, `Receive ${o.no}`)} disabled={busy} onClick={() => receive(o)} style={{ ...styles.successBtn, padding: '4px 10px', fontSize: 11 }}>{tr('📦 பெற்றேன்', '📦 Received')}</button>}
+                      {(isSales || isAdmin) && sm && <button type="button" aria-label={tr(`சேல்ஸ்மேன் ஒப்புதல் ${o.no}`, `Salesman Approve ${o.no}`)} disabled={busy} onClick={() => salesmanOk(o)} style={{ ...styles.primaryBtn, padding: '4px 10px', fontSize: 11 }}>{tr('👍 விற்பனையாளர் ஏற்பு', '👍 Salesman Approve')}</button>}
+                      {canTake && <button type="button" aria-label={tr(`ஒப்புதல் ${o.no}`, `Approve ${o.no}`)} disabled={busy} onClick={() => approve(o)} style={{ ...styles.successBtn, padding: '4px 10px', fontSize: 11 }}>{eff.status === 'PARTLY' ? tr('✅ மீதிக்கு சீட்டு', '✅ Slip for balance') : tr('✅ ஏற்று → சீட்டு', '✅ Approve → Slip')}</button>}
+                      {desk && eff.status === 'PARTLY' && eff.leftWip > 0 && <button type="button" aria-label={tr(`விடு ${o.no}`, `Release ${o.no}`)} disabled={busy} onClick={() => release(o)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 11 }}>{tr(`🔓 விடு`, `🔓 Release`)}</button>}
+                      {(desk || (isSales && o.byRole === 'CUSTOMER')) && eff.status === 'SUBMITTED' && <button type="button" aria-label={tr(`நிராகரி ${o.no}`, `Reject ${o.no}`)} disabled={busy} onClick={() => reject(o)} style={{ ...styles.dangerBtn, fontSize: 11 }}>{tr('❌ நிராகரி', '❌ Reject')}</button>}
+                      {eff.status === 'SUBMITTED' && (desk || (o.by === me && !(isCust && o.salesmanOk))) && <button type="button" aria-label={tr(`ரத்து ${o.no}`, `Cancel ${o.no}`)} disabled={busy} onClick={() => cancel(o)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 11 }}>{tr(`🗑 ரத்து`, `🗑 Cancel`)}</button>}
                     </div>
                   </td>
                 </tr>
@@ -258,17 +258,17 @@ export default function OrdersModule({ user, onNavigate }: { user: any; onNaviga
                       <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                         <td style={{ padding: 4 }}>{names[l.batch] || l.model}<div style={{ fontSize: 10, color: '#64748b' }}>{l.design === '-' ? '' : l.design}</div></td>
                         <td style={{ padding: 4, fontWeight: 'bold' }}>{l.size === NO_SIZE ? '—' : l.size}</td>
-                        <td style={{ padding: 4 }}><input aria-label={`Edit Pcs ${i + 1}`} type="number" min={1} step={1} value={l.qty || ''} onChange={e => set({ qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} style={{ ...styles.tblInput, width: 64 }} /></td>
+                        <td style={{ padding: 4 }}><input aria-label={tr(`பீஸ் திருத்து ${i + 1}`, `Edit Pcs ${i + 1}`)} type="number" min={1} step={1} value={l.qty || ''} onChange={e => set({ qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} style={{ ...styles.tblInput, width: 64 }} /></td>
                         <td style={{ padding: 4 }}>
-                          <select aria-label={`Edit Colour ${i + 1}`} value={l.color} onChange={e => { const v = e.target.value; if (COLOUR_PREFS.includes(v)) set({ color: v, pref: v }); else set({ color: v, pref: undefined }); }} style={{ ...styles.tblInput, minWidth: 100 }}>
+                          <select aria-label={tr(`நிறம் திருத்து ${i + 1}`, `Edit Colour ${i + 1}`)} value={l.color} onChange={e => { const v = e.target.value; if (COLOUR_PREFS.includes(v)) set({ color: v, pref: v }); else set({ color: v, pref: undefined }); }} style={{ ...styles.tblInput, minWidth: 100 }}>
                             {COLOUR_PREFS.map(p => <option key={p} value={p}>{p}</option>)}
                             {specific && <option value={specific}>{specific}</option>}
                             {l.color === '-' && <option value="-">—</option>}
                           </select>
                         </td>
-                        {view.kind !== 'INDENT' && <td style={{ padding: 4 }}><input aria-label={`Edit Rate ${i + 1}`} type="number" min={0} step="0.01" value={l.rate || ''} onChange={e => set({ rate: Math.max(0, Number(e.target.value) || 0) })} style={{ ...styles.tblInput, width: 80 }} /></td>}
-                        <td style={{ padding: 4 }}><input aria-label={`Edit Remark ${i + 1}`} value={l.remark || ''} onChange={e => set({ remark: e.target.value || undefined })} style={{ ...styles.tblInput, minWidth: 120 }} /></td>
-                        <td style={{ padding: 4 }}><button type="button" aria-label={`Delete line ${i + 1}`} onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, k) => k !== i) })} style={styles.dangerBtn}>✕</button></td>
+                        {view.kind !== 'INDENT' && <td style={{ padding: 4 }}><input aria-label={tr(`ரேட் திருத்து ${i + 1}`, `Edit Rate ${i + 1}`)} type="number" min={0} step="0.01" value={l.rate || ''} onChange={e => set({ rate: Math.max(0, Number(e.target.value) || 0) })} style={{ ...styles.tblInput, width: 80 }} /></td>}
+                        <td style={{ padding: 4 }}><input aria-label={tr(`குறிப்பு திருத்து ${i + 1}`, `Edit Remark ${i + 1}`)} value={l.remark || ''} onChange={e => set({ remark: e.target.value || undefined })} style={{ ...styles.tblInput, minWidth: 120 }} /></td>
+                        <td style={{ padding: 4 }}><button type="button" aria-label={tr(`வரியை நீக்கு ${i + 1}`, `Delete line ${i + 1}`)} onClick={() => setDraft({ ...draft, lines: draft.lines.filter((_, k) => k !== i) })} style={styles.dangerBtn}>✕</button></td>
                       </tr>);
                   })}</tbody>
                 </table>

@@ -305,17 +305,17 @@ export default function BusyImport({ showrooms, onDone }: { showrooms: string[];
           {table.length > 0 && (
             <>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' }}>
-                {colSel('date', 'Date column')}
-                {colSel('bill', 'Bill No column')}
-                {colSel('item', 'Item column *')}
-                {colSel('qty', 'Qty column *')}
-                {colSel('showroom', 'Showroom column')}
+                {colSel('date', tr('தேதி நெடுவரிசை', 'Date column'))}
+                {colSel('bill', tr('பில் எண் நெடுவரிசை', 'Bill No column'))}
+                {colSel('item', tr('பொருள் நெடுவரிசை *', 'Item column *'))}
+                {colSel('qty', tr('எண்ணிக்கை நெடுவரிசை *', 'Qty column *'))}
+                {colSel('showroom', tr('ஷோரூம் நெடுவரிசை', 'Showroom column'))}
                 {colSel('size', tr('சைஸ் நெடுவரிசை (இருந்தால்)', 'Size column (if any)'))}
                 {colSel('design', tr('டிசைன் நெடுவரிசை (பொருத்த)', 'Design column (for matching)'))}
                 {colSel('colour', tr('நிற நெடுவரிசை (பொருத்த)', 'Colour column (for matching)'))}
-                {colSel('mrp', 'MRP column')}
-                {colSel('price', 'Sales Price column')}
-                {colSel('amount', 'Amount column')}
+                {colSel('mrp', tr('எம்ஆர்பி நெடுவரிசை', 'MRP column'))}
+                {colSel('price', tr('விற்பனை விலை நெடுவரிசை', 'Sales Price column'))}
+                {colSel('amount', tr('தொகை நெடுவரிசை', 'Amount column'))}
                 <div>
                   <label style={styles.label}>{tr(`ஷோரூம் (கோப்பில் இல்லையெனில்)`, `Showroom (if not in the file)`)}</label>
                   <select value={defaultShowroom} onChange={e => setDefaultShowroom(e.target.value)} style={styles.input}>

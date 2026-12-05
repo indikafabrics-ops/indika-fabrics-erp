@@ -191,8 +191,8 @@ export default function BatchReport() {
   };
 
   const doc = {
-    title: 'Cutting Batch-wise Report', subtitle: 'Cut → Tailor → Production → Godown → Showroom',
-    headers: ['Batch', 'Local Name', 'Model', 'Cut Pcs', 'Fabric M', 'Tailor Issued', 'Received', 'Pending', tr('இஷ்யூ ஆகவில்லை', 'Not issued'), 'Production', 'Godown', 'Showroom', 'Damage', tr('வித்தியாசம்', 'Difference')],
+    title: tr('கட்டிங் பேட்ச் வாரி அறிக்கை', 'Cutting Batch-wise Report'), subtitle: tr('கட்டிங் → தையல் → புரொடக்ஷன் → கோடவுன் → ஷோரூம்', 'Cut → Tailor → Production → Godown → Showroom'),
+    headers: [tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('மாடல்', 'Model'), tr('வெட்டிய பீஸ்', 'Cut Pcs'), tr('துணி மீ', 'Fabric M'), tr('தையல்காரர் இஷ்யூ', 'Tailor Issued'), tr('பெற்றது', 'Received'), tr('நிலுவை', 'Pending'), tr('இஷ்யூ ஆகவில்லை', 'Not issued'), tr('புரொடக்ஷன்', 'Production'), tr('கோடவுன்', 'Godown'), tr('ஷோரூம்', 'Showroom'), tr('டேமேஜ்', 'Damage'), tr('வித்தியாசம்', 'Difference')],
     rows: shown.map(r => [r.code, r.name || '-', r.model, pcs(r.cut ?? 0), r3(r.fabricM), pcs(r.tMain), pcs(r.tRec), pcs(r.tPend), pcs(r.yetToIssue ?? 0), pcs(r.inProd), pcs(r.godown), pcs(r.toShow), pcs(r.damage), r.diff === null ? '-' : pcs(r.diff)]),
     footer: [`${shown.length} Batch • Cut ${pcs(sum(r => r.cut ?? 0))} • Production ${pcs(sum(r => r.inProd))} • Godown ${pcs(sum(r => r.godown))} • Showroom ${pcs(sum(r => r.toShow))} • Damage ${pcs(sum(r => r.damage))}`]
   };
@@ -223,7 +223,7 @@ export default function BatchReport() {
       <div style={{ fontSize: 12, color: '#64748b' }}>{tr(`வித்தியாசம் = கட் − (புரொடக்ஷன் + கோடவுன் + ஷோரூமுக்கு டிரான்ஸ்ஃபர் + நேரடி பில் + டேமேஜ்). 0 என்றால் எல்லா பீஸும் கணக்கில் உள்ளன. பேட்ச் வரியை கிளிக் செய்தால் அதன் முழு விவரம் (தையல்காரர், சைஸ், ஷோரூம்) தெரியும். (-P சைல்டு பேட்ச்கள் பேரன்ட்டுடன் சேரும்.)`, `Difference = Cut − (Production + Godown + Transfer to Showroom + direct Bill + Damage). 0 means every Pc is accounted for. Click a batch row for its full details (Tailor, Size, Showroom). (-P child batches are merged with the parent.)`)}</div>
 
       <TableWrap minWidth={1180}>
-        <thead><tr style={{ background: '#0f172a', color: 'white' }}>{['Batch', 'Model', 'Cut Pcs', 'Fabric (M)', 'Tailor Issued', 'Received', 'Pending', tr('இஷ்யூ ஆகவில்லை', 'Not issued'), 'Production', 'Godown', 'Showroom', 'Damage', tr('வித்தியாசம்', 'Difference'), ''].map(th)}</tr></thead>
+        <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[tr('பேட்ச்', 'Batch'), tr('மாடல்', 'Model'), tr('வெட்டிய பீஸ்', 'Cut Pcs'), tr('துணி (மீ)', 'Fabric (M)'), tr('தையல்காரர் இஷ்யூ', 'Tailor Issued'), tr('பெற்றது', 'Received'), tr('நிலுவை', 'Pending'), tr('இஷ்யூ ஆகவில்லை', 'Not issued'), tr('புரொடக்ஷன்', 'Production'), tr('கோடவுன்', 'Godown'), tr('ஷோரூம்', 'Showroom'), tr('டேமேஜ்', 'Damage'), tr('வித்தியாசம்', 'Difference'), ''].map(th)}</tr></thead>
         <tbody>
           {shown.length === 0 ? <EmptyRow cols={14} text={tr('கட்டிங் பேட்ச் எதுவும் இல்லை.', 'No Cutting batches.')} /> : shown.slice(0, 400).map(r => {
             const bad = r.diff !== null && Math.abs(r.diff) > 0.001;
@@ -260,50 +260,50 @@ export default function BatchReport() {
         const sizeRows = Object.entries(cur.sizes).sort((a, b) => sortSizes(a[0], b[0]));
         const tIs = cur.tMain + cur.tExtra;
         const tilesCfg: [string, string, string, string][] = [
-          ['Cut Pcs', pcs(cutN), '#2563eb', cur.fabricM > 0 && cutN > 0 ? `${r3(cur.fabricM / cutN)} M / Pc` : ''],
-          ['Fabric', `${r3(cur.fabricM)} M`, '#0f766e', cur.endBit > 0 ? `End Bit ${r3(cur.endBit)} M` : ''],
+          [tr('வெட்டிய பீஸ்', 'Cut Pcs'), pcs(cutN), '#2563eb', cur.fabricM > 0 && cutN > 0 ? `${r3(cur.fabricM / cutN)} ${tr('மீ / பீஸ்', 'M / Pc')}` : ''],
+          [tr('துணி', 'Fabric'), `${r3(cur.fabricM)} M`, '#0f766e', cur.endBit > 0 ? `${tr('எண்ட் பிட்', 'End Bit')} ${r3(cur.endBit)} ${tr('மீ', 'M')}` : ''],
           [tr('தையல்காரருக்கு இஷ்யூ', 'Issued to tailor'), pcs(cur.tMain), '#d97706', cur.yetToIssue ? tr(`${pcs(cur.yetToIssue)} இன்னும் இஷ்யூ ஆகவில்லை`, `${pcs(cur.yetToIssue)} not yet issued`) : tr('எல்லாம் இஷ்யூ', 'All issued')],
-          ['Tailor Received', pcs(cur.tRec), '#16a34a', cur.tPend ? tr(`${pcs(cur.tPend)} தையல்காரர் கையில்`, `${pcs(cur.tPend)} with tailor`) : tr('நிலுவை இல்லை', 'Nothing pending')],
-          ['Production', pcs(cur.inProd), '#7c3aed', Object.entries(cur.stages).map(([k, v]) => `${k} ${pcs(v)}`).join(', ')],
-          ['Godown Ready', pcs(cur.godown), '#059669', ''],
+          [tr('தையல்காரர் பெற்றது', 'Tailor Received'), pcs(cur.tRec), '#16a34a', cur.tPend ? tr(`${pcs(cur.tPend)} தையல்காரர் கையில்`, `${pcs(cur.tPend)} with tailor`) : tr('நிலுவை இல்லை', 'Nothing pending')],
+          [tr('புரொடக்ஷன்', 'Production'), pcs(cur.inProd), '#7c3aed', Object.entries(cur.stages).map(([k, v]) => `${k} ${pcs(v)}`).join(', ')],
+          [tr('கோடவுன் ரெடி', 'Godown Ready'), pcs(cur.godown), '#059669', ''],
           [tr('ஷோரூமுக்கு', 'To showroom'), pcs(cur.toShow), '#0369a1', cur.billed > 0 ? tr(`+${pcs(cur.billed)} நேரடி பில்`, `+${pcs(cur.billed)} direct Bill`) : ''],
-          ['Damage', pcs(cur.damage), cur.damage ? '#dc2626' : '#64748b', ''],
+          [tr('டேமேஜ்', 'Damage'), pcs(cur.damage), cur.damage ? '#dc2626' : '#64748b', ''],
           [tr('வித்தியாசம்', 'Difference'), cur.diff === null ? '-' : bad ? `⚠️ ${pcs(cur.diff)}` : '✅ 0', bad ? '#dc2626' : '#059669', bad ? tr('சரிபார்க்கவும்', 'Check') : tr('எல்லா பீஸும் கணக்கில்', 'All Pcs accounted for')]
         ];
         // one document for Print / PDF / WhatsApp / Excel
         const sec = (name: string): (string | number)[] => [`■ ${name}`, '', '', ''];
         const detailDoc = {
-          title: `Batch Report — ${cur.code}${cur.name ? ` (${cur.name})` : ''}`,
-          subtitle: `${cur.model}${cur.created ? ' • Cut: ' + fmtDate(cur.created) : ''}`,
-          headers: [tr('விவரம்', 'Details'), tr('தகவல்', 'Info'), 'Pcs / M', tr('குறிப்பு', 'Note')],
+          title: `${tr('பேட்ச் அறிக்கை', 'Batch Report')} — ${cur.code}${cur.name ? ` (${cur.name})` : ''}`,
+          subtitle: `${cur.model}${cur.created ? ` • ${tr('கட்டிங்', 'Cut')}: ` + fmtDate(cur.created) : ''}`,
+          headers: [tr('விவரம்', 'Details'), tr('தகவல்', 'Info'), tr('பீஸ் / மீ', 'Pcs / M'), tr('குறிப்பு', 'Note')],
           rows: [
             sec(tr('சுருக்கம்', 'Summary')),
-            ['Cut', cur.model, pcs(cutN), cur.fabricM > 0 && cutN > 0 ? `${r3(cur.fabricM / cutN)} M / Pc` : ''],
-            ['Production', Object.entries(cur.stages).map(([k, v]) => `${k} ${pcs(v)}`).join(', ') || '-', pcs(cur.inProd), ''],
-            ['Godown Ready', '', pcs(cur.godown), ''], [tr('ஷோரூமுக்கு', 'To showroom'), '', pcs(cur.toShow), ''],
-            ...(cur.billed > 0 ? [[tr('நேரடி பில்', 'Direct Bill'), '', pcs(cur.billed), '']] : []), ['Damage', '', pcs(cur.damage), ''],
+            [tr('கட்டிங்', 'Cut'), cur.model, pcs(cutN), cur.fabricM > 0 && cutN > 0 ? `${r3(cur.fabricM / cutN)} ${tr('மீ / பீஸ்', 'M / Pc')}` : ''],
+            [tr('புரொடக்ஷன்', 'Production'), Object.entries(cur.stages).map(([k, v]) => `${k} ${pcs(v)}`).join(', ') || '-', pcs(cur.inProd), ''],
+            [tr('கோடவுன் ரெடி', 'Godown Ready'), '', pcs(cur.godown), ''], [tr('ஷோரூமுக்கு', 'To showroom'), '', pcs(cur.toShow), ''],
+            ...(cur.billed > 0 ? [[tr('நேரடி பில்', 'Direct Bill'), '', pcs(cur.billed), '']] : []), [tr('டேமேஜ்', 'Damage'), '', pcs(cur.damage), ''],
             [tr('வித்தியாசம்', 'Difference'), '', cur.diff === null ? '-' : pcs(cur.diff), bad ? tr('⚠️ சரிபார்க்கவும்', '⚠️ Check') : tr('✅ சரி', '✅ OK')],
             sec(tr('கட்டிங் — துணி பயன்பாடு & லாபம்/நஷ்டம்', 'Cutting — fabric usage & profit/loss')),
-            [tr('துணி எடுத்தது', 'Fabric taken'), `Rate ₹${r3(cur.fabRate)} / M`, `${r3(cur.fabricM)} M`, inr(pl.issuedCost)],
-            [tr('எண்ட் பிட் (மீதம்)', 'End Bit (leftover)'), `${pl.endPct.toFixed(1)}%  × ½ Rate`, `${r3(cur.endBit)} M`, `−${inr(pl.endValue)}`],
-            [tr('உண்மையாகப் பயன்பட்டது', 'Actually used'), `${r3(pl.netPerPc)} M / Pc`, `${r3(pl.netM)} M`, inr(pl.actualCost)],
-            ['Standard', pl.planned > 0 ? `${r3(pl.planned)} M / Pc` : '-', pl.stdM === null ? '-' : `${r3(pl.stdM)} M`, pl.stdCost === null ? '' : inr(pl.stdCost)],
+            [tr('துணி எடுத்தது', 'Fabric taken'), `${tr('ரேட்', 'Rate')} ₹${r3(cur.fabRate)} / ${tr('மீ', 'M')}`, `${r3(cur.fabricM)} M`, inr(pl.issuedCost)],
+            [tr('எண்ட் பிட் (மீதம்)', 'End Bit (leftover)'), `${pl.endPct.toFixed(1)}%  × ½ ${tr('ரேட்', 'Rate')}`, `${r3(cur.endBit)} M`, `−${inr(pl.endValue)}`],
+            [tr('உண்மையாகப் பயன்பட்டது', 'Actually used'), `${r3(pl.netPerPc)} ${tr('மீ / பீஸ்', 'M / Pc')}`, `${r3(pl.netM)} M`, inr(pl.actualCost)],
+            [tr('ஸ்டாண்டர்டு', 'Standard'), pl.planned > 0 ? `${r3(pl.planned)} ${tr('மீ / பீஸ்', 'M / Pc')}` : '-', pl.stdM === null ? '-' : `${r3(pl.stdM)} M`, pl.stdCost === null ? '' : inr(pl.stdCost)],
             [pl.result === null ? tr('லாபம் / நஷ்டம்', 'Profit / loss') : pl.result >= 0 ? tr('✅ லாபம்', '✅ Profit') : tr('⚠️ நஷ்டம்', '⚠️ Loss'), pl.extraM === null ? '' : pl.extraM > 0 ? tr(`${r3(pl.extraM)} மீ கூடுதல்`, `${r3(pl.extraM)} M extra`) : tr(`${r3(-pl.extraM)} மீ குறைவு`, `${r3(-pl.extraM)} M less`), pl.result === null ? tr('கணக்கிட இயலவில்லை', 'Cannot be calculated') : inr(Math.abs(pl.result)), pl.resPct === null ? '' : `${pl.resPct.toFixed(1)}%`],
             ...pl.warns.map(w => ['⚠️ ' + w, '', '', '']),
-            sec('Fabric'),
+            sec(tr('துணி', 'Fabric')),
             ...cur.fabrics.map(f => [f.item, `${f.design} • ${f.color}`, `${r3(f.meters)} M`, '']),
-            ...(cur.endBit > 0 ? [['End Bit', '', `${r3(cur.endBit)} M`, '']] : []),
+            ...(cur.endBit > 0 ? [[tr('எண்ட் பிட்', 'End Bit'), '', `${r3(cur.endBit)} M`, '']] : []),
             ...(sizeRows.length ? [sec(tr('சைஸ் வாரி கட்', 'Size-wise cut')), ...sizeRows.map(([k, v]) => [k, '', pcs(v), cutN ? `${Math.round(v / cutN * 100)}%` : ''])] : []),
             sec(tr('தையல்காரர் பதிவுகள்', 'Tailor records')),
-            ...(cur.tailorRows.length ? cur.tailorRows.map(e => [e.tailor, `${e.work} • ${fmtDate(e.date) || '-'}`, `${pcs(e.issued)} / ${pcs(e.rec)}`, e.status === 'Received' ? 'Received' : 'Pending']) : [[tr('தையல்காரருக்கு இன்னும் கொடுக்கவில்லை', 'Not yet given to a tailor'), '', '', '']]),
+            ...(cur.tailorRows.length ? cur.tailorRows.map(e => [e.tailor, `${e.work} • ${fmtDate(e.date) || '-'}`, `${pcs(e.issued)} / ${pcs(e.rec)}`, e.status === 'Received' ? tr('பெற்றது', 'Received') : tr('நிலுவை', 'Pending')]) : [[tr('தையல்காரருக்கு இன்னும் கொடுக்கவில்லை', 'Not yet given to a tailor'), '', '', '']]),
             sec(tr('தையல்காரர் சம்பளம் — வேலை வாரி', 'Tailor wages — by work')),
-            ...(cur.wageRows.length ? Array.from(new Set(cur.wageRows.map(y => y.work))).map(wk => { const a = cur.wageRows.filter(y => y.work === wk); return [wk, `Received ₹${r2(a.reduce((t, y) => t + y.recAmt, 0)).toFixed(2)}`, pcs(a.reduce((t, y) => t + y.pcs, 0)), '₹ ' + r2(a.reduce((t, y) => t + y.amt, 0)).toFixed(2)]; }) : [['-', '', '', '']]),
+            ...(cur.wageRows.length ? Array.from(new Set(cur.wageRows.map(y => y.work))).map(wk => { const a = cur.wageRows.filter(y => y.work === wk); return [wk, `${tr('பெற்றது', 'Received')} ₹${r2(a.reduce((t, y) => t + y.recAmt, 0)).toFixed(2)}`, pcs(a.reduce((t, y) => t + y.pcs, 0)), '₹ ' + r2(a.reduce((t, y) => t + y.amt, 0)).toFixed(2)]; }) : [['-', '', '', '']]),
             sec(tr('தையல்காரர் சம்பளம் — சைஸ் வாரி', 'Tailor wages — by size')),
             ...(cur.wageRows.length ? cur.wageRows.map(y => [y.size, y.work, `${pcs(y.pcs)} × ₹${y.rate}`, '₹ ' + y.amt.toFixed(2)]) : [['-', '', '', '']]),
-            sec('Showroom Transfer'),
+            sec(tr('ஷோரூம் டிரான்ஸ்ஃபர்', 'Showroom Transfer')),
             ...(cur.transfers.length ? cur.transfers.map(e => [e.shop, fmtDate(e.date) || '-', pcs(e.qty), '']) : [[tr('இன்னும் அனுப்பவில்லை', 'Not sent yet'), '', '', '']])
           ] as (string | number)[][],
-          footer: [`Issued ${pcs(tIs)} • Received ${pcs(cur.tRec)} • Godown ${pcs(cur.godown)} • Showroom ${pcs(cur.toShow)}`]
+          footer: [`${tr('இஷ்யூ', 'Issued')} ${pcs(tIs)} • ${tr('பெற்றது', 'Received')} ${pcs(cur.tRec)} • ${tr('கோடவுன்', 'Godown')} ${pcs(cur.godown)} • ${tr('ஷோரூம்', 'Showroom')} ${pcs(cur.toShow)}`]
         };
         const stageBar = (label: string, v: number, color: string) => (
           <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, marginBottom: 4 }}>
@@ -318,7 +318,7 @@ export default function BatchReport() {
             <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
               <div>
                 <h3 style={{ margin: 0 }}>🔎 {cur.code}{cur.name ? <span style={{ color: '#6d28d9' }}> — {cur.name}</span> : null}</h3>
-                <div style={{ fontSize: 13, color: '#475569', marginTop: 2 }}>{cur.model}{cur.material ? ` • ${cur.material}` : ''}{cur.fit ? ` • ${cur.fit}` : ''}{cur.created ? ` • Cut: ${fmtDate(cur.created)}` : ''}{cur.price > 0 ? ` • Rate ₹${cur.price}${cur.mrp > 0 ? ` / MRP ₹${cur.mrp}` : ''}` : ''}</div>
+                <div style={{ fontSize: 13, color: '#475569', marginTop: 2 }}>{cur.model}{cur.material ? ` • ${cur.material}` : ''}{cur.fit ? ` • ${cur.fit}` : ''}{cur.created ? ` • ${tr('கட்டிங்', 'Cut')}: ${fmtDate(cur.created)}` : ''}{cur.price > 0 ? ` • Rate ₹${cur.price}${cur.mrp > 0 ? ` / MRP ₹${cur.mrp}` : ''}` : ''}</div>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <ShareBar compact doc={detailDoc} onClose={() => setOpen('')} />
@@ -342,13 +342,13 @@ export default function BatchReport() {
                 {pl.resPct !== null && <span style={{ fontWeight: 700 }}>{pl.resPct >= 0 ? '+' : ''}{pl.resPct.toFixed(1)}%{pl.resPc !== null ? ` • ${inr(Math.abs(pl.resPc))} / Pc` : ''}{pl.extraM !== null ? ` • ${pl.extraM > 0 ? tr(`${r3(pl.extraM)} மீ கூடுதல்`, `${r3(pl.extraM)} M extra`) : tr(`${r3(-pl.extraM)} மீ குறைவு`, `${r3(-pl.extraM)} M less`)}` : ''}</span>}
               </div>
               <TableWrap minWidth={460}>
-                <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('விவரம்', 'Details'), 'Meters', 'M / Garment', '₹'].map(th)}</tr></thead>
+                <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('விவரம்', 'Details'), tr('மீட்டர்', 'Meters'), tr('மீ / கார்மென்ட்', 'M / Garment'), '₹'].map(th)}</tr></thead>
                 <tbody>
                   {[
                     [tr(`துணி எடுத்தது (ரேட் ₹${r3(cur.fabRate)} / மீ)`, `Fabric taken (rate ₹${r3(cur.fabRate)} / M)`), `${r3(cur.fabricM)} M`, pl.perPc ? `${r3(pl.perPc)}` : '-', inr(pl.issuedCost)],
                     [tr(`எண்ட் பிட் — ${pl.endPct.toFixed(1)}% (½ ரேட் மதிப்பு கழிவு)`, `End Bit — ${pl.endPct.toFixed(1)}% (½ rate value deducted)`), `${r3(cur.endBit)} M`, '', `− ${inr(pl.endValue)}`],
                     [tr('உண்மையாகப் பயன்பட்ட துணி', 'Fabric actually used'), `${r3(pl.netM)} M`, pl.cutN ? `${r3(pl.netPerPc)}` : '-', inr(pl.actualCost)],
-                    [`Standard (Cost Sheet × ${pcs(pl.cutN)} Pcs)`, pl.stdM === null ? '-' : `${r3(pl.stdM)} M`, pl.planned > 0 ? `${r3(pl.planned)}` : '-', pl.stdCost === null ? '-' : inr(pl.stdCost)]
+                    [tr(`ஸ்டாண்டர்டு (காஸ்ட் ஷீட் × ${pcs(pl.cutN)} பீஸ்)`, `Standard (Cost Sheet × ${pcs(pl.cutN)} Pcs)`), pl.stdM === null ? '-' : `${r3(pl.stdM)} M`, pl.planned > 0 ? `${r3(pl.planned)}` : '-', pl.stdCost === null ? '-' : inr(pl.stdCost)]
                   ].map(([k, m, g, v]) => <tr key={k} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}>{k}</td><td style={styles.td}>{m}</td><td style={styles.td}>{g}</td><td style={{ ...styles.td, fontWeight: 700 }}>{v}</td></tr>)}
                 </tbody>
               </TableWrap>
@@ -364,7 +364,7 @@ export default function BatchReport() {
             <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 10 }}>
               <b style={{ fontSize: 13 }}>{tr(`📊 கட்டிலிருந்து எங்கே போனது`, `📊 Where the cut went`)}</b>
               <div style={{ marginTop: 6 }}>
-                {stageBar('Tailor Issue', cur.tMain, '#d97706')}{stageBar('Tailor Received', cur.tRec, '#16a34a')}{stageBar('Production', cur.inProd, '#7c3aed')}
+                {stageBar(tr('தையல் இஷ்யூ', 'Tailor Issue'), cur.tMain, '#d97706')}{stageBar(tr('தையல்காரர் பெற்றது', 'Tailor Received'), cur.tRec, '#16a34a')}{stageBar(tr('புரொடக்ஷன்', 'Production'), cur.inProd, '#7c3aed')}
                 {stageBar('Godown', cur.godown, '#059669')}{stageBar('Showroom', cur.toShow, '#0369a1')}{cur.billed > 0 && stageBar(tr('நேரடி பில்', 'Direct Bill'), cur.billed, '#0ea5e9')}{stageBar('Damage', cur.damage, '#dc2626')}
               </div>
             </div>
@@ -373,7 +373,7 @@ export default function BatchReport() {
               <div>
                 <b style={{ fontSize: 13 }}>{tr(`🧵 துணி விவரம்`, `🧵 Fabric details`)}</b>
                 <TableWrap minWidth={340}>
-                  <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Fabric', 'Design', 'Color', 'Meters'].map(th)}</tr></thead>
+                  <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('துணி', 'Fabric'), 'Design', 'Color', tr('மீட்டர்', 'Meters')].map(th)}</tr></thead>
                   <tbody>
                     {cur.fabrics.length === 0 ? <EmptyRow cols={4} text={tr('துணி விவரம் இல்லை.', 'No fabric details.')} /> : cur.fabrics.map((f, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><b>{f.item}</b></td><td style={styles.td}>{f.design}</td><td style={styles.td}>{f.color}</td><td style={styles.td}>{r3(f.meters)}</td></tr>
@@ -385,7 +385,7 @@ export default function BatchReport() {
               <div>
                 <b style={{ fontSize: 13 }}>{tr(`📏 சைஸ் வாரி கட்`, `📏 Size-wise cut`)}</b>
                 <TableWrap minWidth={300}>
-                  <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Size', 'Pcs', '%'].map(th)}</tr></thead>
+                  <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('சைஸ்', 'Size'), tr('பீஸ்', 'Pcs'), '%'].map(th)}</tr></thead>
                   <tbody>
                     {sizeRows.length === 0 ? <EmptyRow cols={3} text={tr('சைஸ் விவரம் இல்லை.', 'No size details.')} /> : sizeRows.map(([k, v]) => (
                       <tr key={k} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><b>{k}</b></td><td style={styles.td}>{pcs(v)}</td><td style={styles.td}>{cutN ? `${Math.round(v / cutN * 100)}%` : '-'}</td></tr>
@@ -400,10 +400,10 @@ export default function BatchReport() {
               <div>
                 <b style={{ fontSize: 13 }}>{tr(`🧵 தையல்காரர் பதிவுகள்`, `🧵 Tailor records`)}</b>
                 <TableWrap minWidth={420}>
-                  <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('தேதி', 'Date'), 'Tailor', 'Work', 'Issued', 'Received', 'Status'].map(th)}</tr></thead>
+                  <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('தேதி', 'Date'), 'Tailor', tr('வேலை', 'Work'), 'Issued', tr('பெற்றது', 'Received'), 'Status'].map(th)}</tr></thead>
                   <tbody>
                     {cur.tailorRows.length === 0 ? <EmptyRow cols={6} text={tr('தையல்காரருக்கு இன்னும் கொடுக்கவில்லை.', 'Not yet given to a tailor.')} /> : cur.tailorRows.map((e, i) => (
-                      <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}>{fmtDate(e.date) || '-'}</td><td style={styles.td}><b>{e.tailor}</b></td><td style={styles.td}>{e.work}</td><td style={styles.td}>{pcs(e.issued)}</td><td style={styles.td}>{e.status === 'Received' ? pcs(e.rec) : '-'}</td><td style={{ ...styles.td, color: e.status === 'Received' ? '#16a34a' : '#b45309', fontWeight: 600 }}>{e.status === 'Received' ? '✅ Received' : '⏳ Pending'}</td></tr>
+                      <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}>{fmtDate(e.date) || '-'}</td><td style={styles.td}><b>{e.tailor}</b></td><td style={styles.td}>{e.work}</td><td style={styles.td}>{pcs(e.issued)}</td><td style={styles.td}>{e.status === 'Received' ? pcs(e.rec) : '-'}</td><td style={{ ...styles.td, color: e.status === 'Received' ? '#16a34a' : '#b45309', fontWeight: 600 }}>{e.status === 'Received' ? tr('✅ பெற்றது', '✅ Received') : tr('⏳ நிலுவை', '⏳ Pending')}</td></tr>
                     ))}
                     {cur.tailorRows.length > 0 && totRow([tr('மொத்தம்', 'Total'), '', '', pcs(tIs), pcs(cur.tRec), ''])}
                   </tbody>
@@ -412,7 +412,7 @@ export default function BatchReport() {
               <div>
                 <b style={{ fontSize: 13 }}>{tr(`🏬 ஷோரூம் டிரான்ஸ்ஃபர்`, `🏬 Showroom Transfer`)}</b>
                 <TableWrap minWidth={320}>
-                  <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('தேதி', 'Date'), 'Showroom', 'Pcs'].map(th)}</tr></thead>
+                  <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('தேதி', 'Date'), tr('ஷோரூம்', 'Showroom'), tr('பீஸ்', 'Pcs')].map(th)}</tr></thead>
                   <tbody>
                     {cur.transfers.length === 0 ? <EmptyRow cols={3} text={tr('ஷோரூமுக்கு இன்னும் அனுப்பவில்லை.', 'Not yet sent to a showroom.')} /> : cur.transfers.map((e, i) => (
                       <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}>{fmtDate(e.date) || '-'}</td><td style={styles.td}><b>{e.shop}</b></td><td style={styles.td}>{pcs(e.qty)}</td></tr>
@@ -437,7 +437,7 @@ export default function BatchReport() {
                       <div>
                         <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 2 }}>{tr(`① வேலை வாரி`, `① By work`)}</div>
                         <TableWrap minWidth={460}>
-                          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Work', 'Pcs', tr('கொடுத்த சம்பளம் (பெற்றவை)', 'Wages paid (Received)'), tr('பாக்கி (இஷ்யூ)', 'Pending (Issued)'), tr('மொத்தம் ₹', 'Total ₹')].map(th)}</tr></thead>
+                          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('வேலை', 'Work'), tr('பீஸ்', 'Pcs'), tr('கொடுத்த சம்பளம் (பெற்றவை)', 'Wages paid (Received)'), tr('பாக்கி (இஷ்யூ)', 'Pending (Issued)'), tr('மொத்தம் ₹', 'Total ₹')].map(th)}</tr></thead>
                           <tbody>
                             {byWork.map(b => <tr key={b.wk} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><b>{b.wk}</b></td><td style={styles.td}>{pcs(b.pcs)}</td><td style={styles.td}>{inr2(b.rec)}</td><td style={styles.td}>{inr2(b.pend)}</td><td style={{ ...styles.td, fontWeight: 700 }}>{inr2(b.amt)}</td></tr>)}
                             {totRow([tr('மொத்தம்', 'Total'), pcs(totPcs), inr2(sumR(wr)), inr2(sumD(wr)), inr2(tot)])}
@@ -447,7 +447,7 @@ export default function BatchReport() {
                       <div>
                         <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 2 }}>{tr(`② சைஸ் வாரி (சைஸ் × வேலை)`, `② By size (Size × Work)`)}</div>
                         <TableWrap minWidth={560}>
-                          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Size', 'Work', 'Pcs', 'Rate', 'Received ₹', tr('பாக்கி ₹', 'Pending ₹'), tr('தொகை', 'Amount')].map(th)}</tr></thead>
+                          <thead><tr style={{ background: '#1e293b', color: 'white' }}>{[tr('சைஸ்', 'Size'), tr('வேலை', 'Work'), tr('பீஸ்', 'Pcs'), tr('ரேட்', 'Rate'), tr('பெற்றது ₹', 'Received ₹'), tr('பாக்கி ₹', 'Pending ₹'), tr('தொகை', 'Amount')].map(th)}</tr></thead>
                           <tbody>
                             {sizesL.map(sz => {
                               const a = wr.filter(y => y.size === sz).sort((x, y) => BASE_WORKS.indexOf(x.work) - BASE_WORKS.indexOf(y.work) || x.work.localeCompare(y.work) || x.rate - y.rate);

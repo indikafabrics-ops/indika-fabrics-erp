@@ -155,7 +155,7 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
                       <td style={{ ...styles.td, color: '#059669', fontWeight: 'bold' }}>{f}</td>
                       <td style={styles.td}>{mode === 'showroom' ? (rt.mrp ? `₹${rt.mrp}` : '-') : (rt.price ? `₹${rt.price}` : '-')}</td>
                       <td style={styles.td}>
-                        <input aria-label={`Order Qty ${s}`} type="number" min={0} step={1} disabled={f <= 0} max={f} placeholder="0" value={qty[s] || ''} style={{ ...styles.tblInput, width: 80 }}
+                        <input aria-label={tr(`ஆர்டர் எண்ணிக்கை ${s}`, `Order Qty ${s}`)} type="number" min={0} step={1} disabled={f <= 0} max={f} placeholder="0" value={qty[s] || ''} style={{ ...styles.tblInput, width: 80 }}
                           onChange={e => { const v = e.target.value; setQty(p => ({ ...p, [s]: v === '' ? '' : String(Math.min(f, Math.max(0, Math.floor(num(v))))) })); }} />
                       </td>
                     </tr>);
@@ -188,7 +188,7 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
                     <td style={styles.td}><b>{l.qty}</b></td>
                     <td style={styles.td}>{mode === 'showroom' ? (l.mrp ? `₹${l.mrp}` : '-') : (l.rate ? `₹${l.rate}` : '-')}</td>
                     <td style={{ ...styles.td, fontSize: 12, color: '#475569' }}>{l.remark || ''}</td>
-                    <td style={styles.td}><button type="button" aria-label={`Remove order line ${i + 1}`} onClick={() => onChange(lines.filter((_, j) => j !== i))} style={styles.dangerBtn}>✕</button></td>
+                    <td style={styles.td}><button type="button" aria-label={tr(`ஆர்டர் வரியை நீக்கு ${i + 1}`, `Remove order line ${i + 1}`)} onClick={() => onChange(lines.filter((_, j) => j !== i))} style={styles.dangerBtn}>✕</button></td>
                   </tr>);
               })}
             </tbody>

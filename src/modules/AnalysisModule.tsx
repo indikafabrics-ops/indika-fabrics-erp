@@ -218,7 +218,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
                   <tbody>{results.batches.length === 0 ? <EmptyRow cols={5} text={tr('பொருந்தும் பேட்ச் இல்லை.', 'No matching batch.')} /> : results.batches.slice(0, 60).map(c => (
                     <tr key={c.batch_code} onClick={() => setOpen(c.batch_code)} style={{ cursor: 'pointer', borderBottom: '1px solid #e2e8f0' }}>
                       <td style={{ ...styles.td, color: '#2563eb', fontWeight: 'bold' }}>{c.batch_code}</td><td style={{ ...styles.td, fontWeight: 'bold', color: '#6d28d9' }}>{nameFor(data.names, c.batch_code) || '-'}</td><td style={styles.td}>{c.product_model}</td><td style={styles.td}>{num(c.total_pieces)}</td>
-                      <td style={styles.td}>{fabricsOf(c).map((f: any) => `${f.design_no || '-'} ${f.color || ''}`.trim()).join(' | ')} <button type="button" aria-label={`Fabric Issue ${c.batch_code}`} onClick={e => { e.stopPropagation(); setFiv(c); }} style={{ ...styles.secondaryBtn, padding: '2px 8px', fontSize: 11, marginLeft: 6 }}>{tr(`👁️ துணி இஷ்யூ`, `👁️ Fabric Issue`)}</button></td>
+                      <td style={styles.td}>{fabricsOf(c).map((f: any) => `${f.design_no || '-'} ${f.color || ''}`.trim()).join(' | ')} <button type="button" aria-label={tr(`துணி இஷ்யூ ${c.batch_code}`, `Fabric Issue ${c.batch_code}`)} onClick={e => { e.stopPropagation(); setFiv(c); }} style={{ ...styles.secondaryBtn, padding: '2px 8px', fontSize: 11, marginLeft: 6 }}>{tr(`👁️ துணி இஷ்யூ`, `👁️ Fabric Issue`)}</button></td>
                     </tr>))}</tbody></TableWrap>
               </div>
               <div>
@@ -328,7 +328,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
               <tbody>{lines.length === 0 ? <EmptyRow cols={8} text={tr('துணி வரிகள் இல்லை.', 'No fabric lines.')} /> : lines.slice(0, 300).map(({ st, b }) => { const k = String(st.id); return (
                 <tr key={k} style={{ borderBottom: '1px solid #e2e8f0', background: baleEdit[k] !== undefined && baleEdit[k].trim() !== (sbale[k] || '') ? '#fffbeb' : 'white' }}>
                   <td style={styles.td}>{dateOf(b?.bill_date) || '-'}</td><td style={styles.td}>{b?.supplier_name || '-'}</td><td style={styles.td}>{b?.bill_no || '-'}</td><td style={styles.td}>{st.item_name}</td><td style={styles.td}>{st.design_no}</td><td style={styles.td}>{st.color || '-'}</td><td style={styles.td}>{r3(num(st.available_meters))}</td>
-                  <td style={styles.td}><input aria-label={`Bale ${st.item_name} ${st.design_no}`} value={baleEdit[k] ?? sbale[k] ?? ''} placeholder={b?.bale_no || ''} onChange={e => setBaleEdit(p => ({ ...p, [k]: e.target.value }))} style={{ ...styles.tblInput, width: 120 }} /></td>
+                  <td style={styles.td}><input aria-label={tr(`பேல் ${st.item_name} ${st.design_no}`, `Bale ${st.item_name} ${st.design_no}`)} value={baleEdit[k] ?? sbale[k] ?? ''} placeholder={b?.bale_no || ''} onChange={e => setBaleEdit(p => ({ ...p, [k]: e.target.value }))} style={{ ...styles.tblInput, width: 120 }} /></td>
                 </tr>); })}</tbody></TableWrap>
             {lines.length > 300 && <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>{tr(`முதல் 300 வரிகள் மட்டும் — தேடலைப் பயன்படுத்தவும்.`, `First 300 rows only — use search.`)}</div>}
           </div>

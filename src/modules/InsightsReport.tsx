@@ -149,12 +149,12 @@ export default function InsightsReport() {
   }, [cutting]);
 
   const exportSales = () => {
-    const rows: (string | number)[][] = [['Showroom', 'Model', 'Design', 'Color', 'Sold Pcs']];
+    const rows: (string | number)[][] = [[tr('ஷோரூம்', 'Showroom'), tr('மாடல்', 'Model'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Color'), tr('விற்ற பீஸ்', 'Sold Pcs')]];
     salesRows.forEach(r => rows.push([r.showroom, r.model, r.design, r.color, r.pcs]));
     downloadCsv(`pommys-showroom-sales-${from}-to-${to}.csv`, rows);
   };
   const exportReorder = () => {
-    const rows: (string | number)[][] = [['Model', 'Design', 'Godown', 'Showroom', 'In Production', 'Sold (30 days)', 'Days of stock left']];
+    const rows: (string | number)[][] = [[tr('மாடல்', 'Model'), tr('டிசைன்', 'Design'), tr('கோடவுன்', 'Godown'), tr('ஷோரூம்', 'Showroom'), tr('புரொடக்ஷனில்', 'In Production'), tr('விற்றது (30 நாள்)', 'Sold (30 days)'), tr('மீதமுள்ள ஸ்டாக் நாட்கள்', 'Days of stock left')]];
     reorder.forEach(r => rows.push([r.model, r.design, r.godown, r.showroom, r.wip, r.sold30, r.daysLeft === null ? '-' : Math.round(r.daysLeft)]));
     downloadCsv(`pommys-recut-list-${todayStr()}.csv`, rows);
   };

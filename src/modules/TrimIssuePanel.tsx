@@ -11,7 +11,7 @@ import ShareBar from '../components/ShareBar';
 import { EmptyRow, SelectNew, TableWrap, notify, styles } from '../components/ui';
 import { tr } from '../lib/i18n';
 
-const KIND_LABEL: Record<IssueKind, string> = { Tailor: '🧵 Tailor', Jobwork: tr('🏭 வெளி ஜாப்வொர்க்', '🏭 External jobwork') };
+const KIND_LABEL: Record<IssueKind, string> = { Tailor: tr('🧵 தையல்காரர்', '🧵 Tailor'), Jobwork: tr('🏭 வெளி ஜாப்வொர்க்', '🏭 External jobwork') };
 
 /**
  * Store Room → Tailor / outside Jobwork.
@@ -126,7 +126,7 @@ export default function TrimIssuePanel({ trims, user, onStockChanged }: { trims:
   const totalByUnit = (() => { const m = new Map<string, number>(); live.forEach(i => m.set(i.unit, (m.get(i.unit) || 0) + i.qty)); return Array.from(m.entries()).map(([u, q]) => `${pcs(q)} ${u}`).join(' • ') || '0'; })();
 
   const logDoc = {
-    title: 'Store Room — Tailor / Jobwork Issue', subtitle: [fKind && KIND_LABEL[fKind], fParty, fWork, fFrom && `From ${fmtDate(fFrom)}`, fTo && `To ${fmtDate(fTo)}`].filter(Boolean).join(' • '),
+    title: tr('ஸ்டோர் ரூம் — தையல்காரர் / ஜாப்வொர்க் இஷ்யூ', 'Store Room — Tailor / Jobwork Issue'), subtitle: [fKind && KIND_LABEL[fKind], fParty, fWork, fFrom && `${tr('முதல்', 'From')} ${fmtDate(fFrom)}`, fTo && `${tr('வரை', 'To')} ${fmtDate(fTo)}`].filter(Boolean).join(' • '),
     headers: [tr('தேதி', 'Date'), 'Type', tr('யாருக்கு', 'To whom'), 'Work', 'Batch', 'Trim', 'Qty', 'Unit', tr('குறிப்பு', 'Note'), tr('நிலை', 'Status')],
     rows: shown.map(i => [fmtDate(i.date), i.kind, i.party, i.work, i.batch || '-', i.item, pcs(i.qty), i.unit, i.note || '-', i.reversed ? tr('ரத்து', 'Cancel') : 'Issued']),
     footer: [tr(`மொத்தம் (ரத்து தவிர): ${totalByUnit}`, `Total (excluding cancelled): ${totalByUnit}`)]
@@ -154,7 +154,7 @@ export default function TrimIssuePanel({ trims, user, onStockChanged }: { trims:
               {works.map(w => (
                 <span key={w} style={{ background: '#ede9fe', color: '#5b21b6', borderRadius: 14, padding: '3px 10px', fontSize: 12, display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                   {w}
-                  <button type="button" aria-label={`Remove work ${w}`} onClick={() => saveSetup(s => ({ ...s, setup: { ...s.setup, works: s.setup.works.filter(x => x !== w) } }), tr(`"${w}" நீக்கப்பட்டது.`, `"${w}" removed.`))} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#7c3aed', fontWeight: 'bold' }}>×</button>
+                  <button type="button" aria-label={tr(`வேலையை நீக்கு ${w}`, `Remove work ${w}`)} onClick={() => saveSetup(s => ({ ...s, setup: { ...s.setup, works: s.setup.works.filter(x => x !== w) } }), tr(`"${w}" நீக்கப்பட்டது.`, `"${w}" removed.`))} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#7c3aed', fontWeight: 'bold' }}>×</button>
                 </span>
               ))}
             </div>
@@ -170,7 +170,7 @@ export default function TrimIssuePanel({ trims, user, onStockChanged }: { trims:
               {(store?.setup.parties || []).map(p => (
                 <span key={p} style={{ background: '#fef3c7', color: '#92400e', borderRadius: 14, padding: '3px 10px', fontSize: 12, display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                   {p}
-                  <button type="button" aria-label={`Remove party ${p}`} onClick={() => saveSetup(s => ({ ...s, setup: { ...s.setup, parties: s.setup.parties.filter(x => x !== p) } }), tr(`"${p}" நீக்கப்பட்டது.`, `"${p}" removed.`))} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#b45309', fontWeight: 'bold' }}>×</button>
+                  <button type="button" aria-label={tr(`பார்ட்டியை நீக்கு ${p}`, `Remove party ${p}`)} onClick={() => saveSetup(s => ({ ...s, setup: { ...s.setup, parties: s.setup.parties.filter(x => x !== p) } }), tr(`"${p}" நீக்கப்பட்டது.`, `"${p}" removed.`))} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#b45309', fontWeight: 'bold' }}>×</button>
                 </span>
               ))}
             </div>
@@ -191,8 +191,8 @@ export default function TrimIssuePanel({ trims, user, onStockChanged }: { trims:
           </select>
         </div>
         <div>
-          <label style={styles.label}>{kind === 'Tailor' ? 'Tailor *' : tr('ஜாப்வொர்க் நபர் / நிறுவனம் *', 'Jobwork person / firm *')}</label>
-          <SelectNew value={party} onChange={setParty} options={partyOptions} placeholder={kind === 'Tailor' ? '-- Tailor --' : '-- Jobwork --'} newLabel={kind === 'Tailor' ? '+ New Tailor' : '+ New Jobwork'} />
+          <label style={styles.label}>{kind === 'Tailor' ? tr('தையல்காரர் *', 'Tailor *') : tr('ஜாப்வொர்க் நபர் / நிறுவனம் *', 'Jobwork person / firm *')}</label>
+          <SelectNew value={party} onChange={setParty} options={partyOptions} placeholder={kind === 'Tailor' ? tr('-- தையல்காரர் --', '-- Tailor --') : tr('-- ஜாப்வொர்க் --', '-- Jobwork --')} newLabel={kind === 'Tailor' ? tr('+ புதிய தையல்காரர்', '+ New Tailor') : tr('+ புதிய ஜாப்வொர்க்', '+ New Jobwork')} />
         </div>
         <div>
           <label style={styles.label}>{tr(`வேலை *`, `Work *`)}</label>
@@ -224,7 +224,7 @@ export default function TrimIssuePanel({ trims, user, onStockChanged }: { trims:
           <label style={styles.label}>{tr(`குறிப்பு`, `Note`)}</label>
           <input aria-label={tr('இஷ்யூ குறிப்பு', 'Issue Note')} value={note} onChange={e => setNote(e.target.value)} style={styles.input} placeholder={tr('விருப்பம்', 'Optional')} />
         </div>
-        <button type="submit" disabled={saving} style={{ ...styles.primaryBtn, background: '#7c3aed' }}>{saving ? 'Saving...' : '📤 Issue'}</button>
+        <button type="submit" disabled={saving} style={{ ...styles.primaryBtn, background: '#7c3aed' }}>{saving ? tr('சேமிக்கிறது...', 'Saving...') : tr('📤 இஷ்யூ', '📤 Issue')}</button>
       </form>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginBottom: 10, alignItems: 'end' }}>
@@ -247,8 +247,8 @@ export default function TrimIssuePanel({ trims, user, onStockChanged }: { trims:
             <tr key={i.id} style={{ borderBottom: '1px solid #e2e8f0', opacity: i.reversed ? 0.5 : 1, textDecoration: i.reversed ? 'line-through' : 'none' }}>
               <td style={styles.td}>{fmtDate(i.date)}</td><td style={styles.td}>{KIND_LABEL[i.kind]}</td><td style={styles.td}><b>{i.party}</b></td><td style={styles.td}>{i.work}</td>
               <td style={styles.td}>{i.batch || '-'}</td><td style={styles.td}>{i.item}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{pcs(i.qty)} {i.unit}</td>
-              <td style={styles.td}>{i.note || '-'}</td><td style={styles.td}>{i.reversed ? tr('↩️ ரத்து', '↩️ Cancel') : '📤 Issued'}</td>
-              <td style={styles.td}>{!i.reversed && <button type="button" aria-label={`Reverse issue ${i.item} ${i.party}`} onClick={() => reverse(i)} style={{ ...styles.secondaryBtn, padding: '4px 8px', fontSize: 12 }}>{tr(`↩️ ரத்து`, `↩️ Cancel`)}</button>}</td>
+              <td style={styles.td}>{i.note || '-'}</td><td style={styles.td}>{i.reversed ? tr('↩️ ரத்து', '↩️ Cancel') : tr('📤 இஷ்யூ ஆனது', '📤 Issued')}</td>
+              <td style={styles.td}>{!i.reversed && <button type="button" aria-label={tr(`இஷ்யூவை ரத்து செய் ${i.item} ${i.party}`, `Reverse issue ${i.item} ${i.party}`)} onClick={() => reverse(i)} style={{ ...styles.secondaryBtn, padding: '4px 8px', fontSize: 12 }}>{tr(`↩️ ரத்து`, `↩️ Cancel`)}</button>}</td>
             </tr>
           ))}
         </tbody>

@@ -222,18 +222,18 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
                     <td style={styles.td}><b>{label(c)}</b><div style={{ fontSize: 11, color: '#64748b' }}>{c.model}{c.cat && !isCust ? ` • ${catLabel(c.cat)}` : ''}{c.nm && !isCust ? ` • ${c.nm}` : ''}{c.src === 'WIP' ? tr(' • உற்பத்தியில் (பதிவு)', ' • In production (Booked)') : ''}</div></td>
                     <td style={{ ...styles.td, fontWeight: 'bold' }}>{c.size === NO_SIZE ? '—' : c.size}</td>
                     <td style={{ ...styles.td, color: t > 0 ? '#059669' : '#b91c1c', fontWeight: 'bold' }}>{isCust ? (t > 0 ? (c.src === 'WIP' ? tr('உற்பத்தியில்', 'In Production') : tr('உள்ளது', 'Available')) : tr('இல்லை', 'None')) : t}</td>
-                    <td style={styles.td}><input aria-label={`Cart Pcs ${i + 1}`} type="number" min={1} step={1} value={c.qty || ''} onChange={e => edit(c.id, { qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} style={{ ...styles.tblInput, width: 70, borderColor: over ? '#dc2626' : undefined }} /></td>
+                    <td style={styles.td}><input aria-label={tr(`கார்ட் பீஸ் ${i + 1}`, `Cart Pcs ${i + 1}`)} type="number" min={1} step={1} value={c.qty || ''} onChange={e => edit(c.id, { qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} style={{ ...styles.tblInput, width: 70, borderColor: over ? '#dc2626' : undefined }} /></td>
                     <td style={styles.td}>
-                      <select aria-label={`Cart Colour ${i + 1}`} value={c.pref} onChange={e => edit(c.id, { pref: e.target.value })} style={{ ...styles.tblInput, minWidth: 110 }}>
+                      <select aria-label={tr(`கார்ட் நிறம் ${i + 1}`, `Cart Colour ${i + 1}`)} value={c.pref} onChange={e => edit(c.id, { pref: e.target.value })} style={{ ...styles.tblInput, minWidth: 110 }}>
                         <optgroup label={tr('விருப்பம்', 'Preference')}>{COLOUR_PREFS.map(p => <option key={p} value={p}>{p}</option>)}</optgroup>
                         {coloursOf(c).length > 0 && <optgroup label={tr('குறிப்பிட்ட நிறம்', 'Specific colour')}>{coloursOf(c).map(p => <option key={p} value={p}>{p}</option>)}</optgroup>}
                       </select>
                     </td>
-                    <td style={styles.td}><input aria-label={`Cart Remark ${i + 1}`} value={c.remark} placeholder={tr('உதா: Dark அதிகம்', 'e.g. more Dark')} onChange={e => edit(c.id, { remark: e.target.value })} style={{ ...styles.tblInput, minWidth: 140 }} /></td>
+                    <td style={styles.td}><input aria-label={tr(`கார்ட் குறிப்பு ${i + 1}`, `Cart Remark ${i + 1}`)} value={c.remark} placeholder={tr('உதா: Dark அதிகம்', 'e.g. more Dark')} onChange={e => edit(c.id, { remark: e.target.value })} style={{ ...styles.tblInput, minWidth: 140 }} /></td>
                     <td style={styles.td}>
                       <div style={{ display: 'flex', gap: 4 }}>
-                        <button type="button" aria-label={`Split line ${i + 1}`} title={tr('இதே சைஸுக்கு வேறு நிற வரி', 'Another colour row for the same size')} onClick={() => split(c)} style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 11 }}>＋</button>
-                        <button type="button" aria-label={`Remove cart line ${i + 1}`} onClick={() => remove(c.id)} style={styles.dangerBtn}>✕</button>
+                        <button type="button" aria-label={tr(`வரியைப் பிரி ${i + 1}`, `Split line ${i + 1}`)} title={tr('இதே சைஸுக்கு வேறு நிற வரி', 'Another colour row for the same size')} onClick={() => split(c)} style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 11 }}>＋</button>
+                        <button type="button" aria-label={tr(`கார்ட் வரியை நீக்கு ${i + 1}`, `Remove cart line ${i + 1}`)} onClick={() => remove(c.id)} style={styles.dangerBtn}>✕</button>
                       </div>
                     </td>
                   </tr>);

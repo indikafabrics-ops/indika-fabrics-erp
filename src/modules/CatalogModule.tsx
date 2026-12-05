@@ -397,11 +397,11 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', margin: '-2px 0 8px', fontSize: 11 }}>
             <label style={{ fontWeight: 700, color: '#0369a1', cursor: localBusy === card.name ? 'wait' : 'pointer' }}>
               {localBusy === card.name ? tr('⏳ ஏற்றுகிறது...', '⏳ Loading...') : tr('📷 படம் எடு', '📷 Take photo')}
-              <input type="file" accept="image/*" capture="environment" disabled={localBusy === card.name} aria-label={`Camera photo ${card.name}`} style={{ display: 'none' }} onChange={e => { uploadForLocal(card.name, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
+              <input type="file" accept="image/*" capture="environment" disabled={localBusy === card.name} aria-label={tr(`கேமரா படம் ${card.name}`, `Camera photo ${card.name}`)} style={{ display: 'none' }} onChange={e => { uploadForLocal(card.name, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
             </label>
             <label style={{ fontWeight: 700, color: '#0369a1', cursor: localBusy === card.name ? 'wait' : 'pointer' }}>
               🖼️ {card.image ? tr('கேலரியில் மாற்று', 'Change from gallery') : 'Gallery'}
-              <input type="file" accept="image/*" disabled={localBusy === card.name} aria-label={`Photo ${card.name}`} style={{ display: 'none' }} onChange={e => { uploadForLocal(card.name, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
+              <input type="file" accept="image/*" disabled={localBusy === card.name} aria-label={tr(`படம் ${card.name}`, `Photo ${card.name}`)} style={{ display: 'none' }} onChange={e => { uploadForLocal(card.name, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
             </label>
             <span style={{ color: '#64748b' }}>{tr(`(${card.name}-க்கான படம்)`, `(Photo for ${card.name})`)}</span>
           </div>
@@ -448,7 +448,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                       {(mrpOnly || (!cartKind && !hideMrp)) && <td style={{ padding: '6px 8px', color: '#334155', fontWeight: 600 }}>{r.mrp ? `₹${r.mrp}` : '-'}</td>}
                       {cartKind && <td style={{ padding: '4px 6px' }}>
                         {(() => { const free = Math.max(0, st.godown - resOf(card, sz) - inCartQty(cart, card.model, card.design, sz, catF === 'ALL' ? '' : catF, undefined, card.name)); return (
-                        <input aria-label={`Order Pcs ${card.model} ${card.design} ${sz}`} type="number" min={0} step={1} max={free} disabled={free <= 0} title={st.godown <= 0 ? tr('ஸ்டாக் இல்லை', 'No stock') : free < st.godown ? tr(`கார்ட்டில் ஏற்கனவே ${st.godown - free} பீஸ் உள்ளது`, `${st.godown - free} Pcs already in Cart`) : ''} placeholder={free <= 0 ? (st.godown > 0 ? 'Cart' : '—') : '0'} value={(qtyIn[card.ckey] || {})[sz] || ''}
+                        <input aria-label={tr(`ஆர்டர் பீஸ் ${card.model} ${card.design} ${sz}`, `Order Pcs ${card.model} ${card.design} ${sz}`)} type="number" min={0} step={1} max={free} disabled={free <= 0} title={st.godown <= 0 ? tr('ஸ்டாக் இல்லை', 'No stock') : free < st.godown ? tr(`கார்ட்டில் ஏற்கனவே ${st.godown - free} பீஸ் உள்ளது`, `${st.godown - free} Pcs already in Cart`) : ''} placeholder={free <= 0 ? (st.godown > 0 ? 'Cart' : '—') : '0'} value={(qtyIn[card.ckey] || {})[sz] || ''}
                           onChange={e => { const v = e.target.value; const k = card.ckey; setQtyIn(p => ({ ...p, [k]: { ...(p[k] || {}), [sz]: v === '' ? '' : String(Math.min(free, Math.max(0, Math.floor(Number(v) || 0)))) } })); }}
                           style={{ ...styles.tblInput, width: 70, textAlign: 'center', border: '2px solid #5eead4' }} />); })()}
                       </td>}
@@ -475,11 +475,11 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
                     <div style={{ display: 'flex', gap: 10, marginTop: 3, flexWrap: 'wrap' }}>
                       <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', cursor: batchBusy === code ? 'wait' : 'pointer' }}>
                         {batchBusy === code ? tr('⏳ ஏற்றுகிறது...', '⏳ Loading...') : tr('📷 படம் எடு', '📷 Take photo')}
-                        <input type="file" accept="image/*" capture="environment" disabled={batchBusy === code} aria-label={`Camera photo ${code}`} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
+                        <input type="file" accept="image/*" capture="environment" disabled={batchBusy === code} aria-label={tr(`கேமரா படம் ${code}`, `Camera photo ${code}`)} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
                       </label>
                       <label style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', cursor: batchBusy === code ? 'wait' : 'pointer' }}>
                         🖼️ {bi.photo ? tr('கேலரியில் மாற்று', 'Change from gallery') : 'Gallery'}
-                        <input type="file" accept="image/*" disabled={batchBusy === code} aria-label={`Photo ${code}`} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
+                        <input type="file" accept="image/*" disabled={batchBusy === code} aria-label={tr(`படம் ${code}`, `Photo ${code}`)} style={{ display: 'none' }} onChange={e => { uploadForBatch(code, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} />
                       </label>
                     </div>
                     )}
@@ -492,7 +492,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         {cartKind && (() => {
           const k = card.ckey; const q = qtyIn[k] || {};
           const n = visSizes(card).reduce((t, sz) => t + Math.floor(Number(q[sz]) || 0), 0);
-          return <button type="button" aria-label={`Add to Cart ${card.model} ${card.design}`} disabled={n <= 0} onClick={() => addCard(card)} style={{ ...styles.primaryBtn, width: '100%', padding: '8px', fontSize: '13px', marginTop: '8px', background: n > 0 ? '#0f766e' : '#94a3b8' }}>🛒 Add to Cart{n > 0 ? ` (${n} Pcs)` : ''}</button>;
+          return <button type="button" aria-label={tr(`கார்ட்டில் சேர் ${card.model} ${card.design}`, `Add to Cart ${card.model} ${card.design}`)} disabled={n <= 0} onClick={() => addCard(card)} style={{ ...styles.primaryBtn, width: '100%', padding: '8px', fontSize: '13px', marginTop: '8px', background: n > 0 ? '#0f766e' : '#94a3b8' }}>🛒 Add to Cart{n > 0 ? ` (${n} Pcs)` : ''}</button>;
         })()}
         {!cartKind && <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
           <button type="button" onClick={() => shareCard(card, lines)} style={{ ...styles.secondaryBtn, flex: 1, padding: '6px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>{tr(`📲 வாட்ஸ்அப்பில் பகிர்`, `📲 Share on WhatsApp`)}</button>
@@ -559,7 +559,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           <div style={{ marginBottom: '12px' }}>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {tabs.map(x => (
-                <button key={x.k} type="button" aria-label={`Catalog stock tab ${x.k}`} onClick={() => { setCatF(x.k); setSlideIdx(0); }}
+                <button key={x.k} type="button" aria-label={tr(`கேட்டலாக் ஸ்டாக் டேப் ${x.k}`, `Catalog stock tab ${x.k}`)} onClick={() => { setCatF(x.k); setSlideIdx(0); }}
                   style={{ padding: '7px 14px', borderRadius: 8, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, background: catF === x.k ? '#0f172a' : '#e2e8f0', color: catF === x.k ? 'white' : '#334155' }}>
                   {x.k === 'ALL' ? '🏬 ' : '🏭 '}{x.t} ({x.n})
                 </button>))}

@@ -80,7 +80,7 @@ Save in Design Master?`))) return;
 
   const tabs = (
     <div style={{ display: 'flex', gap: '6px', marginBottom: '14px', flexWrap: 'wrap' }}>
-      {([['sheet', tr('📋 காஸ்ட் ஷீட் (மாடல் வாரியாக)', '📋 Cost Sheet (by model)')], ['fixer', '🧮 Rate Fixer']] as const).map(([k, l]) => (
+      {([['sheet', tr('📋 காஸ்ட் ஷீட் (மாடல் வாரியாக)', '📋 Cost Sheet (by model)')], ['fixer', tr('🧮 ரேட் ஃபிக்ஸர்', '🧮 Rate Fixer')]] as const).map(([k, l]) => (
         <button key={k} type="button" onClick={() => setCtab(k)} style={{ ...styles.secondaryBtn, background: ctab === k ? '#1e293b' : 'transparent', color: ctab === k ? 'white' : '#475569' }}>{l}</button>
       ))}
     </div>

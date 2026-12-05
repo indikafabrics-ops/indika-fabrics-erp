@@ -185,7 +185,7 @@ export default function ShowroomStock({ user, onTotals }: { user?: any; onTotals
             {data.filter(b => !b.erpOnly).map(b => (
               <div key={b.shop} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4, flexWrap: 'wrap' }}>
                 <b style={{ minWidth: 150 }}>{b.shop}</b> →
-                <select aria-label={`ERP Showroom for ${b.shop}`} value={erpNameFor(b.shop, ctx.sm.map, ctx.erpNames)} onChange={e => saveMap(b.shop, e.target.value)} style={{ ...styles.input, maxWidth: 240 }}>
+                <select aria-label={tr(`இஆர்பி ஷோரூம் ${b.shop}`, `ERP Showroom for ${b.shop}`)} value={erpNameFor(b.shop, ctx.sm.map, ctx.erpNames)} onChange={e => saveMap(b.shop, e.target.value)} style={{ ...styles.input, maxWidth: 240 }}>
                   <option value="">{tr('(இணைப்பு இல்லை)', '(no link)')}</option>
                   {ctx.erpNames.map(n => <option key={n} value={n}>{n}</option>)}
                 </select>
@@ -208,8 +208,8 @@ export default function ShowroomStock({ user, onTotals }: { user?: any; onTotals
                 <td style={{ ...styles.td, color: t.noCost ? '#b45309' : '#64748b' }}>{t.noCost ? `⚠️ ${t.noCost} Pcs` : '-'}</td>
                 <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>
                   <button type="button" onClick={() => { setSel(r.key); setQ(''); setView('lines'); }} style={smallBtn}>{tr('விவரம் →', 'Details →')}</button>{' '}
-                  <button type="button" aria-label={`Entry ${r.name}`} onClick={() => { setSel(r.key); setQ(''); setView('lines'); setForm({ mode: 'add' }); }} style={{ ...smallBtn, background: '#dcfce7', color: '#166534' }}>{tr('➕ பதி', '➕ Entry')}</button>
-                  {r.erpOnly && t.pcs === 0 && <>{' '}<button type="button" aria-label={`Delete showroom ${r.shop}`} onClick={() => delShowroom(r)} style={{ ...smallBtn, background: '#fee2e2', color: '#991b1b' }}>{tr('🗑️ நீக்கு', '🗑️ Remove')}</button></>}
+                  <button type="button" aria-label={tr(`பதிவு ${r.name}`, `Entry ${r.name}`)} onClick={() => { setSel(r.key); setQ(''); setView('lines'); setForm({ mode: 'add' }); }} style={{ ...smallBtn, background: '#dcfce7', color: '#166534' }}>{tr('➕ பதி', '➕ Entry')}</button>
+                  {r.erpOnly && t.pcs === 0 && <>{' '}<button type="button" aria-label={tr(`ஷோரூமை நீக்கு ${r.shop}`, `Delete showroom ${r.shop}`)} onClick={() => delShowroom(r)} style={{ ...smallBtn, background: '#fee2e2', color: '#991b1b' }}>{tr('🗑️ நீக்கு', '🗑️ Remove')}</button></>}
                 </td>
               </tr>
             ); })}
@@ -268,9 +268,9 @@ export default function ShowroomStock({ user, onTotals }: { user?: any; onTotals
                       <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>
                         {l.source === 'ERP' ? <span style={{ fontSize: 11, color: '#6d28d9' }} title={tr("ERP மாற்ற வரிகளை Ready Stock பக்கத்தின் கீழுள்ள 'Showroom Transfer, Sale & Opening Log'-ல் திருத்தவும் / நீக்கவும்", "Edit / delete ERP transfer rows in 'Showroom Transfer, Sale & Opening Log' at the bottom of the Ready Stock page")}>{tr('Log-ல்', 'In Log')}</span> : (
                           <>
-                            <button type="button" aria-label={`Edit ${l.item} ${l.size}`} onClick={() => setForm({ mode: 'edit', line: l })} style={smallBtn}>✏️</button>{' '}
-                            <button type="button" aria-label={`Delete ${l.item} ${l.size}`} onClick={() => delLine(cur, l)} style={styles.dangerBtn}>🗑️</button>
-                            {l.source === 'Busy' && l.edited && <>{' '}<button type="button" aria-label={`Undo ${l.item} ${l.size}`} title={tr('Busy மூலத்துக்குத் திரும்பு', 'Revert to Busy original')} onClick={() => run(cur, { t: 'undo', k: l.key }, tr(`↩ மீட்பு: ${labelOfKey(l.key)}`, `↩ Restored: ${labelOfKey(l.key)}`))} style={smallBtn}>↩</button></>}
+                            <button type="button" aria-label={tr(`திருத்து ${l.item} ${l.size}`, `Edit ${l.item} ${l.size}`)} onClick={() => setForm({ mode: 'edit', line: l })} style={smallBtn}>✏️</button>{' '}
+                            <button type="button" aria-label={tr(`நீக்கு ${l.item} ${l.size}`, `Delete ${l.item} ${l.size}`)} onClick={() => delLine(cur, l)} style={styles.dangerBtn}>🗑️</button>
+                            {l.source === 'Busy' && l.edited && <>{' '}<button type="button" aria-label={tr(`செயல்தவிர் ${l.item} ${l.size}`, `Undo ${l.item} ${l.size}`)} title={tr('Busy மூலத்துக்குத் திரும்பு', 'Revert to Busy original')} onClick={() => run(cur, { t: 'undo', k: l.key }, tr(`↩ மீட்பு: ${labelOfKey(l.key)}`, `↩ Restored: ${labelOfKey(l.key)}`))} style={smallBtn}>↩</button></>}
                           </>
                         )}
                       </td>
@@ -329,7 +329,7 @@ export default function ShowroomStock({ user, onTotals }: { user?: any; onTotals
               {adjDel.map(([k, d]) => (
                 <div key={k} style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0' }}>
                   🗑️ {d.label || labelOfKey(k)} <span style={{ color: '#64748b' }}>({d.by})</span>
-                  <button type="button" style={smallBtn} aria-label={`Restore ${labelOfKey(k)}`} onClick={() => run(cur, { t: 'undo', k }, tr(`↩ மீட்பு: ${labelOfKey(k)}`, `↩ Restored: ${labelOfKey(k)}`))}>{tr('↩ மீட்டெடு', '↩ Restore')}</button>
+                  <button type="button" style={smallBtn} aria-label={tr(`மீட்டெடு ${labelOfKey(k)}`, `Restore ${labelOfKey(k)}`)} onClick={() => run(cur, { t: 'undo', k }, tr(`↩ மீட்பு: ${labelOfKey(k)}`, `↩ Restored: ${labelOfKey(k)}`))}>{tr('↩ மீட்டெடு', '↩ Restore')}</button>
                 </div>
               ))}
               {cur.orphans.length > 0 && (

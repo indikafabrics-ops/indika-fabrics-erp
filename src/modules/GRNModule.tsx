@@ -986,7 +986,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
                       {masters.showroomNames.map(sr => <option key={sr} value={sr}>{sr}</option>)}
                     </select>
                   ))}
-                  {f(isReady ? 'Selling Price ₹ (Opt)' : 'Rate ₹ (Opt)', <input type="number" min="0" step="any" placeholder={tr('விருப்பம்', 'Optional')} value={row.rate} onChange={e => change(idx, 'rate', e.target.value)} style={styles.tblInput} />)}
+                  {f(isReady ? tr('விற்பனை விலை ₹ (விருப்பம்)', 'Selling Price ₹ (Opt)') : tr('ரேட் ₹ (விருப்பம்)', 'Rate ₹ (Opt)'), <input type="number" min="0" step="any" placeholder={tr('விருப்பம்', 'Optional')} value={row.rate} onChange={e => change(idx, 'rate', e.target.value)} style={styles.tblInput} />)}
                   {f(tr('MRP ₹ (விருப்பம்)', 'MRP ₹ (Opt)'), <input type="number" min="0" step="any" placeholder={tr('விருப்பம்', 'Optional')} value={row.mrp || ''} onChange={e => change(idx, 'mrp', e.target.value)} style={styles.tblInput} />)}
                   {f(tr('படம்', 'Photo'), <PhotoPick file={row.photo || null} onChange={ph => setRows(prev => prev.map((r, i) => (i === idx ? { ...r, photo: ph } : r)))} label="📷" size={34} />)}
                   {f(tr('எண்ணிக்கை (மீ / பீஸ்) *', 'Qty (Mtr / Pcs) *'), <input type="number" min="0" step="any" placeholder={tr('எண்ணிக்கை *', 'Qty *')} value={row.qty} onChange={e => change(idx, 'qty', e.target.value)} style={{ ...styles.tblInput, borderColor: '#059669', background: '#f0fdf4' }} />)}

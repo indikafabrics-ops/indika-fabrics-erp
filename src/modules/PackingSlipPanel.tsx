@@ -465,8 +465,8 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
 
   const slipButtons = (s: PackingSlip) => (
     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-      <button type="button" aria-label={`Slip CSV ${s.no}`} onClick={() => slipCsv(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px' }}>{tr(`⬇️ CSV`, `⬇️ CSV`)}</button>
-      <button type="button" aria-label={`Slip Excel ${s.no}`} onClick={() => slipXlsx(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>{tr(`⬇️ எக்செல்`, `⬇️ Excel`)}</button>
+      <button type="button" aria-label={tr(`ஸ்லிப் CSV ${s.no}`, `Slip CSV ${s.no}`)} onClick={() => slipCsv(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px' }}>{tr(`⬇️ CSV`, `⬇️ CSV`)}</button>
+      <button type="button" aria-label={tr(`ஸ்லிப் எக்செல் ${s.no}`, `Slip Excel ${s.no}`)} onClick={() => slipXlsx(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#dcfce7', color: '#166534' }}>{tr(`⬇️ எக்செல்`, `⬇️ Excel`)}</button>
     </div>
   );
   const slipDoc = (s: PackingSlip): ShareDoc => {
@@ -630,7 +630,7 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
               <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={styles.td}>{l.model}</td><td style={styles.td}>{l.design}</td><td style={styles.td}>{l.color}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{l.size === NO_SIZE || l.size === '-' ? '—' : l.size}</td>
                 <td style={styles.td}>{l.qty}</td><td style={styles.td}>{left(billSel, l)}</td>
-                <td style={styles.td}><input aria-label={`Return Qty ${i + 1}`} type="number" min={0} max={left(billSel, l)} value={retBy[String(i)] || ''} onChange={e => setRetBy(p => ({ ...p, [String(i)]: e.target.value }))} style={{ ...styles.tblInput, width: 70 }} /></td>
+                <td style={styles.td}><input aria-label={tr(`ரிட்டர்ன் எண்ணிக்கை ${i + 1}`, `Return Qty ${i + 1}`)} type="number" min={0} max={left(billSel, l)} value={retBy[String(i)] || ''} onChange={e => setRetBy(p => ({ ...p, [String(i)]: e.target.value }))} style={{ ...styles.tblInput, width: 70 }} /></td>
               </tr>))}</tbody>
           </TableWrap>
           <button type="button" aria-label={tr('ரிட்டர்ன் ஸ்லிப் உருவாக்கு', 'Create Return Slip')} disabled={busy} onClick={() => createReturn().catch(() => notify(tr('திரும்பும் பீஸ் அதிகம் உள்ளது.', 'Returned Pcs is too high.'), 'err'))} style={{ ...styles.primaryBtn, background: '#7c3aed', marginTop: 10 }}>{busy ? 'Saving...' : tr('↩️ ரிட்டர்ன் ஸ்லிப் உருவாக்கு (கோடவுன் ஸ்டாக் கூடும்)', '↩️ Create Return Slip (Godown stock will increase)')}</button>
@@ -653,7 +653,7 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
                   <tr key={'r' + i} data-bill-row={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
                     <td style={styles.td}>{i + 1}</td>
                     <td style={styles.td}>
-                      <input aria-label={`Item search ${i + 1}`} ref={el => { itemRefs.current[i] = el; }} value={r.q} autoComplete="off" placeholder={tr('லோக்கல் பெயர் / டிசைன் / மாடல் / பேட்ச்', 'Local Name / Design / Model / Batch')} style={{ ...styles.tblInput, width: '100%' }}
+                      <input aria-label={tr(`பொருள் தேடல் ${i + 1}`, `Item search ${i + 1}`)} ref={el => { itemRefs.current[i] = el; }} value={r.q} autoComplete="off" placeholder={tr('லோக்கல் பெயர் / டிசைன் / மாடல் / பேட்ச்', 'Local Name / Design / Model / Batch')} style={{ ...styles.tblInput, width: '100%' }}
                         onFocus={() => { setOpenRow(i); setHi(0); }} onBlur={() => setTimeout(() => setOpenRow(o => (o === i ? -1 : o)), 150)}
                         onChange={e => { const v = e.target.value; setRows(prev => prev.map((row, j) => (j === i ? { q: v, key: '', qty: row.qty } : row))); setOpenRow(i); setHi(0); }}
                         onKeyDown={e => {
@@ -669,12 +669,12 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
                     <td style={{ ...styles.td, color: '#059669', fontWeight: 'bold' }}>{x ? x.left : ''}</td>
                     <td style={styles.td}>{x ? (rt?.price ? `₹${rt.price}` : '-') : ''}</td>
                     <td style={styles.td}>
-                      <input aria-label={`Bill Qty ${i + 1}`} ref={el => { qtyRefs.current[i] = el; }} type="number" min={0} step={1} disabled={!x} max={x?.left} placeholder="0" value={r.qty} style={{ ...styles.tblInput, width: 72 }}
+                      <input aria-label={tr(`பில் எண்ணிக்கை ${i + 1}`, `Bill Qty ${i + 1}`)} ref={el => { qtyRefs.current[i] = el; }} type="number" min={0} step={1} disabled={!x} max={x?.left} placeholder="0" value={r.qty} style={{ ...styles.tblInput, width: 72 }}
                         onChange={e => { const v = e.target.value; setRows(prev => prev.map((row, j) => (j === i && x ? { ...row, qty: v === '' ? '' : String(Math.min(x.left, Math.max(0, Math.floor(num(v))))) } : row))); }}
                         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); itemRefs.current[i + 1]?.focus(); } }} />
                     </td>
                     <td style={{ ...styles.td, textAlign: 'right', fontWeight: 'bold' }}>{x && qn > 0 && rt?.price ? (qn * rt.price).toFixed(2) : ''}</td>
-                    <td style={styles.td}>{(x || r.q) && <button type="button" aria-label={`Remove bill row ${i + 1}`} onClick={() => removeRow(i)} style={styles.dangerBtn}>✕</button>}</td>
+                    <td style={styles.td}>{(x || r.q) && <button type="button" aria-label={tr(`பில் வரியை நீக்கு ${i + 1}`, `Remove bill row ${i + 1}`)} onClick={() => removeRow(i)} style={styles.dangerBtn}>✕</button>}</td>
                   </tr>,
                   (sg.length > 0 || (openRow === i && !x && r.q.trim() && sg.length === 0)) && (
                     <tr key={'s' + i}><td style={styles.td} />
@@ -758,16 +758,16 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
                 <td style={styles.td}>{s.party}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{fmtPcs(slipPcs(s))}</td><td style={styles.td}>{g > 0 ? `₹ ${g.toLocaleString('en-IN')}` : '-'}</td>
                 <td style={styles.td}>
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: 6 }}>
-                    <button type="button" aria-label={`Slip View ${s.no}`} onClick={() => setView(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#e0f2fe', color: '#0369a1' }}>{tr(`👁️ பார்`, `👁️ View`)}</button>
-                    <button type="button" aria-label={`Slip Print ${s.no}`} onClick={() => printDoc(slipDoc(s))} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px' }}>{tr(`🖨️ பிரிண்ட்`, `🖨️ Print`)}</button>
-                    <button type="button" aria-label={`Slip PDF ${s.no}`} title={tr('பிரிண்ட் விண்டோவில் \'Save as PDF\' தேர்வு செய்யவும்', 'In the print window choose \'Save as PDF\'')} onClick={() => printDoc(slipDoc(s))} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#fee2e2', color: '#b91c1c' }}>{tr(`📄 PDF`, `📄 PDF`)}</button>
+                    <button type="button" aria-label={tr(`ஸ்லிப் பார் ${s.no}`, `Slip View ${s.no}`)} onClick={() => setView(s)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#e0f2fe', color: '#0369a1' }}>{tr(`👁️ பார்`, `👁️ View`)}</button>
+                    <button type="button" aria-label={tr(`ஸ்லிப் பிரிண்ட் ${s.no}`, `Slip Print ${s.no}`)} onClick={() => printDoc(slipDoc(s))} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px' }}>{tr(`🖨️ பிரிண்ட்`, `🖨️ Print`)}</button>
+                    <button type="button" aria-label={tr(`ஸ்லிப் PDF ${s.no}`, `Slip PDF ${s.no}`)} title={tr('பிரிண்ட் விண்டோவில் \'Save as PDF\' தேர்வு செய்யவும்', 'In the print window choose \'Save as PDF\'')} onClick={() => printDoc(slipDoc(s))} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: '12px', background: '#fee2e2', color: '#b91c1c' }}>{tr(`📄 PDF`, `📄 PDF`)}</button>
                   </div>
                   {slipButtons(s)}
                 </td>
                 <td style={styles.td}>
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button type="button" aria-label={`Slip Edit ${s.no}`} disabled={busy} onClick={() => startEdit(s)} style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '5px 9px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>{tr(`✏️ திருத்து`, `✏️ Edit`)}</button>
-                    <button type="button" aria-label={`Slip Delete ${s.no}`} disabled={busy} onClick={() => delSlip(s)} style={styles.dangerBtn}>{tr(`🗑️ நீக்கு`, `🗑️ Delete`)}</button>
+                    <button type="button" aria-label={tr(`ஸ்லிப் திருத்து ${s.no}`, `Slip Edit ${s.no}`)} disabled={busy} onClick={() => startEdit(s)} style={{ background: '#e0f2fe', color: '#0369a1', border: '1px solid #7dd3fc', padding: '5px 9px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>{tr(`✏️ திருத்து`, `✏️ Edit`)}</button>
+                    <button type="button" aria-label={tr(`ஸ்லிப் நீக்கு ${s.no}`, `Slip Delete ${s.no}`)} disabled={busy} onClick={() => delSlip(s)} style={styles.dangerBtn}>{tr(`🗑️ நீக்கு`, `🗑️ Delete`)}</button>
                   </div>
                   {!isAdmin(user) && <div style={{ fontSize: 10, color: '#b45309', marginTop: 3 }}>{tr(`அட்மின் ஒப்புதல் தேவை`, `Admin approval required`)}</div>}
                 </td>
@@ -815,7 +815,7 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
                   <tr key={k} style={{ borderBottom: '1px solid #e2e8f0' }}>
                     <td style={styles.td}>{l.model}<div style={{ fontSize: 10, color: '#64748b' }}>{l.batch}</div></td><td style={styles.td}>{l.design === '-' ? '' : l.design}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{l.size === '-' ? '—' : l.size}</td>
                     <td style={styles.td}>{l.rate ? `₹${l.rate}` : '-'}</td>
-                    <td style={styles.td}><input aria-label={`Edit Qty ${k}`} type="number" min={0} step={1} value={ef.qty[k] ?? ''} onChange={e => setEf({ ...ef, qty: { ...ef.qty, [k]: e.target.value } })} style={{ ...styles.tblInput, width: 76 }} /></td>
+                    <td style={styles.td}><input aria-label={tr(`எண்ணிக்கை திருத்து ${k}`, `Edit Qty ${k}`)} type="number" min={0} step={1} value={ef.qty[k] ?? ''} onChange={e => setEf({ ...ef, qty: { ...ef.qty, [k]: e.target.value } })} style={{ ...styles.tblInput, width: 76 }} /></td>
                     <td style={{ ...styles.td, textAlign: 'right' }}>{l.rate ? (q * l.rate).toFixed(2) : '-'}</td>
                   </tr>); })}</tbody>
               </TableWrap>

@@ -324,7 +324,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
           <button type="button" aria-label={tr('ஸ்டாக் டேப் எல்லாம்', 'Stock tab All')} onClick={() => setCatTab('ALL')} style={{ ...styles.secondaryBtn, background: catTab === 'ALL' ? '#1e293b' : '#e2e8f0', color: catTab === 'ALL' ? 'white' : '#475569' }}>{tr('அனைத்தும்', 'All')} ({pcs(totalGodownPcs)})</button>
-          {STOCK_CATS.map(c => <button key={c} type="button" aria-label={`Stock tab ${c}`} onClick={() => setCatTab(c)} style={{ ...styles.secondaryBtn, background: catTab === c ? '#059669' : '#e2e8f0', color: catTab === c ? 'white' : '#475569' }}>{catLabel(c)} ({pcs(catPcs(c))})</button>)}
+          {STOCK_CATS.map(c => <button key={c} type="button" aria-label={tr(`ஸ்டாக் டேப் ${c}`, `Stock tab ${c}`)} onClick={() => setCatTab(c)} style={{ ...styles.secondaryBtn, background: catTab === c ? '#059669' : '#e2e8f0', color: catTab === c ? 'white' : '#475569' }}>{catLabel(c)} ({pcs(catPcs(c))})</button>)}
         </div>
         <TableWrap minWidth={1000}>
           <thead>
@@ -365,7 +365,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
                 <td style={styles.td}><strong>{r.batch_code}</strong></td>
                 <td style={styles.td}>
                   {canDelete && user
-                    ? <select aria-label={`Stock category ${r.batch_code}`} value={catOf(cats, r.batch_code)} onChange={e => changeCat(r.batch_code, e.target.value as StockCat)} style={{ ...styles.tblInput, padding: '4px', fontSize: 12 }}>{STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}</select>
+                    ? <select aria-label={tr(`ஸ்டாக் பிரிவு ${r.batch_code}`, `Stock category ${r.batch_code}`)} value={catOf(cats, r.batch_code)} onChange={e => changeCat(r.batch_code, e.target.value as StockCat)} style={{ ...styles.tblInput, padding: '4px', fontSize: 12 }}>{STOCK_CATS.map(c => <option key={c} value={c}>{catLabel(c)}</option>)}</select>
                     : catLabel(catOf(cats, r.batch_code))}
                 </td>
                 <td style={styles.td}>

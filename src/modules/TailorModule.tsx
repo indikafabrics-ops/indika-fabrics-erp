@@ -466,7 +466,7 @@ export default function TailorModule({ user }: { user?: any }) {
                 <tr key={en.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                   <td style={styles.td}>{dateOf(en, x) || '-'}{x?.recDate ? <div style={{ fontSize: '11px', color: '#059669' }}>{tr(`பெற்றது: ${x.recDate}`, `Recd: ${x.recDate}`)}</div> : null}</td>
                   <td style={styles.td}><strong>{en.tailor_name}</strong></td>
-                  <td style={styles.td}><select aria-label={`Unit ${en.tailor_name} ${en.batch_code}`} value={unitOfRow(x)} onChange={e => setRowUnit(en, e.target.value)} style={{ ...styles.tblInput, width: '92px' }}>{unitList.map(u => <option key={u}>{u}</option>)}</select></td>
+                  <td style={styles.td}><select aria-label={tr(`யூனிட் ${en.tailor_name} ${en.batch_code}`, `Unit ${en.tailor_name} ${en.batch_code}`)} value={unitOfRow(x)} onChange={e => setRowUnit(en, e.target.value)} style={{ ...styles.tblInput, width: '92px' }}>{unitList.map(u => <option key={u}>{u}</option>)}</select></td>
                   <td style={styles.td}>{en.batch_code}{bName(en.batch_code) ? <div style={{ fontWeight: 'bold', color: '#6d28d9', fontSize: '14px' }}>{bName(en.batch_code)}</div> : null}</td>
                   <td style={styles.td}>{x?.work || '-'}</td>
                   <td style={styles.td}><Lines m={x?.sizes} /></td>
@@ -507,7 +507,7 @@ export default function TailorModule({ user }: { user?: any }) {
       {tab === 'report' && <>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {([['tailor', tr('👥 தையல்காரர் / யூனிட் / தேதி வாரி', '👥 By Tailor / Unit / Date')], ['batch', tr('📒 பேட்ச் வாரி சம்பளம்', '📒 Batch-wise wages')]] as const).map(([k, l]) => (
-            <button key={k} type="button" aria-label={`Report view ${k}`} onClick={() => setRepView(k)} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12, background: repView === k ? '#7c3aed' : '#f1f5f9', color: repView === k ? 'white' : '#475569' }}>{l}</button>
+            <button key={k} type="button" aria-label={tr(`அறிக்கைப் பார்வை ${k}`, `Report view ${k}`)} onClick={() => setRepView(k)} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12, background: repView === k ? '#7c3aed' : '#f1f5f9', color: repView === k ? 'white' : '#475569' }}>{l}</button>
           ))}
         </div>
         {repView === 'tailor' ? <ReportTab entries={entries} tx={tx} unitList={unitList} /> : <BatchTab entries={entries} tx={tx} names={names} modelOf={modelOfBatch} />}
@@ -621,7 +621,7 @@ function UnitForm({ init, title, existing, onSave, onCancel }: { init: UnitDraft
     try { await onSave({ ...d, name: nn }); } catch (err: any) { notify(tr('யூனிட் சேமிக்க முடியவில்லை: ', 'Could not save the unit: ') + errMsg(err), 'err'); } finally { setBusy(false); }
   });
   const f = (label: string, k: keyof UnitDraft, ph = '', wide = false) => (
-    <div style={wide ? { gridColumn: '1 / -1' } : undefined}><label style={styles.label}>{label}</label><input aria-label={`Unit ${label}`} value={d[k]} placeholder={ph} onChange={e => set(k, k === 'gst' ? e.target.value.toUpperCase() : e.target.value)} style={styles.input} /></div>
+    <div style={wide ? { gridColumn: '1 / -1' } : undefined}><label style={styles.label}>{label}</label><input aria-label={tr(`யூனிட் ${label}`, `Unit ${label}`)} value={d[k]} placeholder={ph} onChange={e => set(k, k === 'gst' ? e.target.value.toUpperCase() : e.target.value)} style={styles.input} /></div>
   );
   return (
     <div style={{ border: '2px solid #bfdbfe', background: '#f8fbff', borderRadius: 10, padding: 12, marginBottom: 12 }}>
@@ -682,8 +682,8 @@ function UnitsPanel({ tx, entries, unitList, onDone }: { tx: TailorStore; entrie
                     <td style={styles.td}>{rs.length}</td><td style={styles.td}>{pend}</td>
                     <td style={styles.td}>
                       <div style={{ display: 'flex', gap: '5px' }}>
-                        <button type="button" aria-label={`Edit unit ${u}`} onClick={() => { setAdding(false); setEditing(u); }} style={{ ...styles.primaryBtn, padding: '4px 10px', fontSize: '11px' }}>{tr('✏️ திருத்து', '✏️ Edit')}</button>
-                        {rs.length === 0 && u !== defName && <button type="button" aria-label={`Delete unit ${u}`} onClick={() => del(u)} style={styles.dangerBtn}>🗑️</button>}
+                        <button type="button" aria-label={tr(`யூனிட் திருத்து ${u}`, `Edit unit ${u}`)} onClick={() => { setAdding(false); setEditing(u); }} style={{ ...styles.primaryBtn, padding: '4px 10px', fontSize: '11px' }}>{tr('✏️ திருத்து', '✏️ Edit')}</button>
+                        {rs.length === 0 && u !== defName && <button type="button" aria-label={tr(`யூனிட்டை நீக்கு ${u}`, `Delete unit ${u}`)} onClick={() => del(u)} style={styles.dangerBtn}>🗑️</button>}
                       </div>
                     </td>
                   </tr>

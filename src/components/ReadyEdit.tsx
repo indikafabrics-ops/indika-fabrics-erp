@@ -136,10 +136,10 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
           <tbody>
             {rows.map((r, i) => (
               <tr key={i} style={{ background: focusSize !== undefined && (r.size || NO_SIZE) === focusSize ? '#fef9c3' : undefined }}>
-                <td style={{ padding: 2 }}><input aria-label={`Size ${i + 1}`} list="re-sz" value={r.size} placeholder={tr('சைஸ்', 'Size')} onChange={e => setRow(i, 'size', e.target.value)} style={{ ...styles.tblInput, width: '90px' }} /></td>
-                <td style={{ padding: 2 }}><input aria-label={`Qty ${i + 1}`} type="number" min="0" step="1" value={r.qty} onChange={e => setRow(i, 'qty', e.target.value)} style={{ ...styles.tblInput, width: '80px' }} /></td>
-                <td style={{ padding: 2 }}><input aria-label={`Rate ${i + 1}`} type="number" min="0" value={r.price} onChange={e => setRow(i, 'price', e.target.value)} style={{ ...styles.tblInput, width: '80px' }} /></td>
-                <td style={{ padding: 2 }}><input aria-label={`MRP ${i + 1}`} type="number" min="0" value={r.mrp} onChange={e => setRow(i, 'mrp', e.target.value)} style={{ ...styles.tblInput, width: '80px' }} /></td>
+                <td style={{ padding: 2 }}><input aria-label={tr(`சைஸ் ${i + 1}`, `Size ${i + 1}`)} list="re-sz" value={r.size} placeholder={tr('சைஸ்', 'Size')} onChange={e => setRow(i, 'size', e.target.value)} style={{ ...styles.tblInput, width: '90px' }} /></td>
+                <td style={{ padding: 2 }}><input aria-label={tr(`எண்ணிக்கை ${i + 1}`, `Qty ${i + 1}`)} type="number" min="0" step="1" value={r.qty} onChange={e => setRow(i, 'qty', e.target.value)} style={{ ...styles.tblInput, width: '80px' }} /></td>
+                <td style={{ padding: 2 }}><input aria-label={tr(`ரேட் ${i + 1}`, `Rate ${i + 1}`)} type="number" min="0" value={r.price} onChange={e => setRow(i, 'price', e.target.value)} style={{ ...styles.tblInput, width: '80px' }} /></td>
+                <td style={{ padding: 2 }}><input aria-label={tr(`எம்ஆர்பி ${i + 1}`, `MRP ${i + 1}`)} type="number" min="0" value={r.mrp} onChange={e => setRow(i, 'mrp', e.target.value)} style={{ ...styles.tblInput, width: '80px' }} /></td>
                 <td style={{ padding: 2 }}>{rows.length > 1 && <button type="button" title={tr('இந்த சைஸ் வரியை நீக்கு', 'Remove this size line')} onClick={() => setRows(p => p.filter((_, j) => j !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626' }}>✕</button>}</td>
               </tr>
             ))}

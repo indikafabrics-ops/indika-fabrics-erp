@@ -120,7 +120,7 @@ export default function WipOrderPicker({ kind, hideQty, onOpenCart }: { kind: 'O
                 <td style={{ fontSize: 11, color: '#9a3412' }}>{(Array.from(z.stages.keys()) as string[]).map(st => `${STAGE_ICON[st] || ''} ${st}`).join(' / ')}</td>
                 <td style={{ color: '#b91c1c', fontWeight: 700 }}>{(kind === 'INDENT' ? rt.mrp : rt.price) ? `₹${kind === 'INDENT' ? rt.mrp : rt.price}` : '-'}</td>
                 <td style={{ padding: 3 }}>
-                  <input aria-label={`WIP Order Pcs ${c.model} ${c.design} ${sz}`} type="number" min={0} step={1} max={f} disabled={f <= 0} placeholder={f <= 0 ? (hideQty ? '—' : 'Full') : '0'} value={qty[key] || ''}
+                  <input aria-label={tr(`டபிள்யூஐபி ஆர்டர் பீஸ் ${c.model} ${c.design} ${sz}`, `WIP Order Pcs ${c.model} ${c.design} ${sz}`)} type="number" min={0} step={1} max={f} disabled={f <= 0} placeholder={f <= 0 ? (hideQty ? '—' : 'Full') : '0'} value={qty[key] || ''}
                     onChange={e => { const v = e.target.value; setQty(p => ({ ...p, [key]: v === '' ? '' : String(Math.min(f, Math.max(0, Math.floor(Number(v) || 0)))) })); }}
                     style={{ ...styles.tblInput, width: 64, textAlign: 'center', border: '2px solid #fdba74' }} />
                 </td>

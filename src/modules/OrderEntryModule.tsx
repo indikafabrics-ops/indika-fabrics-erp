@@ -105,15 +105,15 @@ export default function OrderEntryModule({ user, onNavigate }: { user: any; onNa
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 10 }}>
             {who === 'ORDER' ? list.map(p => (
               <div key={p.id} style={{ position: 'relative' }}>
-                <button type="button" aria-label={`Select party ${p.name}`} onClick={() => pick({ kind: 'ORDER', name: p.name })} style={{ textAlign: 'left', width: '100%', background: 'white', border: '1px solid #cbd5e1', borderRadius: 10, padding: '10px 12px', cursor: 'pointer' }}>
+                <button type="button" aria-label={tr(`பார்ட்டி தேர்வு ${p.name}`, `Select party ${p.name}`)} onClick={() => pick({ kind: 'ORDER', name: p.name })} style={{ textAlign: 'left', width: '100%', background: 'white', border: '1px solid #cbd5e1', borderRadius: 10, padding: '10px 12px', cursor: 'pointer' }}>
                   <div style={{ fontWeight: 'bold', color: '#0f172a', paddingRight: 34 }}>{p.name}</div>
                   <div style={{ fontSize: 12, color: '#475569' }}>{[p.address, p.city, p.district].filter(Boolean).join(', ')}</div>
                   <div style={{ fontSize: 12, color: '#475569' }}>{[p.phone, p.type].filter(Boolean).join(' • ')}{p.gst ? ` • GST ${p.gst}` : ''}</div>
                 </button>
-                <button type="button" aria-label={`Edit party ${p.name}`} title={tr('பார்ட்டி விவரம் திருத்து', 'Edit party details')} onClick={() => setEditP(p)} style={{ position: 'absolute', top: 6, right: 6, background: '#eef2ff', border: '1px solid #a5b4fc', borderRadius: 6, cursor: 'pointer', padding: '2px 8px', fontSize: 13 }}>✏️</button>
+                <button type="button" aria-label={tr(`பார்ட்டி திருத்து ${p.name}`, `Edit party ${p.name}`)} title={tr('பார்ட்டி விவரம் திருத்து', 'Edit party details')} onClick={() => setEditP(p)} style={{ position: 'absolute', top: 6, right: 6, background: '#eef2ff', border: '1px solid #a5b4fc', borderRadius: 6, cursor: 'pointer', padding: '2px 8px', fontSize: 13 }}>✏️</button>
               </div>
             )) : shopList.map(s => (
-              <button key={s} type="button" aria-label={`Select showroom ${s}`} onClick={() => pick({ kind: 'INDENT', name: s })} style={{ textAlign: 'left', background: 'white', border: '1px solid #c4b5fd', borderRadius: 10, padding: '10px 12px', cursor: 'pointer' }}>
+              <button key={s} type="button" aria-label={tr(`ஷோரூம் தேர்வு ${s}`, `Select showroom ${s}`)} onClick={() => pick({ kind: 'INDENT', name: s })} style={{ textAlign: 'left', background: 'white', border: '1px solid #c4b5fd', borderRadius: 10, padding: '10px 12px', cursor: 'pointer' }}>
                 <div style={{ fontWeight: 'bold', color: '#4c1d95' }}>🏬 {s}</div>
               </button>
             ))}

@@ -132,7 +132,7 @@ export default function RowActions({ user, table, row, label, onDone, fields, la
                     <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                       <b style={{ fontSize: 12, width: 90 }}>{`${f.design_no && f.design_no !== '-' ? f.design_no : f.item_name || 'Fabric'} ${f.color && f.color !== '-' ? f.color : ''}`.trim()}</b>
                       {f.color_image ? <a href={f.color_image} target="_blank" rel="noreferrer"><img src={f.color_image} alt={tr('நிறம்', 'Color')} style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, border: '1px solid #cbd5e1' }} /></a> : <span style={{ fontSize: 12, color: '#b45309' }}>{tr(`இல்லை`, `None`)}</span>}
-                      <span aria-label={`Edit Color Photo ${i + 1}`}><PhotoPick file={lineFiles[i] || null} onChange={fl => setLineFiles(p => ({ ...p, [i]: fl }))} label={f.color_image ? tr('🔄 நிறப் படம் மாற்று', '🔄 Replace colour photo') : tr('📷 நிறப் படம் ஏற்று', '📷 Upload colour photo')} /></span>
+                      <span aria-label={tr(`நிறப் படம் திருத்து ${i + 1}`, `Edit Color Photo ${i + 1}`)}><PhotoPick file={lineFiles[i] || null} onChange={fl => setLineFiles(p => ({ ...p, [i]: fl }))} label={f.color_image ? tr('🔄 நிறப் படம் மாற்று', '🔄 Replace colour photo') : tr('📷 நிறப் படம் ஏற்று', '📷 Upload colour photo')} /></span>
                     </div>
                   ))}
                 </div>
