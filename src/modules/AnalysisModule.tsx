@@ -11,13 +11,14 @@ import { docToText, openWhatsApp, type Cell } from '../lib/share';
 import ShareBar from '../components/ShareBar';
 import DetailModal from '../components/DetailModal';
 import GrowthAnalysis from './GrowthAnalysis';
+import BusinessReports from './BusinessReports';
 import FabricIssueView from '../components/FabricIssueView';
 import { loadStockBale, saveStockBale } from '../lib/stockBale';
 import { Loading, TableWrap, EmptyRow, notify, styles } from '../components/ui';
 import type { MenuKey } from '../lib/constants';
 import { tr } from '../lib/i18n';
 
-type Tab = 'daily' | 'search' | 'profit' | 'growth' | 'supplier' | 'alerts' | 'labels' | 'bale' | 'audit';
+type Tab = 'daily' | 'search' | 'profit' | 'growth' | 'biz' | 'supplier' | 'alerts' | 'labels' | 'bale' | 'audit';
 
 interface Data {
   bills: any[]; stock: any[]; cut: any[]; wip: any[]; ready: any[]; trf: any[]; tailor: any[]; exc: any[];
@@ -134,7 +135,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
   }, [data, q]);
 
   const tl = open && data ? timeline(data, open) : null;
-  const calcBatch = useCallback((code: string) => { const t = timeline(data as Data, code); return { costPc: t.costPc, price: t.price, margin: t.margin, total: t.total }; }, [data]);
+  const calcBatch = useCallback((code: string) => { const t = timeline(data as Data, code); return { costPc: t.costPc, price: t.price, margin: t.margin, total: t.total, fabricCost: t.fabricCost, wages: t.wages, damage: t.damage, wipPcs: t.wipPcs, godown: t.godown, inShop: t.inShop, model: String(t.c?.product_model || '') }; }, [data]);
 
   // ---------- Profit ----------
   const profitRows = useMemo(() => {
@@ -188,7 +189,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
   return (
     <div style={styles.card}>
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '2px solid #e2e8f0', paddingBottom: '10px', marginBottom: '16px' }}>
-        {tabBtn('daily', tr('📅 தினசரிச் சுருக்கம்', '📅 Daily Summary'))}{tabBtn('search', tr('🔎 தேடல் & பேட்ச் வரலாறு', '🔎 Search & Batch Timeline'))}{tabBtn('profit', tr('💰 பேட்ச் லாபம்', '💰 Batch Profit'))}{admin && tabBtn('growth', tr('📈 வளர்ச்சிப் பகுப்பாய்வு', '📈 Growth Analysis'))}{tabBtn('supplier', tr('🏭 சப்ளையர் கணக்கு', '🏭 Supplier Account'))}
+        {tabBtn('daily', tr('📅 தினசரிச் சுருக்கம்', '📅 Daily Summary'))}{tabBtn('search', tr('🔎 தேடல் & பேட்ச் வரலாறு', '🔎 Search & Batch Timeline'))}{tabBtn('profit', tr('💰 பேட்ச் லாபம்', '💰 Batch Profit'))}{admin && tabBtn('growth', tr('📈 வளர்ச்சிப் பகுப்பாய்வு', '📈 Growth Analysis'))}{admin && tabBtn('biz', tr('📑 வணிக அறிக்கைகள்', '📑 Business Reports'))}{tabBtn('supplier', tr('🏭 சப்ளையர் கணக்கு', '🏭 Supplier Account'))}
         {tabBtn('alerts', tr(`🚨 எச்சரிக்கை${alerts.reduce((a, x) => a + x.count, 0) ? ` (${alerts.reduce((a, x) => a + x.count, 0)})` : ''}`, `🚨 Alerts${alerts.reduce((a, x) => a + x.count, 0) ? ` (${alerts.reduce((a, x) => a + x.count, 0)})` : ''}`))}{tabBtn('labels', '🏷️ Barcode Label')}{tabBtn('bale', tr('📦 பில் / பேல் கணக்கு', '📦 Bill / Bale account'))}{admin && tabBtn('audit', '🕵️ Audit Log')}
         <button type="button" onClick={load} style={{ ...styles.secondaryBtn, marginLeft: 'auto' }}>{tr(`↻ புதுப்பி`, `↻ Refresh`)}</button>
       </div>
@@ -196,6 +197,7 @@ export default function AnalysisModule({ user, onNavigate }: { user: any; onNavi
       {loading && <Loading />}
 
       {!loading && data && admin && tab === 'growth' && <GrowthAnalysis data={data} calcBatch={calcBatch} />}
+      {!loading && data && admin && tab === 'biz' && <BusinessReports data={data} calcBatch={calcBatch} />}
 
       {!loading && data && tab === 'daily' && daily && (
         <div>
