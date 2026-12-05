@@ -5,6 +5,7 @@ import { useMasters } from '../lib/useMasters';
 import { money, r2, num, parseModelLabel, todayStr, fmtDate } from '../lib/helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, sumSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
 import { loadBatchNames, nameFor, uniqueNames } from '../lib/batchNames';
+import { isLockedDate, lockMessage } from '../lib/periodLock';
 import { loadTailorX, saveTailorX, renameUnit, saveUnitInfo, removeUnit, unitOf, workList, isExtraWork, rateKey, dateOf, recPcsOf, DEFAULT_UNIT, type TailorStore, type TailorX, type UnitInfo } from '../lib/tailorX';
 import { confirmDeleteRow } from '../lib/deleteGuard';
 import { safeDeleteRow } from '../lib/recycle';
@@ -153,6 +154,7 @@ export default function TailorModule({ user }: { user?: any }) {
     const name = tailor.trim();
     if (!name) return notify('Tailor / Unit தேர்வு செய்யவும்.', 'err');
     if (!selectedBatch) return notify('Batch தேர்வு செய்யவும்.', 'err');
+    if (isLockedDate(date)) return notify(lockMessage(date), 'err'); // closed period: no new Issue
     const sizes: SizeMap = {};
     Object.entries(sizeBy).forEach(([k, v]) => { const q = Math.floor(num(v)); if (q > 0) sizes[k] = q; });
     const sizeSum = sumSizes(sizes);
@@ -193,6 +195,7 @@ export default function TailorModule({ user }: { user?: any }) {
     const p = Math.floor(num(recPcs));
     if (!(p >= 0) || p > num(en.pieces)) return notify(`Received Pcs 0 முதல் ${en.pieces} வரை இருக்க வேண்டும்.`, 'err');
     if (!recDate) return notify('Received தேதி தேவை.', 'err');
+    if (isLockedDate(recDate)) return notify(lockMessage(recDate), 'err');
     setRecBusy(true);
     try {
       const { error: updErr } = await supabase.from('pommys_tailor_ledger').update({ status: 'Received' }).eq('id', en.id);
@@ -216,6 +219,7 @@ export default function TailorModule({ user }: { user?: any }) {
 
   const removeEntry = once('TailorModule.tsx:removeEntry:216', async (en: any) => {
     const label = `Tailor ${en.tailor_name} — ${en.batch_code} (${en.pieces} pcs)`;
+    if (isLockedDate(dateOf(en, xOf(en)))) return notify(lockMessage(dateOf(en, xOf(en))), 'err');
     const impact = await confirmDeleteRow('pommys_tailor_ledger', en, label, true);
     if (!impact) return;
     try { await safeDeleteRow('pommys_tailor_ledger', en, label, impact); load(); }

@@ -51,7 +51,7 @@ export default function NetPositionModule() {
       notify('✅ Snapshot சேமிக்கப்பட்டது.', 'ok'); setNote(''); setDirty(false); setSnaps((await loadNet()).snaps);
     } catch (e: any) { notify(errMsg(e), 'err'); } finally { setBusy(false); }
   };
-  const del = async (id: string) => { if (!window.confirm('இந்த Snapshot-ஐ Delete செய்யவா?')) return; try { await deleteSnap(id); setSnaps((await loadNet()).snaps); } catch (e: any) { notify(errMsg(e), 'err'); } };
+  const del = async (id: string) => { const sn = snaps.find((x: any) => x.id === id) as any; if (!window.confirm(`இந்த Snapshot-ஐ நீக்கவா?${sn?.date ? `\n\nதேதி: ${sn.date}` : ''}\n\n• இது சேமித்து வைத்த ஒரு அறிக்கை நகல் மட்டுமே; Stock / கணக்குப் பதிவுகள் பாதிக்கப்படாது.\n• நீக்கினால் இந்த Snapshot-ஐ மீண்டும் பெற முடியாது (Recycle Bin-ல் சேராது).`)) return; try { await deleteSnap(id); setSnaps((await loadNet()).snaps); } catch (e: any) { notify(errMsg(e), 'err'); } };
 
   if (error) return <ErrorBanner message={error} onRetry={load} />;
   if (!stock) return <Loading />;
