@@ -65,12 +65,17 @@ export async function uploadLocalPhoto(name: string, file: File): Promise<string
 export async function listCatalogPhotos(): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   try {
-    const { data } = await supabase.storage.from('assets').list('catalog', { limit: 1000 });
-    (data || []).forEach((f: any) => {
-      if (!f || !/\.jpg$/i.test(f.name || '')) return;
-      const url = supabase.storage.from('assets').getPublicUrl('catalog/' + f.name).data.publicUrl;
-      out.set(f.name.replace(/\.jpg$/i, ''), url + '?t=' + encodeURIComponent(String(f.updated_at || f.created_at || '')));
-    });
+    // page through the folder: a single list() call returns at most 1000 files, so later files (e.g. local__…) were silently missed
+    for (let off = 0; off < 20000; off += 1000) {
+      const { data } = await supabase.storage.from('assets').list('catalog', { limit: 1000, offset: off, sortBy: { column: 'name', order: 'asc' } });
+      const rows = data || [];
+      rows.forEach((f: any) => {
+        if (!f || !/\.jpg$/i.test(f.name || '')) return;
+        const url = supabase.storage.from('assets').getPublicUrl('catalog/' + f.name).data.publicUrl;
+        out.set(f.name.replace(/\.jpg$/i, ''), url + '?t=' + encodeURIComponent(String(f.updated_at || f.created_at || '')));
+      });
+      if (rows.length < 1000) break;
+    }
   } catch { /* optional */ }
   return out;
 }

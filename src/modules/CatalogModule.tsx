@@ -232,9 +232,16 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         map.forEach(card => card.sizeStock.forEach((v, k) => { if (v.godown + v.showroom <= 0) card.sizeStock.delete(k); }));
 
         const list = Array.from(map.values());
+        const namesPerDesign = new Map<string, number>();
+        list.forEach(c => { const k = `${c.model}|${c.design}`; namesPerDesign.set(k, (namesPerDesign.get(k) || 0) + 1); });
         list.forEach(card => {
           card.colorCount = countOf(card.model, card.design);
-          if (card.name) { // a Local Name card shows ONLY its own photo: the Local Name's photo, else the first photo of its own batches — never the design's shared photo
+          // a design with ONE Local Name only: the design's already-uploaded photos clearly belong to it, so they are used when the Local Name has no photo of its own
+          const soleName = !!card.name && namesPerDesign.get(`${card.model}|${card.design}`) === 1;
+          if (soleName && !localPhotoOf(card.name) && !Array.from(card.batchInfo.values()).some(b => b.photo)) {
+            const info = dm(card.model, card.design);
+            card.photos = (info?.photos || []).filter(Boolean); card.swatches = info?.swatches || [];
+          } else if (card.name) { // a Local Name card shows ONLY its own photo: the Local Name's photo, else the first photo of its own batches — never the design's shared photo
             const lp = localPhotoOf(card.name);
             const bp = Array.from(card.batchInfo.values()).find(b => b.photo);
             card.image = lp || (bp ? bp.photo : '');
@@ -348,7 +355,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
     const items: ZoomItem[] = [];
     if (card.image) items.push({ src: card.image, label: `${card.model} ${card.design}` });
     if (card.name) Array.from(card.batchInfo.values()).forEach(b => { if (b.photo && b.photo !== card.image) items.push({ src: b.photo, label: b.name || 'Batch' }); });
-    else card.photos.forEach((u, i) => { if (u && u !== card.image) items.push({ src: u, label: ['Front', 'Back', 'Side', 'Close-up'][i] || `Photo ${i + 1}` }); });
+    card.photos.forEach((u, i) => { if (u && u !== card.image) items.push({ src: u, label: ['Front', 'Back', 'Side', 'Close-up'][i] || `Photo ${i + 1}` }); });
     card.swatches.forEach(sw => { if (sw.photo) items.push({ src: sw.photo, label: `Colour: ${sw.name || ''}`.trim() }); });
     return items;
   };
@@ -398,7 +405,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
             <span style={{ color: '#64748b' }}>({card.name}-க்கான Photo)</span>
           </div>
         )}
-        {!card.name && card.photos.length > 1 && (
+        {card.photos.length > 1 && (
           <div style={{ display: 'flex', gap: '4px', marginBottom: '8px' }}>
             {card.photos.map((u, i) => <img key={i} src={u} alt={['Front', 'Back', 'Side', 'Close-up'][i] || ''} title={['Front', 'Back', 'Side', 'Close-up'][i] || ''} loading="lazy" onClick={() => { const at = zi.findIndex(x => x.src === u); openZoom(card, at < 0 ? 0 : at); }} style={{ width: 46, height: 58, objectFit: 'cover', objectPosition: 'center top', borderRadius: 6, border: '1px solid #cbd5e1', cursor: 'zoom-in' }} />)}
           </div>
