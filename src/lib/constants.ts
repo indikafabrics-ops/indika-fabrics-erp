@@ -79,7 +79,7 @@ export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: Us
   mi('reports', '📊', ['முதன்மை அறிக்கைகள் & ஏற்றுமதி', 'ஸ்டாக் சுருக்கம், கோடவுன், ஷோரூம், எண்ட்-பிட் / சேதம் & சப்ளையர் அறிக்கைகள்'], ['Master Reports & Export', 'Stock Summary, Godown, Showroom, End-Bit/Damage & Supplier Reports'], ['ADMIN', 'OFFICE']),
   mi('masters', '🗂️', ['மாஸ்டர்கள்', 'மாஸ்டர்கள் — பார்ட்டி, சப்ளையர், ஷோரூம், பொருள் / டிசைன் (சேர் / திருத்து / நீக்கு)'], ['Masters', 'Masters — Party, Supplier, Showroom, Product / Design (Add / Edit / Delete)'], ['ADMIN', 'OFFICE']),
   mi('orderreports', '📈', ['ஆர்டர் அறிக்கைகள்', 'உற்பத்தித் தேவை & விற்பனையாளர் வாரி ஆர்டர் அறிக்கைகள்'], ['Order Reports', 'Production Demand & Salesman-wise Order Reports'], ['ADMIN', 'OFFICE']),
-  mi('catalog', '📒', ['கேட்டலாக்', 'டிசைன் கேட்டலாக் & மாதிரித் தாள்'], ['Catalog', 'Design Catalog & Sample Sheet'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
+  mi('catalog', '📒', ['Catalog', 'டிசைன் கேட்டலாக் & மாதிரித் தாள்'], ['Catalog', 'Design Catalog & Sample Sheet'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
   mi('catphotos', '📷', ['கேட்டலாக் படங்கள்', 'கேட்டலாக் படங்கள் — பேட்ச் / உள்ளூர்ப் பெயர் படப் பதிவு'], ['Catalog Photos', 'Catalog Photos — Batch / Local Name photo entry'], ['ADMIN', 'OFFICE']),
   mi('analysis', '🔎', ['தேடல் & பகுப்பாய்வு', 'தேடல், பேட்ச் பயணம், லாபம், தினசரிச் சுருக்கம்'], ['Search & Analysis', 'Search, Batch Timeline, Profit, Daily Summary'], ['ADMIN', 'OFFICE']),
   mi('security', '🔐', ['பாதுகாப்பு & நிர்வாகம்', 'பயனர் பங்குகள், உரிமைகள் & பயனர் மேலாண்மை'], ['Security & Admin', 'User Roles, Rights & User Manager'], ['ADMIN']),

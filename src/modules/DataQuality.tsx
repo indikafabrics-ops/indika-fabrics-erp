@@ -3,6 +3,8 @@ import { baseBatchCode, num, parseModelLabel, localDate } from '../lib/helpers';
 import { loadCostSheets, modelKey, type CostSheet } from '../lib/costSheets';
 import { loadOrders, type Order } from '../lib/orders';
 import { nameFor } from '../lib/batchNames';
+import { loadBatchInfo, bkey, type BatchInfo } from '../lib/batchInfo';
+import { loadModelPhotos } from '../lib/batchMeta';
 import ShareBar from '../components/ShareBar';
 import { TableWrap, EmptyRow, styles } from '../components/ui';
 import type { Cell } from '../lib/share';
@@ -18,10 +20,14 @@ interface Section { key: string; title: string; why: string; where: string; head
 export default function DataQuality({ data, calcBatch }: Props) {
   const [sheets, setSheets] = useState<Record<string, CostSheet> | null>(null);
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const [binfo, setBinfo] = useState<Record<string, BatchInfo> | null>(null);
+  const [photoFn, setPhotoFn] = useState<{ batchPhotoOf: (c: string) => string; localPhotoOf: (n: string) => string } | null>(null);
   useEffect(() => {
     let alive = true;
     loadCostSheets().then(s => { if (alive) setSheets(s); }).catch(() => { if (alive) setSheets({}); });
     loadOrders().then(o => { if (alive) setOrders(o); }).catch(() => { if (alive) setOrders([]); });
+    loadBatchInfo().then(b => { if (alive) setBinfo(b); }).catch(() => { if (alive) setBinfo({}); });
+    loadModelPhotos().then(p => { if (alive) setPhotoFn(p); }).catch(() => { if (alive) setPhotoFn({ batchPhotoOf: () => '', localPhotoOf: () => '' }); });
     return () => { alive = false; };
   }, []);
 
@@ -43,9 +49,11 @@ export default function DataQuality({ data, calcBatch }: Props) {
     (data.ready || []).forEach((r: any) => { const m = String(r.model_name || '-'); cnt.set(m, (cnt.get(m) || 0) + num(r.ready_pieces)); });
     const noSheet = sheets ? Array.from(cnt.entries()).filter(([m, q]) => q > 0 && m !== '-' && !sheets[modelKey(m)]).sort((a, b) => b[1] - a[1]).map(([m, q]) => [m, q] as Cell[]) : [];
 
-    const designPcs = new Map<string, { model: string; design: string; pcs: number }>();
-    (data.ready || []).forEach((r: any) => { const q = num(r.ready_pieces); if (q <= 0) return; const k = `${r.model_name}|${r.design_no}`; const v = designPcs.get(k) || { model: String(r.model_name || '-'), design: String(r.design_no || '-'), pcs: 0 }; v.pcs += q; designPcs.set(k, v); });
-    const noDesignPrice = Array.from(designPcs.values()).filter(d => !(data.price(d.model, d.design) > 0)).sort((a, b) => b.pcs - a.pcs).map(d => [d.model, d.design, d.pcs] as Cell[]);
+    // Ready Stock is now priced per BATCH (Local Name), size by size – list the batches that still have no size-wise rate / no photo
+    const rb = new Map<string, { code: string; model: string; design: string; pcs: number }>();
+    (data.ready || []).forEach((r: any) => { const q = num(r.ready_pieces); if (q <= 0) return; const k = bkey(r.batch_code); const v = rb.get(k) || { code: String(r.batch_code || '-'), model: String(r.model_name || '-'), design: String(r.design_no || '-'), pcs: 0 }; v.pcs += q; rb.set(k, v); });
+    const noDesignPrice = binfo ? Array.from(rb.entries()).filter(([k]) => !Object.values(binfo[k]?.rates || {}).some((x: any) => (x?.price || 0) > 0)).sort((a, b) => b[1].pcs - a[1].pcs).map(([, v]) => [v.code, nameFor(names, v.code) || '-', v.model, v.design, v.pcs] as Cell[]) : [];
+    const noPhoto = binfo && photoFn ? Array.from(rb.entries()).filter(([k, v]) => !binfo[k]?.main && !photoFn.batchPhotoOf(v.code) && !photoFn.localPhotoOf(nameFor(names, v.code))).sort((a, b) => b[1].pcs - a[1].pcs).map(([, v]) => [v.code, nameFor(names, v.code) || '-', v.model, v.design, v.pcs] as Cell[]) : [];
 
     const sizeNames = new Map<string, number>();
     (data.wip || []).filter((w: any) => /\s-\s*[A-Z0-9 ]*\sSIZE$/i.test(String(w.model_name || ''))).forEach((w: any) => { const m = String(w.model_name); sizeNames.set(m, (sizeNames.get(m) || 0) + num(w.total_pieces)); });
@@ -57,15 +65,16 @@ export default function DataQuality({ data, calcBatch }: Props) {
     return [
       { key: 'rate', color: '#b91c1c', title: t('துணி விலை பதிவாகாத பேட்ச்கள்', 'Batches with no fabric rate'), why: t('செலவு ₹0 அல்லது மிகக் குறைவாகத் தெரியும் → லாபம் தவறாகக் காட்டும்.', 'Cost shows ₹0 or far too low → profit looks wrong.'), where: t('கொள்முதல் (GRN) → அந்தத் துணியின் ரேட் (மீட்டருக்கு) பதியவும்.', 'Purchase (GRN) → enter the rate per metre of that fabric.'), headers: [t('பேட்ச்', 'Batch'), t('மாடல்', 'Model'), t('பீஸ்', 'Pcs'), t('தேதி', 'Date')], rows: noRate },
       { key: 'price', color: '#b45309', title: t('விற்பனை விலை இல்லாத பேட்ச்கள்', 'Batches with no selling price'), why: t('லாபம் / லாப % கணக்கிட முடியாது.', 'Profit / margin % cannot be worked out.'), where: t('மாஸ்டர்கள் → பொருள் / டிசைன் → விலை பதியவும் (அல்லது கட்டிங்கில் விலை).', 'Masters → Product / Design → enter the price (or the price at cutting).'), headers: [t('பேட்ச்', 'Batch'), t('மாடல்', 'Model'), t('பீஸ்', 'Pcs'), t('தேதி', 'Date')], rows: noPrice },
-      { key: 'dprice', color: '#b45309', title: t('ரெடி ஸ்டாக் உள்ள ஆனால் விலை இல்லாத டிசைன்கள்', 'Designs in ready stock with no price'), why: t('கேட்டலாக் / ஆர்டரில் விலை தெரியாது; ஸ்டாக் மதிப்பு குறையும்.', 'Catalog / orders show no rate; stock value comes out low.'), where: t('மாஸ்டர்கள் → டிசைன் → விலை / MRP.', 'Masters → Design → price / MRP.'), headers: [t('மாடல்', 'Model'), t('டிசைன்', 'Design'), t('ரெடி பீஸ்', 'Ready pcs')], rows: noDesignPrice },
+      { key: 'dprice', color: '#b45309', title: t('சைஸ் வாரி ரேட் இல்லாத ரெடி ஸ்டாக் பேட்ச்கள்', 'Ready Stock batches with no size-wise rate'), why: t('கேட்டலாக் / ஆர்டரில் ரேட் "-" என்று வரும்.', 'Catalog / orders show the rate as "-".'), where: t('ரெடி ஸ்டாக் → ✏️ திருத்து → சைஸ் வாரி ரேட் / MRP.', 'Ready Stock → ✏️ Edit → size-wise Rate / MRP.'), headers: [t('பேட்ச்', 'Batch'), t('லோக்கல் பெயர்', 'Local Name'), t('மாடல்', 'Model'), t('டிசைன்', 'Design'), t('ரெடி பீஸ்', 'Ready pcs')], rows: noDesignPrice },
+      { key: 'nophoto', color: '#0e7490', title: t('படம் இல்லாத ரெடி ஸ்டாக் பேட்ச்கள்', 'Ready Stock batches with no photo'), why: t('கேட்டலாக் அட்டையில் படம் காலியாக இருக்கும்.', 'The Catalog card shows no picture.'), where: t('கேட்டலாக் → "Take a picture" / ரெடி ஸ்டாக் → 🖼️.', 'Catalog → "Take a picture" / Ready Stock → 🖼️.'), headers: [t('பேட்ச்', 'Batch'), t('லோக்கல் பெயர்', 'Local Name'), t('மாடல்', 'Model'), t('டிசைன்', 'Design'), t('ரெடி பீஸ்', 'Ready pcs')], rows: noPhoto },
       { key: 'sheet', color: '#be123c', title: t('காஸ்ட் ஷீட் இல்லாத மாடல்கள்', 'Models without a Cost Sheet'), why: t('தையல் / பேக்கிங் / ஓவர்ஹெட் செலவு கணக்கில் வராது.', 'Stitching / packing / overhead cost is missing.'), where: t('காஸ்டிங் & ரேட் ஃபிக்ஸர் → காஸ்ட் ஷீட்.', 'Costing & Rate Fixer → Cost Sheet.'), headers: [t('மாடல்', 'Model'), t('பீஸ் (ஸ்டாக் + புரொடக்ஷன்)', 'Pcs (stock + WIP)')], rows: noSheet },
       { key: 'wage', color: '#7c3aed', title: t('கூலி ₹0 உள்ள தையல் பதிவுகள்', 'Stitching entries with rate ₹0'), why: t('தையல்காரர் கூலி / பேட்ச் செலவு குறைவாகத் தெரியும்.', 'Tailor wages / batch cost look too low.'), where: t('தையல்காரர் → பதிவேடு → அந்தப் பதிவைத் திருத்தி கூலி பதியவும்.', 'Tailor → Ledger → edit the entry and enter the rate.'), headers: [t('தையல்காரர்', 'Tailor'), t('பேட்ச்', 'Batch'), t('பதிவுகள்', 'Entries'), t('பீஸ்', 'Pcs')], rows: noWage },
       { key: 'name', color: '#0369a1', title: t('மாடல் பெயரில் சைஸ் சேர்ந்த தொடக்கப் பதிவுகள்', 'Opening entries with the size inside the model name'), why: t('ஒரே மாடல் பல பெயர்களாகப் பிரிந்து அறிக்கைகளில் தனித்தனியாகத் தெரியும்.', 'One model splits into many names and shows separately in reports.'), where: t('இவை தொடக்க இருப்புப் பதிவுகள்; மாடல் பெயரிலிருந்து " - L SIZE" பகுதியை நீக்கிச் சரிசெய்யலாம்.', 'These are opening-stock entries; remove the " - L SIZE" part from the model name.'), headers: [t('மாடல் பெயர்', 'Model name'), t('பீஸ்', 'Pcs')], rows: sizeInName },
       { key: 'reason', color: '#475569', title: t('காரணம் இல்லாமல் ரத்து / நிராகரித்த ஆர்டர்கள்', 'Cancelled / rejected orders with no reason'), why: t('ஆர்டர் ஏன் தவறியது என்று பகுப்பாய்வு செய்ய முடியாது.', 'You cannot analyse why orders are lost.'), where: t('இனி ரத்து / நிராகரிப்புக்குக் காரணம் கட்டாயம் (பழையவற்றுக்கு மட்டும் இல்லை).', 'A reason is now compulsory (only the old ones lack it).'), headers: [t('ஆர்டர்', 'Order'), t('தேதி', 'Date'), t('பார்ட்டி', 'Party'), t('நிலை', 'Status')], rows: noReason }
     ];
-  }, [data, calcBatch, sheets, orders]);
+  }, [data, calcBatch, sheets, orders, binfo, photoFn]);
 
-  const loading = sheets === null || orders === null;
+  const loading = sheets === null || orders === null || binfo === null || photoFn === null;
   const total = sections.reduce((a, s) => a + s.rows.length, 0);
   const doc = {
     title: tr('தரவுத் தரச் சரிபார்ப்பு', 'Data Quality Check'),

@@ -198,16 +198,36 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
             if (nm) { const ns = card.nameSizes.get(nm) || {}; ns[sz] = (ns[sz] || 0) + q; card.nameSizes.set(nm, ns); }
           });
         };
-        const add = (model: string, design: string, col: string, godown: number, showroom: number, batch = '', nm = '') => {
+        /** every batch of one Local Name (+ Model + Design) shares ONE card with all its sizes – a card is split only when the SAME size would need two different rates (a rate is never averaged or borrowed) */
+        const variants = new Map<string, GarmentCard[]>();
+        const add = (model: string, design: string, col: string, godown: number, showroom: number, batch = '', nm = '', rowSizes: SizeMap = {}) => {
           const m = String(model || '-').trim() || '-';
           const d = String(design || '-').trim() || '-';
           const c = String(col || '-').trim() || '-';
-          const key = (batch ? `${m}|${d}|${nm}|${batch}` : `${m}|${d}||`).toLowerCase();
-          let card = map.get(key);
-          if (!card) {
-            // a batch card reads ONLY its own details; a Showroom-only line (no batch) has none, so the design's size rates are kept for it
-            const info = batch ? infoForBatch(binfo[bkey(batch)], dm(m, d), m, d) : dm(m, d);
-            card = { model: m, design: d, image: '', colorCount: 0, colors: new Map(), batches: new Set<string>(), names: new Set<string>(), material: info?.material || '', fit: info?.fit || '', sizes: info?.sizes || '', price: 0, mrp: 0, photos: (info?.photos || []).filter(Boolean), swatches: info?.swatches || [], rates: Object.entries(info?.rates || {}).map(([size, r]) => ({ size, price: Number(r.price || 0), mrp: Number(r.mrp || 0) })), sizeStock: new Map(), nameSizes: new Map(), batchInfo: new Map(), designImg: false, hideMain: !!info?.hideMain, name: nm, ckey: key }; map.set(key, card); }
+          const info = batch ? infoForBatch(binfo[bkey(batch)], dm(m, d), m, d) : dm(m, d);
+          const newCard = (key: string): GarmentCard => ({ model: m, design: d, image: '', colorCount: 0, colors: new Map(), batches: new Set<string>(), names: new Set<string>(), material: info?.material || '', fit: info?.fit || '', sizes: info?.sizes || '', price: 0, mrp: 0, photos: (info?.photos || []).filter(Boolean), swatches: info?.swatches || [], rates: Object.entries(info?.rates || {}).map(([size, r]) => ({ size, price: Number(r.price || 0), mrp: Number(r.mrp || 0) })), sizeStock: new Map(), nameSizes: new Map(), batchInfo: new Map(), designImg: false, hideMain: !!info?.hideMain, name: nm, ckey: key });
+          let card: GarmentCard | undefined;
+          if (!batch) { // Showroom-only line: no batch, so the design's own size rates are kept for it
+            const key = `${m}|${d}||`.toLowerCase();
+            card = map.get(key);
+            if (!card) { card = newCard(key); map.set(key, card); }
+          } else {
+            const ak = [m, d, nm].join('|').toLowerCase(); // like before: ONE card per Model + Design + Local Name – sizes are never split into separate cards
+            const list = variants.get(ak) || [];
+            const bRates = info?.rates || {};
+            const rateAt = (v: GarmentCard, sz: string) => { const r = v.rates.find(x => x.size === sz); return `${r?.price || 0}/${r?.mrp || 0}`; };
+            const fits = (v: GarmentCard) => Array.from(new Set([...Object.keys(rowSizes), ...Object.keys(bRates)])).every(sz => {
+              if (!v.sizeStock.has(sz) && !v.rates.some(x => x.size === sz)) return true; // a size only one of them has
+              return rateAt(v, sz) === `${Number(bRates[sz]?.price || 0)}/${Number(bRates[sz]?.mrp || 0)}`;
+            });
+            card = list.find(fits);
+            if (!card) { card = newCard(`${ak}|${bkey(batch)}|${list.length}`); list.push(card); variants.set(ak, list); map.set(card.ckey, card); }
+            else {
+              Object.entries(bRates).forEach(([size, r]) => { if (!card!.rates.some(x => x.size === size)) card!.rates.push({ size, price: Number(r.price || 0), mrp: Number(r.mrp || 0) }); });
+              (info?.photos || []).filter(Boolean).forEach(u => { if (!card!.photos.includes(u)) card!.photos.push(u); });
+              (info?.swatches || []).forEach(w => { if (!card!.swatches.some(x => x.name === w.name && x.photo === w.photo)) card!.swatches.push(w); });
+            }
+          }
           if (batch) { card.batches.add(batch); if (nameFor(bnames, batch)) card.names.add(nameFor(bnames, batch)); }
           const ck = c.toLowerCase();
           const line = card.colors.get(ck) || { color: c, godown: 0, showroom: 0 };
@@ -220,10 +240,10 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
           const mm = meta[r.batch_code || ''];
           const design = r.design_no && r.design_no !== '-' ? r.design_no : mm?.design || '-';
           const col = r.color && r.color !== '-' ? r.color : mm?.color || '-';
-          const card = add(r.model_name, design, col, num(r.ready_pieces), 0, String(r.batch_code || ''), nameFor(bnames, String(r.batch_code || '')));
           const tot = Math.floor(num(r.ready_pieces));
           const by = sizesFor(String(r.batch_code || ''), tot, ledger, cutSizes);
           const sizes = Object.keys(by).length ? by : { [NO_SIZE]: tot };
+          const card = add(r.model_name, design, col, num(r.ready_pieces), 0, String(r.batch_code || ''), nameFor(bnames, String(r.batch_code || '')), sizes);
           if (card) {
             bump(card, sizes, 'godown', nameFor(bnames, String(r.batch_code || '')));
             const bc = String(r.batch_code || '');
@@ -239,24 +259,22 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         map.forEach(card => card.sizeStock.forEach((v, k) => { if (v.godown + v.showroom <= 0) card.sizeStock.delete(k); }));
 
         const list = Array.from(map.values());
-        const namesPerDesign = new Map<string, number>();
-        list.forEach(c => { const k = `${c.model}|${c.design}`; namesPerDesign.set(k, (namesPerDesign.get(k) || 0) + 1); });
+        const namesPerDesign = new Map<string, number>(); // how many DIFFERENT Local Names share this Model + Design
+        { const seenN = new Map<string, Set<string>>(); list.forEach(c => { const k = `${c.model}|${c.design}`; const st = seenN.get(k) || new Set<string>(); st.add(c.name || '-'); seenN.set(k, st); }); seenN.forEach((st, k) => namesPerDesign.set(k, st.size)); }
         list.forEach(card => {
           card.colorCount = countOf(card.model, card.design);
-          if (card.batchInfo.size > 0) {
-            // a batch card shows ITS OWN cover: the one uploaded in 🖼️, else its Local Name's photo, else the batch's photo, else its first extra photo
-            const own = Array.from(card.batchInfo.keys()).map(b => binfo[bkey(b)]?.main).find(Boolean) || '';
-            const lp = card.name ? localPhotoOf(card.name) : '';
-            const bp = Array.from(card.batchInfo.values()).find(b => b.photo);
-            card.image = own || (card.hideMain ? '' : lp || (bp ? bp.photo : '') || card.photos[0] || '');
-            // a design with ONE batch only: the design's older shared photos clearly belong to it
-            if (!card.image && !card.hideMain && namesPerDesign.get(`${card.model}|${card.design}`) === 1) {
-              const info = dm(card.model, card.design);
-              card.photos = card.photos.length ? card.photos : (info?.photos || []).filter(Boolean);
-              card.swatches = card.swatches.length ? card.swatches : (info?.swatches || []);
-              card.image = card.photos[0] || '';
-            }
-            if (card.image || card.name) return;
+          const own = Array.from(card.batchInfo.keys()).map(b => binfo[bkey(b)]?.main).find(Boolean) || '';
+          const lp = card.name ? localPhotoOf(card.name) : '';
+          const bp = Array.from(card.batchInfo.values()).find(b => b.photo);
+          if (own) { card.image = own; return; } // the cover uploaded in 🖼️ for this batch
+          // a design with ONE Local Name only: the design's already-uploaded photos clearly belong to it, so they are used when the Local Name has no photo of its own
+          const soleName = !!card.name && namesPerDesign.get(`${card.model}|${card.design}`) === 1;
+          if (soleName && !lp && !bp) {
+            const info = dm(card.model, card.design);
+            card.photos = card.photos.length ? card.photos : (info?.photos || []).filter(Boolean); card.swatches = card.swatches.length ? card.swatches : (info?.swatches || []);
+          } else if (card.name) { // a Local Name card shows ONLY its own photo: the Local Name's photo, else the first photo of its own batches — never the design's shared photo
+            card.image = card.hideMain ? '' : lp || (bp ? bp.photo : '') || card.photos[0] || '';
+            return;
           }
           if (card.batchInfo.size > 0) { // the main picture is the first BATCH photo; only when no batch has one, the design's photo is shown (marked "Design Photo")
             const first = Array.from(card.batchInfo.values()).find(b => b.photo);
