@@ -5,7 +5,8 @@ import { errMsg } from '../lib/supabase';
 import { PHOTO_LABELS, MAX_PHOTOS, MAX_SWATCHES, emptyPhotoSlot, emptySwatchSlot, photoSlotsFrom, swatchSlotsFrom, resolvePhotoSlots, resolveSwatchSlots, type PhotoSlot, type SwatchSlot } from '../lib/gallery';
 import { loadDesignMaster, saveDesignInfo, designLookup, type Swatch } from '../lib/masterStore';
 import { supabase } from '../lib/supabase';
-import { catalogKey, uploadCatalogPhoto, listCatalogPhotos } from '../lib/image';
+import { catalogKey, uploadCatalogPhoto, listCatalogPhotos, uploadBatchPhoto, batchPhotoKey } from '../lib/image';
+import { loadBatchInfo, saveBatchInfo, bkey } from '../lib/batchInfo';
 import { loadModelPhotos } from '../lib/batchMeta';
 import { tr } from '../lib/i18n';
 
@@ -101,7 +102,8 @@ export function SwatchChips({ swatches, size = 30, onZoom }: { swatches?: Swatch
 }
 
 /** pop-up to add / change photos and colour squares of any Model + Design (Godown, Catalog …) */
-export function GalleryEditor({ model, design, onClose, onSaved }: { model: string; design: string; onClose: () => void; onSaved?: () => void }) {
+/** `batch` given → everything is kept for THAT batch (Local Name) only; without it the old Model + Design level is used */
+export function GalleryEditor({ model, design, batch, onClose, onSaved }: { model: string; design: string; batch?: string; onClose: () => void; onSaved?: () => void }) {
   const [photos, setPhotos] = useState<PhotoSlot[]>([emptyPhotoSlot()]);
   const [swatches, setSwatches] = useState<SwatchSlot[]>([emptySwatchSlot()]);
   const [busy, setBusy] = useState(false);
@@ -110,13 +112,22 @@ export function GalleryEditor({ model, design, onClose, onSaved }: { model: stri
   const [mainGone, setMainGone] = useState(false);
   const mainPreview = useUrl(mainFile) || (mainGone ? '' : mainUrl);
   useEffect(() => {
+    if (batch) {
+      loadBatchInfo().then(async all => {
+        const bi = all[bkey(batch)];
+        setPhotos(photoSlotsFrom(bi?.photos));
+        setSwatches(swatchSlotsFrom(bi?.swatches));
+        if (!bi?.hideMain) { if (bi?.main) setMainUrl(bi.main); else { try { setMainUrl((await loadModelPhotos()).batchPhotoOf(batch)); } catch { /* optional */ } } }
+      }).catch(() => undefined);
+      return;
+    }
     loadDesignMaster().then(async m => {
       const info = designLookup(m)(model, design);
       setPhotos(photoSlotsFrom(info?.photos));
       setSwatches(swatchSlotsFrom(info?.swatches));
       if (!info?.hideMain) { try { setMainUrl((await loadModelPhotos()).photoOf(model, design, '-')); } catch { /* optional */ } }
     }).catch(() => undefined);
-  }, [model, design]);
+  }, [model, design, batch]);
 
   const save = once('GallerySlots.tsx:save:119', async () => {
     setBusy(true);
@@ -124,6 +135,17 @@ export function GalleryEditor({ model, design, onClose, onSaved }: { model: stri
       const p = await resolvePhotoSlots(photos);
       const s = await resolveSwatchSlots(swatches);
       let hideMain: boolean | undefined;
+      if (batch) {
+        let main: string | undefined; let touchMain = false;
+        if (mainFile) { main = await uploadBatchPhoto(batch, mainFile); hideMain = false; touchMain = true; }
+        else if (mainGone && mainUrl) {
+          hideMain = true; touchMain = true;
+          try { await supabase.storage.from('assets').remove([`catalog/${batchPhotoKey(batch)}.jpg`]); } catch { /* the photo is hidden anyway */ }
+        }
+        await saveBatchInfo(batch, { photos: p.urls, swatches: s.swatches, ...(touchMain ? { main } : {}), ...(hideMain !== undefined ? { hideMain } : {}) });
+        notify(`✅ ${batch} Photo & Colour சேமிக்கப்பட்டது.${p.failed + s.failed ? tr(` (${p.failed + s.failed} படம் ஏறவில்லை)`, ` (${p.failed + s.failed} photo(s) failed to upload)`) : ''}`, p.failed + s.failed ? 'warn' : 'ok');
+        onSaved?.(); onClose(); return;
+      }
       if (mainFile) { await uploadCatalogPhoto(model, design, mainFile); hideMain = false; }
       else if (mainGone && mainUrl) {
         hideMain = true;
@@ -142,7 +164,7 @@ export function GalleryEditor({ model, design, onClose, onSaved }: { model: stri
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.75)', zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '14px' }}>
       <div onClick={e => e.stopPropagation()} style={{ background: 'white', borderRadius: '12px', width: '100%', maxWidth: '640px', maxHeight: '92vh', overflow: 'auto', padding: '18px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-          <b style={{ color: '#0f172a' }}>{tr(`🖼️ ${model} / ${design} — படங்கள் & நிறங்கள்`, `🖼️ ${model} / ${design} — Photos & Colours`)}</b>
+          <b style={{ color: '#0f172a' }}>{batch ? tr(`🖼️ ${batch} / ${model} / ${design} — இந்த பேட்ச்சுக்கு மட்டும்`, `🖼️ ${batch} / ${model} / ${design} — this batch only`) : tr(`🖼️ ${model} / ${design} — படங்கள் & நிறங்கள்`, `🖼️ ${model} / ${design} — Photos & Colours`)}</b>
           <button type="button" onClick={onClose} style={{ background: '#fee2e2', color: '#b91c1c', border: 'none', borderRadius: '6px', padding: '6px 12px', fontWeight: 'bold', cursor: 'pointer' }}>{tr(`← பின்`, `← Back`)}</button>
         </div>
         <label style={styles.label}>{tr(`முதன்மைப் படம் (கேட்டலாக் முகப்புப் படம்)`, `Main photo (Catalog cover image)`)}</label>

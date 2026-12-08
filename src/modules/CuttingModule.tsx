@@ -10,6 +10,7 @@ import { PhotoSlots, SwatchSlots } from '../components/GallerySlots';
 import { emptyPhotoSlot, emptySwatchSlot, resolvePhotoSlots, resolveSwatchSlots, type PhotoSlot, type SwatchSlot } from '../lib/gallery';
 import { uploadPhoto } from '../lib/image';
 import { saveDesignInfo } from '../lib/masterStore';
+import { saveBatchInfo } from '../lib/batchInfo';
 import { logAction } from '../lib/audit';
 import ShareBar from '../components/ShareBar';
 import CuttingHistory from '../components/CuttingHistory';
@@ -223,6 +224,8 @@ export default function CuttingModule({ user }: { user?: any }) {
           entries.push({ model: finalModel, design: f.design_no, material: f.material, fit: f.fit, sizes: sizeText, price: f.price, mrp: f.mrp, rates, photos: photoUrls, swatches: swatchList });
         });
         await saveDesignInfo(entries);
+        // the same details kept for THIS batch (Local Name) – this is what the Catalog / Ready Stock read
+        await saveBatchInfo(code, { material: String(fabricsJson[0]?.material || '').trim(), fit: String(fabricsJson[0]?.fit || '').trim(), rates: Object.keys(rates).length ? rates : undefined, photos: photoUrls, swatches: swatchList });
       } catch { warn += tr(' (ஃபிட் / மெட்டீரியல் / விலை விவரம் சேமிக்கப்படவில்லை)', ' (fit / material / price details not saved)'); }
       if (endBitVal > 0) {
         const { error: exErr } = await supabase.from('pommys_exceptions_stock').insert([{

@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { once } from '../lib/once';
 import { submitChange, isAdmin } from '../lib/approvals';
 import { saveSizeUpdates, NO_SIZE, sortSizes, type SizeMap } from '../lib/sizeLedger';
-import { saveDesignInfo, type DesignInfo } from '../lib/masterStore';
+import type { DesignInfo } from '../lib/masterStore';
+import { saveBatchInfo } from '../lib/batchInfo';
 import { saveBatchNames } from '../lib/batchNames';
 import { logAction } from '../lib/audit';
 import { errMsg } from '../lib/supabase';
@@ -20,7 +21,7 @@ interface SzRow { size: string; qty: string; price: string; mrp: string }
 /**
  * Full edit of one Godown (Ready Stock) record: every column that is shown in the list.
  * DB columns (batch / model / design / colour / pcs) go through the normal Admin approval flow;
- * Local Name, Material, Fit, Price, MRP, size-wise Qty / Rate / MRP are kept in the Storage JSON masters (no DB change).
+ * Local Name, Material, Fit and size-wise Qty / Rate / MRP are kept per batch in the Storage JSON masters (no DB change). There is NO general price / MRP.
  */
 export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nameOptions, onClose, onDone }: {
   user: any; row: any; name: string; info?: DesignInfo; sizes: SizeMap; focusSize?: string; nameOptions: string[]; onClose: () => void; onDone: () => void;
@@ -33,8 +34,6 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
   const [localName, setLocalName] = useState(name || '');
   const [material, setMaterial] = useState(info?.material || '');
   const [fit, setFit] = useState(info?.fit || '');
-  const [price, setPrice] = useState(info?.price ? String(info.price) : '');
-  const [mrp, setMrp] = useState(info?.mrp ? String(info.mrp) : '');
   const [rows, setRows] = useState<SzRow[]>(() => {
     const keys = Object.keys(sizes).sort(sortSizes);
     return (keys.length ? keys : [NO_SIZE]).map(k => ({
@@ -71,8 +70,6 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
         const r = await submitChange(user, { action: 'update', table: 'pommys_ready_stock', rowId: row.id, label: `Ready Stock ${oldCode} (${row.model_name})`, changes, before });
         queued = r === 'queued';
       }
-      const jm = admin ? model.trim() : String(row.model_name);
-      const jd = admin ? (design.trim() || '-') : String(row.design_no || '-');
       const warn: string[] = [];
       try {
         const map: SizeMap = {};
@@ -88,7 +85,8 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
       try {
         const rates: Record<string, { price?: number; mrp?: number }> = {};
         used.forEach(r => { const s = r.size.trim(); if (s && (num(r.price) > 0 || num(r.mrp) > 0)) rates[s] = { price: num(r.price) || undefined, mrp: num(r.mrp) || undefined }; });
-        await saveDesignInfo([{ model: jm, design: jd, material, fit, price: num(price), mrp: num(mrp), sizes: Object.keys(rates).join(', ') || undefined, rates: Object.keys(rates).length ? rates : undefined }]);
+        // kept for THIS batch only (never for the whole Model + Design, never averaged)
+        await saveBatchInfo(code, { material: material.trim(), fit: fit.trim(), rates }, { renameFrom: oldCode });
       } catch { warn.push('Material / Fit / Rate'); }
       logAction(`Ready Stock முழு Edit: ${oldCode}`);
       notify(queued ? tr('📨 டேட்டாபேஸ் மாற்றம் அட்மின் ஒப்புதலுக்கு அனுப்பப்பட்டது; மற்ற விவரங்கள் சேமிக்கப்பட்டன.', '📨 The database change was sent for Admin approval; other details were saved.') : tr('✅ திருத்தம் முடிந்தது.', '✅ Edit done.'), warn.length ? 'warn' : 'ok');
@@ -126,8 +124,6 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
           <L t={tr('நிறம்', 'Colour')}><input aria-label={tr('நிறம்', 'Colour')} value={color} onChange={e => setColor(e.target.value)} style={styles.input} /></L>
           <L t={tr('மெட்டீரியல்', 'Material')}><input aria-label={tr('மெட்டீரியல்', 'Material')} value={material} onChange={e => setMaterial(e.target.value)} style={styles.input} /></L>
           <L t={tr('ஃபிட்', 'Fit')}><input aria-label={tr('ஃபிட்', 'Fit')} list="re-fit" value={fit} onChange={e => setFit(e.target.value)} style={styles.input} /><datalist id="re-fit">{PRESET_FITS.map(o => <option key={o} value={o} />)}</datalist></L>
-          <L t={tr('பொது விலை ₹', 'General Price ₹')}><input aria-label={tr('விலை', 'Price')} type="number" min="0" step="any" value={price} onChange={e => setPrice(e.target.value)} style={styles.input} /></L>
-          <L t={tr('பொது எம்ஆர்பி ₹', 'General MRP ₹')}><input aria-label={tr('எம்ஆர்பி', 'MRP')} type="number" min="0" step="any" value={mrp} onChange={e => setMrp(e.target.value)} style={styles.input} /></L>
         </div>
         <div style={{ marginTop: '12px', fontWeight: 'bold', fontSize: '13px' }}>{tr(`சைஸ் வாரி எண்ணிக்கை / ரேட் / எம்ஆர்பி`, `Size-wise Qty / Rate / MRP`)} <span style={{ color: '#64748b', fontWeight: 'normal' }}>{tr(`(மொத்தம் ${total} பீஸ்)`, `(total ${total} Pcs)`)}</span></div>
         <div style={{ overflowX: 'auto' }}>
@@ -147,7 +143,7 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
         </table>
         </div>
         <datalist id="re-sz">{PRESET_SIZES.map(o => <option key={o} value={o} />)}</datalist>
-        <button type="button" onClick={() => setRows(p => [...p, { size: '', qty: '', price: p[p.length - 1]?.price || '', mrp: p[p.length - 1]?.mrp || '' }])} style={{ ...styles.secondaryBtn, marginTop: '6px', fontSize: '12px' }}>{tr(`+ சைஸ் சேர்`, `+ Add size`)}</button>
+        <button type="button" onClick={() => setRows(p => [...p, { size: '', qty: '', price: '', mrp: '' }])} style={{ ...styles.secondaryBtn, marginTop: '6px', fontSize: '12px' }}>{tr(`+ சைஸ் சேர்`, `+ Add size`)}</button>
         <div style={{ display: 'flex', gap: '8px', justifyContent: 'space-between', flexWrap: 'wrap', marginTop: '14px' }}>
           <div style={{ display: 'flex', gap: '6px' }}>
             <button type="button" onClick={() => setGallery(true)} style={styles.secondaryBtn}>{tr(`🖼️ படம் / நிறம்`, `🖼️ Photo / Colour`)}</button>
@@ -159,7 +155,7 @@ export default function ReadyEdit({ user, row, name, info, sizes, focusSize, nam
           </div>
         </div>
       </Modal>
-      {gallery && <GalleryEditor model={row.model_name} design={String(row.design_no || '-')} onClose={() => setGallery(false)} onSaved={onDone} />}
+      {gallery && <GalleryEditor model={row.model_name} design={String(row.design_no || '-')} batch={String(row.batch_code || '')} onClose={() => setGallery(false)} onSaved={onDone} />}
     </>
   );
 }

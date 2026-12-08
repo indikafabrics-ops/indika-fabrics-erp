@@ -4,6 +4,7 @@ import { num, computeShowroomLines, sizeOfRow } from '../lib/helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
 import { loadModelPhotos, loadBatchMeta } from '../lib/batchMeta';
 import { loadDesignMaster, designLookup, rateFor, type Swatch } from '../lib/masterStore';
+import { loadBatchInfo, infoForBatch, bkey, type BatchInfo } from '../lib/batchInfo';
 import { loadStockCats, catOf, type StockCat } from '../lib/stockCat';
 import { tr } from '../lib/i18n';
 
@@ -40,20 +41,23 @@ export default function PublicCatalog() {
           loadStockCats().catch(() => ({} as Record<string, StockCat>))
         ]);
         const dm = designLookup(master);
+        const binfo = await loadBatchInfo().catch(() => ({} as Record<string, BatchInfo>));
         const rows = ready.filter((r: any) => num(r.ready_pieces) > 0 && (qList && qList !== 'ALL' ? catOf(cats, String(r.batch_code || '')) === qList : catOf(cats, String(r.batch_code || '')) !== 'Online Stock'));
         const meta = await loadBatchMeta(rows.map((r: any) => ({ batch_code: r.batch_code || '', model_name: r.model_name })));
         const map = new Map<string, PCard>();
         const keyOf = (m: string, d: string) => `${String(m || '-').trim() || '-'}|${String(d || '-').trim() || '-'}`.toLowerCase();
-        const ensure = (m: string, d: string): PCard => {
-          const k = keyOf(m, d); let c = map.get(k);
-          if (!c) { const info = dm(String(m || '-').trim() || '-', String(d || '-').trim() || '-'); c = { model: String(m || '-').trim() || '-', design: String(d || '-').trim() || '-', material: info?.material || '', fit: info?.fit || '', photos: (info?.photos || []).filter(Boolean), swatches: (info?.swatches || []).filter(s => s && (s.photo || s.name)), colors: new Map(), sizeStock: new Map(), rateInfo: info }; map.set(k, c); }
+        const ensure = (m: string, d: string, batch = ''): PCard => {
+          // one card per BATCH: its own rate / MRP / material / fit / photos – nothing is merged or averaged with another batch
+          const k = keyOf(m, d) + '|' + batch.trim().toLowerCase(); let c = map.get(k);
+          if (!c) { const mm0 = String(m || '-').trim() || '-', dd0 = String(d || '-').trim() || '-'; const info = batch ? infoForBatch(binfo[bkey(batch)], dm(mm0, dd0), mm0, dd0) : dm(mm0, dd0); c = { model: String(m || '-').trim() || '-', design: String(d || '-').trim() || '-', material: info?.material || '', fit: info?.fit || '', photos: (info?.photos || []).filter(Boolean), swatches: (info?.swatches || []).filter(s => s && (s.photo || s.name)), colors: new Map(), sizeStock: new Map(), rateInfo: info }; map.set(k, c); }
           return c;
         };
         rows.forEach((r: any) => {
           const mm = meta[r.batch_code || ''];
           const design = r.design_no && r.design_no !== '-' ? r.design_no : mm?.design || '-';
           const col = (r.color && r.color !== '-' ? r.color : mm?.color || '-') as string;
-          const c = ensure(r.model_name, design);
+          const c = ensure(r.model_name, design, String(r.batch_code || ''));
+          if (binfo[bkey(r.batch_code)]?.main && !c.photos.includes(binfo[bkey(r.batch_code)].main as string)) c.photos.unshift(binfo[bkey(r.batch_code)].main as string);
           const tot = Math.floor(num(r.ready_pieces));
           c.colors.set(col, (c.colors.get(col) || 0) + tot);
           const by = sizesFor(String(r.batch_code || ''), tot, ledger, cutSizes);
@@ -96,11 +100,11 @@ export default function PublicCatalog() {
       {error && <div style={{ ...box, color: '#b91c1c' }}>{error}</div>}
       {!cards && !error && <div style={{ ...box, color: '#64748b', fontWeight: 'bold' }}>{tr(`⏳ ஏற்றுகிறது...`, `⏳ Loading...`)}</div>}
       {cards && cards.length === 0 && <div style={{ ...box, color: '#64748b' }}>{tr(`இந்த டிசைன் தற்போது ஸ்டாக்கில் இல்லை.`, `This design is not in stock at present.`)}</div>}
-      {cards && cards.map(c => {
+      {cards && cards.map((c, ci) => {
         const sizes = Array.from(new Set([...Array.from(c.sizeStock.keys()), ...Object.keys(c.rateInfo?.rates || {})])).sort(sortSizes);
         const total = Array.from(c.sizeStock.values()).reduce((a, b) => a + b, 0) || Array.from(c.colors.values()).reduce((a, b) => a + b, 0);
         return (
-          <div key={c.model + c.design} style={box}>
+          <div key={ci} style={box}>
             <div style={{ fontSize: 17, fontWeight: 'bold', color: '#0f172a' }}>{c.model}</div>
             <div style={{ fontSize: 13, color: '#475569', marginBottom: 8 }}>{tr(`டிசைன்:`, `Design:`)} <b>{c.design}</b>{c.material ? ` • ${c.material}` : ''}{c.fit ? ` • ${c.fit}` : ''}</div>
             {c.photos.length > 0 && (

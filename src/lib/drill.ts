@@ -4,7 +4,8 @@ import { loadCtx, loadAllShowrooms } from './showroomStock';
 import { loadBatchMeta } from './batchMeta';
 import { loadBatchNames , nameFor } from './batchNames';
 import { loadDesignMaster, designLookup } from './masterStore';
-import { loadSizeLedger, loadCutSizes, sizesFor, fmtSizes } from './sizeLedger';
+import { loadSizeLedger, loadCutSizes, sizesFor, fmtSizes, sortSizes } from './sizeLedger';
+import { loadBatchInfo, infoForBatch, bkey, type BatchInfo } from './batchInfo';
 import type { Cell } from './share';
 import { tr } from './i18n';
 
@@ -50,15 +51,18 @@ export async function loadDrill(kind: DrillKind): Promise<DrillDoc> {
   }
   if (kind === 'godown') {
     const ready = (await fetchAll('pommys_ready_stock', '*')).filter((r: any) => num(r.ready_pieces) > 0);
-    const [meta, names, dm] = await Promise.all([loadBatchMeta(ready), loadBatchNames().catch(() => ({} as Record<string, string>)), loadDesignMaster().then(designLookup).catch(() => (() => undefined) as any)]);
+    const [meta, names, dm, binfo] = await Promise.all([loadBatchMeta(ready), loadBatchNames().catch(() => ({} as Record<string, string>)), loadDesignMaster().then(designLookup).catch(() => (() => undefined) as any), loadBatchInfo().catch(() => ({} as Record<string, BatchInfo>))]);
     const rows: Cell[][] = ready.map((r: any) => {
       const m = meta[r.batch_code];
       const design = r.design_no && r.design_no !== '-' ? r.design_no : m?.design || '-';
-      const i = dm(r.model_name, design);
-      return [r.batch_code, nameFor(names, r.batch_code) || '-', design, r.model_name || '-', i?.material || '-', i?.fit || '-', i?.sizes || '-', r.color && r.color !== '-' ? r.color : m?.color || '-', i?.price ? `₹${i.price}` : '-', num(r.ready_pieces)];
+      const bi = binfo[bkey(r.batch_code)];
+      const i = infoForBatch(bi, dm(r.model_name, design), r.model_name, design);
+      // size-wise Rate / MRP of THIS batch only (nothing averaged, no general price)
+      const rt = Object.entries(bi?.rates || {}).sort((x, y) => sortSizes(x[0], y[0])).map(([sz, v]) => `${sz}: ₹${v.price || '-'}${v.mrp ? ' / ' + v.mrp : ''}`).join(', ') || '-';
+      return [r.batch_code, nameFor(names, r.batch_code) || '-', design, r.model_name || '-', i?.material || '-', i?.fit || '-', i?.sizes || '-', r.color && r.color !== '-' ? r.color : m?.color || '-', rt, num(r.ready_pieces)];
     });
     const tot = ready.reduce((a: number, r: any) => a + num(r.ready_pieces), 0);
-    return { title: tr('கோடவுன் ரெடி ஸ்டாக் (பீஸ்)', 'Godown Ready Stock (Pcs)'), headers: [tr('பேட்ச் கோடு', 'Batch Code'), tr('லோக்கல் பெயர்', 'Local Name'), tr('டிசைன் எண்', 'Design No'), tr('மாடல்', 'Model'), tr('மெட்டீரியல்', 'Material'), tr('ஃபிட்', 'Fit'), tr('சைஸ்', 'Size'), tr('நிறம்', 'Color'), tr('விலை', 'Price'), tr('பீஸ்', 'Pcs')], rows, footer: [tr(`மொத்தம்: ${tot} பீஸ்`, `Total: ${tot} Pcs`)], summary: `Godown Ready: ${tot} Pcs` };
+    return { title: tr('கோடவுன் ரெடி ஸ்டாக் (பீஸ்)', 'Godown Ready Stock (Pcs)'), headers: [tr('பேட்ச் கோடு', 'Batch Code'), tr('லோக்கல் பெயர்', 'Local Name'), tr('டிசைன் எண்', 'Design No'), tr('மாடல்', 'Model'), tr('மெட்டீரியல்', 'Material'), tr('ஃபிட்', 'Fit'), tr('சைஸ்', 'Size'), tr('நிறம்', 'Color'), tr('சைஸ் வாரி ரேட் / MRP', 'Size-wise Rate / MRP'), tr('பீஸ்', 'Pcs')], rows, footer: [tr(`மொத்தம்: ${tot} பீஸ்`, `Total: ${tot} Pcs`)], summary: `Godown Ready: ${tot} Pcs` };
   }
   if (kind === 'showroom') {
     const built = await loadAllShowrooms(await loadCtx());

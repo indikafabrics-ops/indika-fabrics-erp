@@ -3,6 +3,7 @@ import { num, baseBatchCode } from './helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE } from './sizeLedger';
 import { loadBatchMeta } from './batchMeta';
 import { loadDesignMaster, designLookup, type DesignInfo } from './masterStore';
+import { loadBatchInfo, infoForBatch, bkey, type BatchInfo } from './batchInfo';
 import { loadBatchNames, nameFor } from './batchNames';
 import { loadStockCats, catOf, type StockCat } from './stockCat';
 import type { StockRow } from '../modules/OrderPicker';
@@ -28,19 +29,21 @@ export async function loadOrderStock(source: 'READY' | 'WIP' = 'READY'): Promise
   const ready = isWip
     ? (await fetchAll('pommys_production_wip', '*', (q: any) => q.neq('current_status', 'Ready Stock'))).filter((r: any) => num(r.total_pieces) > 0).map((r: any) => ({ ...r, ready_pieces: r.total_pieces }))
     : (await fetchAll('pommys_ready_stock', '*')).filter((r: any) => num(r.ready_pieces) > 0);
-  const [meta, names, cats, ledger, cut, dm] = await Promise.all([
+  const [meta, names, cats, ledger, cut, dm, binfo] = await Promise.all([
     loadBatchMeta(ready.map((r: any) => ({ batch_code: r.batch_code || '', model_name: r.model_name }))).catch(() => ({} as any)),
     loadBatchNames().catch(() => ({} as Record<string, string>)),
     loadStockCats().catch(() => ({} as Record<string, StockCat>)),
     loadSizeLedger().catch(() => ({} as any)),
     loadCutSizes().catch(() => ({} as any)),
-    loadDesignMaster().then(designLookup).catch(() => (() => undefined) as (m: string, d: string) => DesignInfo | undefined)
+    loadDesignMaster().then(designLookup).catch(() => (() => undefined) as (m: string, d: string) => DesignInfo | undefined),
+    loadBatchInfo().catch(() => ({} as Record<string, BatchInfo>))
   ]);
   // On Process rows carry the cutting label as model_name ("X NIGHTY - L SIZE"): use the real Model / Size from the batch, like the Production page does
   if (isWip) ready.forEach((r: any) => { const m = meta[r.batch_code || '']; if (m?.model) r.model_name = m.model; });
   const designOf = (r: any) => (r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code || '']?.design || '-');
   const colorOf = (r: any) => (r.color && r.color !== '-' ? r.color : meta[r.batch_code || '']?.color || '-');
-  const infoOf = (r: any) => dm(r.model_name, designOf(r));
+  // the rate of a size is the one given to THIS batch (Local Name); there is no general / design-wide price
+  const infoOf = (r: any) => infoForBatch(binfo[bkey(r.batch_code)], dm(r.model_name, designOf(r)), r.model_name, designOf(r));
   const labelOf = (x: { r: any }) => `${nameFor(names, x.r.batch_code) || x.r.model_name} · ${designOf(x.r)}`;
   const stock: StockRow[] = [];
   ready.forEach((r: any) => {

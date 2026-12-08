@@ -10,6 +10,7 @@ import BusyImport from './BusyImport';
 import { matchPhotosByName, uploadCatalogPhoto } from '../lib/image';
 import { loadBatchMeta, loadModelPhotos } from '../lib/batchMeta';
 import { loadDesignMaster, designLookup, rateFor, type DesignInfo } from '../lib/masterStore';
+import { loadBatchInfo, infoForBatch, bkey, type BatchInfo } from '../lib/batchInfo';
 import { uniqueNames, loadBatchNames, saveBatchNames , nameFor } from '../lib/batchNames';
 import { logAction } from '../lib/audit';
 import ShareBar, { whatsAppPdf } from '../components/ShareBar';
@@ -48,7 +49,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   const [adjType, setAdjType] = useState<'SALE' | 'RETURN' | 'DAMAGE'>('SALE');
   const [adjBy, setAdjBy] = useState<Record<string, string>>({});
   const [lastSale, setLastSale] = useState<any>(null);
-  const [gallery, setGallery] = useState<{ model: string; design: string } | null>(null);
+  const [gallery, setGallery] = useState<{ model: string; design: string; batch: string } | null>(null);
   const [adjusting, setAdjusting] = useState(false);
 
   const [meta, setMeta] = useState<Record<string, { design: string; color: string }>>({});
@@ -58,6 +59,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   const [cats, setCats] = useState<Record<string, StockCat>>({});
   const [catTab, setCatTab] = useState<'ALL' | StockCat>('ALL');
   const [dm, setDm] = useState<(m: string, d: string) => DesignInfo | undefined>(() => () => undefined);
+  const [binfo, setBinfo] = useState<Record<string, BatchInfo>>({});
 
   const loadAll = useCallback(async () => {
     setError('');
@@ -77,6 +79,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
         try { setCats(await loadStockCats()); } catch { /* optional */ }
         try { setLedger(await loadSizeLedger()); setCutSizes(await loadCutSizes()); } catch { /* optional */ }
         try { const lk = designLookup(await loadDesignMaster()); setDm(() => lk); } catch { /* optional */ }
+        try { setBinfo(await loadBatchInfo()); } catch { /* optional */ }
         const ph = await loadModelPhotos();
         setPhotoOf(() => ph.photoOf);
       } catch { /* photos / labels are optional */ }
@@ -103,7 +106,8 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   useEffect(() => { loadAll(); }, [loadAll]);
 
   const designOf = (r: any) => (r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code || '']?.design || '-');
-  const infoOf = (r: any) => dm(r.model_name, designOf(r));
+  // rate / MRP / material / fit / photos / colours of THIS batch only – no general price, nothing shared with another Local Name
+  const infoOf = (r: any) => infoForBatch(binfo[bkey(r.batch_code)], dm(r.model_name, designOf(r)), r.model_name, designOf(r));
   const colorOf = (r: any) => (r.color && r.color !== '-' ? r.color : meta[r.batch_code || '']?.color || '-');
   const handlePhoto = async (r: any, file: File | null) => {
     if (!file) return;
@@ -348,7 +352,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
               <tr key={`${r.id ?? idx}-${sk}`} data-size={sk} style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={styles.td}>
                   {(() => {
-                    const img = photoOf(r.model_name, designOf(r), colorOf(r)) || infoOf(r)?.photos?.find(Boolean) || '';
+                    const bInfo = binfo[bkey(r.batch_code)]; const img = (bInfo?.hideMain ? '' : bInfo?.main || photoOf(r.model_name, designOf(r), colorOf(r))) || infoOf(r)?.photos?.find(Boolean) || '';
                     const busy = uploadingKey === `${r.model_name}|${designOf(r)}`;
                     return (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -357,7 +361,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
                           {busy ? '...' : img ? '🔄' : tr('📷 படம்', '📷 Photo')}
                           <input type="file" accept="image/*" disabled={busy} onChange={e => { handlePhoto(r, e.target.files && e.target.files[0] ? e.target.files[0] : null); e.target.value = ''; }} style={{ display: 'none' }} />
                         </label>
-                        <button type="button" title={tr('4 படங்கள் + நிறச் சதுரங்கள்', '4 photos + colour squares')} onClick={() => setGallery({ model: r.model_name, design: designOf(r) })} style={{ ...styles.secondaryBtn, padding: '5px 8px', fontSize: '11px' }}>🖼️</button>
+                        <button type="button" title={tr('4 படங்கள் + நிறச் சதுரங்கள்', '4 photos + colour squares')} onClick={() => setGallery({ model: r.model_name, design: designOf(r), batch: String(r.batch_code || '') })} style={{ ...styles.secondaryBtn, padding: '5px 8px', fontSize: '11px' }}>🖼️</button>
                       </div>
                     );
                   })()}
@@ -503,7 +507,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
       </Collapsible>
       <BusyImport showrooms={showrooms.map(s => String(s.showroom_name).trim()).filter(Boolean)} onDone={loadAll} />
 
-      {gallery && <GalleryEditor model={gallery.model} design={gallery.design} onClose={() => setGallery(null)} onSaved={loadAll} />}
+      {gallery && <GalleryEditor model={gallery.model} design={gallery.design} batch={gallery.batch} onClose={() => setGallery(null)} onSaved={loadAll} />}
     </div>
   );
 }

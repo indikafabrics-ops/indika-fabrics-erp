@@ -117,7 +117,7 @@ export default function BatchReport() {
         fabrics.forEach((f: any) => { const m = num(f.issueMeters); let rt = num(f.rate) || rateOfStock.get(String(f.stockId)) || 0; if (!(rt > 0)) rt = sheetRate; if (!(rt > 0) && m > 0) known = false; cost += m * rt; });
         r.fabCost = r2(cost); r.rateKnown = known && r.fabricM > 0; r.fabRate = r.fabricM > 0 ? r3(cost / r.fabricM) : 0;
         r.dInfo = lookup(r.model, String(fabrics[0]?.design_no || '-')) || lookup(r.model, '-');
-        if (!(r.price > 0)) { const rt = rateFor(r.dInfo, ''); r.price = rt.price; if (!(r.mrp > 0)) r.mrp = rt.mrp; }
+        // no general / design-wide price is borrowed: the price here is the one entered at Cutting (size-wise rates are in Ready Stock)
         // size_pieces_json is an array of { size, pieces }
         asArr(c?.size_pieces_json).forEach(sz => { const k = String(sz.size || '-'); r!.sizes[k] = (r!.sizes[k] || 0) + num(sz.pieces); });
         { // Standard M/Pc entered per size at Cutting (falls back to the Cost Sheet value)

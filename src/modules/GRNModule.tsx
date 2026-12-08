@@ -11,6 +11,7 @@ import { readTableFile } from '../lib/xlsx';
 import { logAction } from '../lib/audit';
 import { saveBatchNames, uniqueNames } from '../lib/batchNames';
 import { saveSupplierDetail, saveDesignInfo } from '../lib/masterStore';
+import { saveBatchInfo } from '../lib/batchInfo';
 import { STOCK_CATS, catLabel, saveStockCats, type StockCat } from '../lib/stockCat';
 import { gstChoices } from '../lib/settings';
 import { GST_REGEX, type OpeningBulkRow } from '../lib/constants';
@@ -754,6 +755,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
   };
 
   const sizeUpdates: Record<string, SizeMap> = {};
+  const batchOfRow = new Map<any, string>(); // opening row → the batch code it was saved under
   const insertRow = async (row: OpeningBulkRow): Promise<string> => {
     const numQty = num(row.qty);
     const rateVal = num(row.rate);
@@ -761,6 +763,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
     const designText = row.designNo.trim() || '-';
     const colorText = [row.color.trim(), (row.color2 || '').trim()].filter(Boolean).filter((c, i, a) => a.indexOf(c) === i).join(', ') || '-';
     const batchText = row.batchCode.trim() || `OPN-${row.stage}-${rnd()}`;
+    batchOfRow.set(row, batchText);
     const today = todayStr();
 
     if (row.stage === 'FABRIC') {
@@ -891,11 +894,18 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
     try {
       const readyOnes = valid.filter(r => !failed.includes(r) && GARMENT_STAGES.includes(r.stage) && (r.size || r.fit || r.material || num(r.rate) > 0 || num(r.mrp) > 0));
       if (readyOnes.length) await saveDesignInfo(readyOnes.map(r => ({ model: r.stage === 'TRADING' ? `Trading: ${r.model.trim()}` : r.model.trim(), design: r.designNo.trim() || '-', material: r.material, fit: r.fit, sizes: r.size, price: num(r.rate), mrp: num(r.mrp), rates: r.size.trim() && (num(r.rate) > 0 || num(r.mrp) > 0) ? { [r.size.trim()]: { price: num(r.rate) || undefined, mrp: num(r.mrp) || undefined } } : undefined })));
+      // the same details kept for each batch (Local Name) itself – the Catalog / Ready Stock read these, never a shared design-wide price
+      for (const r of readyOnes) {
+        const code = batchOfRow.get(r); if (!code) continue;
+        const sz = r.size.trim();
+        await saveBatchInfo(code, { material: String(r.material || '').trim(), fit: String(r.fit || '').trim(), rates: sz && (num(r.rate) > 0 || num(r.mrp) > 0) ? { [sz]: { price: num(r.rate) || undefined, mrp: num(r.mrp) || undefined } } : undefined });
+      }
     } catch { /* details are optional */ }
     try { await saveBatchNames(localNames); } catch { /* optional */ }
     try { await saveStockCats(catMap); } catch { notify(tr('இருப்புப் பிரிவு சேமிக்க முடியவில்லை (Ready Stock பக்கத்தில் மாற்றலாம்).', 'Could not save the stock category (you can change it on the Ready Stock page).'), 'warn'); }
     try { if (Object.keys(sizeUpdates).length) await saveSizeUpdates(sizeUpdates); } catch { notify(tr('சைஸ் விவரம் சேமிக்க முடியவில்லை (பீஸ் சேமிக்கப்பட்டுள்ளது).', 'Could not save size details (the pieces are saved).'), 'warn'); }
     Object.keys(sizeUpdates).forEach(k => delete sizeUpdates[k]);
+    batchOfRow.clear();
     if (saved > 0) logAction(`Opening Stock சேமிப்பு: ${saved} வரி`);
     setSaving(false);
 
