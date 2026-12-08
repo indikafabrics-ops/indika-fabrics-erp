@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchAll, errMsg } from '../lib/supabase';
+import { num } from '../lib/helpers';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { loadModelPhotos } from '../lib/batchMeta';
 import { uploadBatchPhoto, uploadLocalPhoto } from '../lib/image';
@@ -8,6 +9,7 @@ import { isOffline, OFFLINE_MSG } from '../lib/net';
 import { EmptyRow, ErrorBanner, Loading, TableWrap, MoreRow, notify, styles, useCap } from '../components/ui';
 import { tr } from '../lib/i18n';
 import PhotoCheck from '../components/PhotoCheck';
+import BulkLocalPhotos from '../components/BulkLocalPhotos';
 
 interface BRow { code: string; model: string; design: string; name: string; photo: string; localPhoto: string }
 
@@ -25,12 +27,22 @@ export default function CatalogPhotosModule() {
   const load = useCallback(async () => {
     try {
       setError('');
-      const [cut, names, ph] = await Promise.all([fetchAll('pommys_cutting_batches', 'batch_code,product_model,selected_fabrics_json', undefined, 'batch_code'), loadBatchNames().catch(() => ({} as Record<string, string>)), loadModelPhotos()]);
-      setRows(cut.slice().reverse().map((c: any) => {
+      const [cut, names, ph, ready] = await Promise.all([fetchAll('pommys_cutting_batches', 'batch_code,product_model,selected_fabrics_json', undefined, 'batch_code'), loadBatchNames().catch(() => ({} as Record<string, string>)), loadModelPhotos(), fetchAll('pommys_ready_stock', 'batch_code,model_name,design_no,color,ready_pieces').catch(() => [] as any[])]);
+      const cutRows: BRow[] = cut.slice().reverse().map((c: any) => {
         const f0 = (Array.isArray(c.selected_fabrics_json) ? c.selected_fabrics_json : [])[0] || {};
         const name = nameFor(names, c.batch_code);
         return { code: String(c.batch_code), model: String(c.product_model || '-'), design: `${f0.design_no || '-'} ${f0.color || ''}`.trim(), name, photo: ph.batchPhotoOf(String(c.batch_code)), localPhoto: name ? ph.localPhotoOf(name) : '' };
-      }));
+      });
+      // opening-stock batches (OPN-…, Stock Godown-2) are not cutting batches – they must be listed too, or their Local Names can never get a photo here
+      const seen = new Set(cutRows.map(r => r.code));
+      const opn: BRow[] = [];
+      ready.filter((r: any) => num(r.ready_pieces) > 0 && r.batch_code).forEach((r: any) => {
+        const code = String(r.batch_code).replace(/(-P\d*)+$/, '');
+        if (seen.has(code)) return; seen.add(code);
+        const name = nameFor(names, code);
+        opn.push({ code, model: String(r.model_name || '-'), design: `${r.design_no || '-'} ${r.color && r.color !== '-' ? r.color : ''}`.trim(), name, photo: ph.batchPhotoOf(code), localPhoto: name ? ph.localPhotoOf(name) : '' });
+      });
+      setRows([...cutRows, ...opn]);
     } catch (e: any) { setError(tr('படப் பட்டியலை ஏற்ற முடியவில்லை: ', 'Could not load the photo list: ') + errMsg(e)); } finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -71,6 +83,7 @@ export default function CatalogPhotosModule() {
         <button type="button" onClick={load} style={{ ...styles.secondaryBtn, marginLeft: 'auto' }}>{tr(`↻ புதுப்பி`, `↻ Refresh`)}</button>
       </div>
       <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>{tr(`லோக்கல் பெயர் படம் — அந்தப் பெயரில் வெட்டிய எல்லா பேட்ச்சுக்கும் பொதுவானது. பேட்ச் படம் — அந்த ஒரு பேட்ச்சுக்கு மட்டும். கேட்லாக் (அறிக்கை) பக்கத்தில் இவை தானாகத் தெரியும்.`, `Local Name photo — common to every batch cut under that name. Batch photo — for that one batch only. These show automatically on the Catalog (Report) page.`)}</div>
+      <BulkLocalPhotos names={Array.from(new Set(rows.map(r => r.name).filter(Boolean)))} hasPhoto={n => rows.some(r => r.name === n && !!r.localPhoto)} onDone={load} />
       <PhotoCheck onChanged={load} />
       <TableWrap minWidth={760}>
         <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('மாடல்', 'Model'), tr('டிசைன் / நிறம்', 'Design / Color'), tr('பேட்ச் படம்', 'Batch Photo'), tr('லோக்கல் படம்', 'Local Photo'), tr('செயல்', 'Action')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>

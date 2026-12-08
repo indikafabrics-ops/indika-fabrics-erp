@@ -261,7 +261,13 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
 
         const list = Array.from(map.values());
         const namesPerDesign = new Map<string, number>(); // how many DIFFERENT Local Names share this Model + Design
-        { const seenN = new Map<string, Set<string>>(); list.forEach(c => { const k = `${c.model}|${c.design}`; const st = seenN.get(k) || new Set<string>(); st.add(c.name || '-'); seenN.set(k, st); }); seenN.forEach((st, k) => namesPerDesign.set(k, st.size)); }
+        { // counted over EVERY godown (not only the tab shown), so a design whose other Local Name sits in another godown is never taken as "one name only"
+          const seenN = new Map<string, Set<string>>();
+          const note = (m: string, d: string, nm: string) => { const k = `${String(m || '-').trim() || '-'}|${String(d || '-').trim() || '-'}`; const st = seenN.get(k) || new Set<string>(); st.add(nm || '-'); seenN.set(k, st); };
+          allReady.forEach((r: any) => { const mm = meta[r.batch_code || '']; note(r.model_name, r.design_no && r.design_no !== '-' ? r.design_no : mm?.design || '-', nameFor(bnames, String(r.batch_code || ''))); });
+          list.forEach(c => note(c.model, c.design, c.name));
+          seenN.forEach((st, k) => namesPerDesign.set(k, st.size));
+        }
         list.forEach(card => {
           card.colorCount = countOf(card.model, card.design);
           const own = Array.from(card.batchInfo.keys()).map(b => binfo[bkey(b)]?.main).find(Boolean) || '';
@@ -281,7 +287,8 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
             const first = Array.from(card.batchInfo.values()).find(b => b.photo);
             if (first) { card.image = first.photo; return; }
             // Existing (opening) stock without its own photo stays EMPTY – it is never shown with another design's picture
-            if ([...card.batchInfo.keys()].every(b => catOf(cats, b) === 'Existing Stock')) { card.image = ''; return; }
+            // …except the photo uploaded for exactly this Model + Design when this design's ONLY Local Name in stock is this card (then it is this stock's own photo)
+            if (!soleName && [...card.batchInfo.keys()].every(b => catOf(cats, b) === 'Existing Stock')) { card.image = ''; return; }
             card.designImg = true;
           }
           for (const line of card.colors.values()) {
