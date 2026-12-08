@@ -86,7 +86,7 @@ export default function PublicCatalog() {
         if (single) list = list.filter(c => !qDesign || c.design.toLowerCase() === qDesign.trim().toLowerCase());
         list.sort((a, b) => (a.model + a.design).localeCompare(b.model + b.design));
         setCards(list);
-      } catch (err: any) { setError(tr('கேட்டலாக்கை ஏற்ற முடியவில்லை: ', 'Could not load Catalog: ') + errMsg(err)); }
+      } catch (err: any) { setError(tr('கேட்லாக்கை ஏற்ற முடியவில்லை: ', 'Could not load Catalog: ') + errMsg(err)); }
     })();
   }, [qModel, qDesign, qList]);
 

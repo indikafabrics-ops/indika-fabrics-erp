@@ -1,3 +1,4 @@
+import { tr } from './i18n';
 import { supabase } from './supabase';
 
 /** Shrinks a phone photo (often 3-5 MB) to ~1000px JPEG so uploads are fast and the catalog loads quickly. */
@@ -21,12 +22,33 @@ export async function compressImage(file: File, maxSide = 1000, quality = 0.8): 
 }
 
 /** Uploads a photo to the existing "assets" bucket and returns its public URL (throws on failure). */
-export async function uploadPhoto(file: File, folder: string): Promise<string> {
+export async function uploadPhoto(file: File, folder: string, owner?: string, label?: string): Promise<string> {
   const blob = await compressImage(file);
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`;
+  // garment photos must be the real stock item: warn when the same picture already belongs to another item (fabric / colour-swatch photos are not checked)
+  const g = folder === 'models' ? await guard(blob, owner || `file:${path}`) : { h: '' };
   const { error } = await supabase.storage.from('assets').upload(path, blob, { contentType: blob.type || 'image/jpeg' });
   if (error) throw error;
+  if (g.h) void remember(path, g.h, owner || `file:${path}`, label || tr('படம்', 'Photo'));
   return supabase.storage.from('assets').getPublicUrl(path).data.publicUrl;
+}
+
+/** same-photo check before a garment photo is saved (throws DUP_CANCELLED when the user says no) */
+async function guard(blob: Blob, owner: string): Promise<{ h: string }> {
+  const pg = await import('./photoGuard');
+  const r = await pg.confirmUnique(blob, owner);
+  if (!r.ok) throw new Error(pg.DUP_CANCELLED);
+  return { h: r.h };
+}
+async function remember(path: string, h: string, owner: string, label: string) { const pg = await import('./photoGuard'); await pg.recordHash(path, h, owner, label); }
+/** the Local Name of a batch (a batch photo and its Local Name photo are the same stock, so they share one owner) */
+export async function batchOwner(code: string): Promise<{ owner: string; label: string }> {
+  try {
+    const bn = await import('./batchNames');
+    const nm = bn.nameFor(await bn.loadBatchNames(), code);
+    if (nm) return { owner: `local:${nm.trim().toUpperCase()}`, label: nm };
+  } catch { /* no name */ }
+  return { owner: `batch:${String(code).replace(/(-P\d*)+$/, '')}`, label: `${tr('பேட்ச்', 'Batch')} ${code}` };
 }
 
 // ---- Manual catalog photos (any Model + Design: opening stock, trading goods, or replacing a cutting photo) ----
@@ -36,8 +58,11 @@ export const catalogKey = (model: string, design: string) => `${slug(model)}__${
 export async function uploadCatalogPhoto(model: string, design: string, file: File): Promise<string> {
   const blob = await compressImage(file);
   const path = `catalog/${catalogKey(model, design)}.jpg`;
+  const owner = `design:${catalogKey(model, design)}`;
+  const g = await guard(blob, owner);
   const { error } = await supabase.storage.from('assets').upload(path, blob, { contentType: 'image/jpeg', upsert: true });
   if (error) throw error;
+  void remember(path, g.h, owner, `${model} ${design}`);
   return supabase.storage.from('assets').getPublicUrl(path).data.publicUrl + '?t=' + Date.now();
 }
 
@@ -46,8 +71,11 @@ export const batchPhotoKey = (code: string) => `batch__${slug(code)}`;
 export async function uploadBatchPhoto(code: string, file: File): Promise<string> {
   const blob = await compressImage(file);
   const path = `catalog/${batchPhotoKey(code)}.jpg`;
+  const bo = await batchOwner(code);
+  const g = await guard(blob, bo.owner);
   const { error } = await supabase.storage.from('assets').upload(path, blob, { contentType: 'image/jpeg', upsert: true });
   if (error) throw error;
+  void remember(path, g.h, bo.owner, bo.label);
   return supabase.storage.from('assets').getPublicUrl(path).data.publicUrl + '?t=' + Date.now();
 }
 
@@ -56,8 +84,11 @@ export const localPhotoKey = (name: string) => `local__${slug(String(name || '')
 export async function uploadLocalPhoto(name: string, file: File): Promise<string> {
   const blob = await compressImage(file);
   const path = `catalog/${localPhotoKey(name)}.jpg`;
+  const lo = { owner: `local:${String(name || '').trim().toUpperCase()}`, label: String(name || '').trim() };
+  const g = await guard(blob, lo.owner);
   const { error } = await supabase.storage.from('assets').upload(path, blob, { contentType: 'image/jpeg', upsert: true });
   if (error) throw error;
+  void remember(path, g.h, lo.owner, lo.label);
   return supabase.storage.from('assets').getPublicUrl(path).data.publicUrl + '?t=' + Date.now();
 }
 

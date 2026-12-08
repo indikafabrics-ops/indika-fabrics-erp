@@ -11,7 +11,7 @@ const KEY = 'pommys_lang';
 let cur: Lang = (() => { try { return localStorage.getItem(KEY) === 'en' ? 'en' : 'ta'; } catch { return 'ta'; } })();
 const subs = new Set<() => void>();
 
-// The app already has its own Tamil / English switch. Chrome's automatic page translation turns Tamil words into wrong English ("கேட்டலாக்" became "Listen"), so it is switched off for this page.
+// The app already has its own Tamil / English switch. Chrome's automatic page translation turns Tamil words into wrong English ("கேட்லாக்" became "Listen"), so it is switched off for this page.
 try {
   document.documentElement.lang = cur === 'en' ? 'en' : 'ta';
   document.documentElement.setAttribute('translate', 'no');

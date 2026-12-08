@@ -70,7 +70,7 @@ export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: Us
   mi('production', '🏭', ['நடப்பு உற்பத்தி', 'நேரடி உற்பத்திக் கண்காணிப்பு'], ['Production WIP', 'Live Production Tracking (WIP)'], ['ADMIN', 'OFFICE']),
   mi('storeroom', '🏪', ['ஸ்டோர் ரூம் & டிரிம்ஸ்', 'ஸ்டோர் ரூம், துணைப் பொருட்கள் & டிரிம்ஸ் இருப்பு'], ['Store Room & Trims', 'Store Room, Accessories & Trims Stock'], ['ADMIN', 'OFFICE']),
   mi('readystock', '👕', ['தயார் ஸ்டாக்', 'தயார் ஸ்டாக் (கோடவுன்)'], ['Ready Stock', 'Ready Stock (Godown)'], ['ADMIN', 'OFFICE']),
-  mi('orderform', '📝', ['ஆர்டர் படிவம்', 'ஆர்டர் படிவம் — பார்ட்டி / ஷோரூம் தேர்வு → கேட்டலாக் → ஆர்டர்'], ['Order Form', 'Order Form — choose Party / Showroom → Catalog → Order'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
+  mi('orderform', '📝', ['ஆர்டர் படிவம்', 'ஆர்டர் படிவம் — பார்ட்டி / ஷோரூம் தேர்வு → கேட்லாக் → ஆர்டர்'], ['Order Form', 'Order Form — choose Party / Showroom → Catalog → Order'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
   mi('orders', '📋', ['ஆர்டர் மேசை', 'ஆர்டர் மேசை — அனுமதி / திருத்து / நிராகரி / கண்காணி (வாடிக்கையாளர் / ஷோரூம்: என் ஆர்டர்கள்)'], ['Orders Desk', 'Orders Desk — Approve / Edit / Reject / Track (Customer / Showroom: My Orders)'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
   mi('trading', '📦', ['பிஸி ஸ்டாக் பதிவேற்றம்', 'பிஸி ஸ்டாக் பதிவேற்றம் & ஷோரூம் ஸ்டாக் (சேர் / திருத்து / நீக்கு)'], ['Busy Stock Upload', 'Busy Stock Upload & Showroom Stock (Entry / Edit / Delete)'], ['ADMIN', 'OFFICE']),
   mi('costing', '🧮', ['காஸ்டிங் & விலை நிர்ணயம்', 'ஆடைச் செலவு & மொத்த / சில்லறை விலை நிர்ணயம்'], ['Costing & Rate Fixer', 'Garment Costing & Wholesale / Retail Rate Fixer'], ['ADMIN']),
@@ -79,8 +79,8 @@ export const MENU_ITEMS: { key: MenuKey; label: string; title: string; roles: Us
   mi('reports', '📊', ['முதன்மை அறிக்கைகள் & ஏற்றுமதி', 'ஸ்டாக் சுருக்கம், கோடவுன், ஷோரூம், எண்ட்-பிட் / சேதம் & சப்ளையர் அறிக்கைகள்'], ['Master Reports & Export', 'Stock Summary, Godown, Showroom, End-Bit/Damage & Supplier Reports'], ['ADMIN', 'OFFICE']),
   mi('masters', '🗂️', ['மாஸ்டர்கள்', 'மாஸ்டர்கள் — பார்ட்டி, சப்ளையர், ஷோரூம், பொருள் / டிசைன் (சேர் / திருத்து / நீக்கு)'], ['Masters', 'Masters — Party, Supplier, Showroom, Product / Design (Add / Edit / Delete)'], ['ADMIN', 'OFFICE']),
   mi('orderreports', '📈', ['ஆர்டர் அறிக்கைகள்', 'உற்பத்தித் தேவை & விற்பனையாளர் வாரி ஆர்டர் அறிக்கைகள்'], ['Order Reports', 'Production Demand & Salesman-wise Order Reports'], ['ADMIN', 'OFFICE']),
-  mi('catalog', '📒', ['Catalog', 'டிசைன் கேட்டலாக் & மாதிரித் தாள்'], ['Catalog', 'Design Catalog & Sample Sheet'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
-  mi('catphotos', '📷', ['கேட்டலாக் படங்கள்', 'கேட்டலாக் படங்கள் — பேட்ச் / உள்ளூர்ப் பெயர் படப் பதிவு'], ['Catalog Photos', 'Catalog Photos — Batch / Local Name photo entry'], ['ADMIN', 'OFFICE']),
+  mi('catalog', '📒', ['கேட்லாக்', 'டிசைன் கேட்லாக் & மாதிரித் தாள்'], ['Catalog', 'Design Catalog & Sample Sheet'], ['ADMIN', 'OFFICE', 'SALESMAN', 'CUSTOMER', 'SHOWROOM']),
+  mi('catphotos', '📷', ['கேட்லாக் படங்கள்', 'கேட்லாக் படங்கள் — பேட்ச் / உள்ளூர்ப் பெயர் படப் பதிவு'], ['Catalog Photos', 'Catalog Photos — Batch / Local Name photo entry'], ['ADMIN', 'OFFICE']),
   mi('analysis', '🔎', ['தேடல் & பகுப்பாய்வு', 'தேடல், பேட்ச் பயணம், லாபம், தினசரிச் சுருக்கம்'], ['Search & Analysis', 'Search, Batch Timeline, Profit, Daily Summary'], ['ADMIN', 'OFFICE']),
   mi('security', '🔐', ['பாதுகாப்பு & நிர்வாகம்', 'பயனர் பங்குகள், உரிமைகள் & பயனர் மேலாண்மை'], ['Security & Admin', 'User Roles, Rights & User Manager'], ['ADMIN']),
   mi('settings', '⚙️', ['அமைப்புகள்', 'நிர்வாகி அமைப்புகள்'], ['Settings', 'Admin Settings'], ['ADMIN']),
@@ -110,7 +110,7 @@ export const LOGIN_TABS: { role: UserRole; label: string; subtitle: string; badg
   { role: 'ADMIN', get label() { return getLang() === 'en' ? '🛡️ Admin' : '🛡️ நிர்வாகி'; }, get subtitle() { return getLang() === 'en' ? 'Admin Portal Login' : 'நிர்வாகி நுழைவு'; }, badgeBg: '#fee2e2', badgeColor: '#b91c1c' },
   { role: 'OFFICE', get label() { return getLang() === 'en' ? '🏢 Office' : '🏢 அலுவலகம்'; }, get subtitle() { return getLang() === 'en' ? 'Office Staff Portal Login' : 'அலுவலகப் பணியாளர் நுழைவு'; }, badgeBg: '#dbeafe', badgeColor: '#1d4ed8' },
   { role: 'SALESMAN', get label() { return getLang() === 'en' ? '👔 Salesman' : '👔 விற்பனையாளர்'; }, get subtitle() { return getLang() === 'en' ? 'Salesman Portal Login' : 'விற்பனையாளர் நுழைவு'; }, badgeBg: '#fef3c7', badgeColor: '#b45309' },
-  { role: 'CUSTOMER', get label() { return getLang() === 'en' ? '🛍️ Customer' : '🛍️ வாடிக்கையாளர்'; }, get subtitle() { return getLang() === 'en' ? 'Customer Catalog Login' : 'வாடிக்கையாளர் கேட்டலாக் நுழைவு'; }, badgeBg: '#dcfce7', badgeColor: '#15803d' },
+  { role: 'CUSTOMER', get label() { return getLang() === 'en' ? '🛍️ Customer' : '🛍️ வாடிக்கையாளர்'; }, get subtitle() { return getLang() === 'en' ? 'Customer Catalog Login' : 'வாடிக்கையாளர் கேட்லாக் நுழைவு'; }, badgeBg: '#dcfce7', badgeColor: '#15803d' },
   { role: 'SHOWROOM', get label() { return getLang() === 'en' ? '🏬 Showroom' : '🏬 ஷோரூம்'; }, get subtitle() { return getLang() === 'en' ? 'Showroom Indent Login' : 'ஷோரூம் இன்டென்ட் நுழைவு'; }, badgeBg: '#ede9fe', badgeColor: '#6d28d9' }
 ];
 

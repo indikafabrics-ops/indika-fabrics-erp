@@ -7,6 +7,7 @@ import { logAction } from '../lib/audit';
 import { isOffline, OFFLINE_MSG } from '../lib/net';
 import { EmptyRow, ErrorBanner, Loading, TableWrap, MoreRow, notify, styles, useCap } from '../components/ui';
 import { tr } from '../lib/i18n';
+import PhotoCheck from '../components/PhotoCheck';
 
 interface BRow { code: string; model: string; design: string; name: string; photo: string; localPhoto: string }
 
@@ -63,13 +64,14 @@ export default function CatalogPhotosModule() {
     <div style={styles.card}>
       {error && <ErrorBanner message={error} onRetry={load} />}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
-        <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`📷 கேட்டலாக் படங்கள் (பதிவு)`, `📷 Catalog Photos (Entry)`)}</h4>
+        <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`📷 கேட்லாக் படங்கள் (பதிவு)`, `📷 Catalog Photos (Entry)`)}</h4>
         <span style={{ fontSize: 12, color: '#64748b' }}>{tr(`${shown.length} / ${rows.length} பேட்ச் • படம் இல்லாதவை ${missing}`, `${shown.length} / ${rows.length} batches • without photo ${missing}`)}</span>
         <input type="text" aria-label={tr('படத் தேடல்', 'Photo Search')} placeholder={tr('🔍 பேட்ச் / லோக்கல் பெயர் / மாடல் / டிசைன்', '🔍 Batch / Local Name / Model / Design')} value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, maxWidth: 280 }} />
         <label style={{ fontSize: 12, display: 'flex', gap: 4, alignItems: 'center' }}><input type="checkbox" checked={noPhotoOnly} onChange={e => setNoPhotoOnly(e.target.checked)} /> {tr(`படம் இல்லாதவை மட்டும்`, `Without photo only`)}</label>
         <button type="button" onClick={load} style={{ ...styles.secondaryBtn, marginLeft: 'auto' }}>{tr(`↻ புதுப்பி`, `↻ Refresh`)}</button>
       </div>
-      <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>{tr(`லோக்கல் பெயர் படம் — அந்தப் பெயரில் வெட்டிய எல்லா பேட்ச்சுக்கும் பொதுவானது. பேட்ச் படம் — அந்த ஒரு பேட்ச்சுக்கு மட்டும். கேட்டலாக் (அறிக்கை) பக்கத்தில் இவை தானாகத் தெரியும்.`, `Local Name photo — common to every batch cut under that name. Batch photo — for that one batch only. These show automatically on the Catalog (Report) page.`)}</div>
+      <div style={{ fontSize: 11, color: '#64748b', marginBottom: 8 }}>{tr(`லோக்கல் பெயர் படம் — அந்தப் பெயரில் வெட்டிய எல்லா பேட்ச்சுக்கும் பொதுவானது. பேட்ச் படம் — அந்த ஒரு பேட்ச்சுக்கு மட்டும். கேட்லாக் (அறிக்கை) பக்கத்தில் இவை தானாகத் தெரியும்.`, `Local Name photo — common to every batch cut under that name. Batch photo — for that one batch only. These show automatically on the Catalog (Report) page.`)}</div>
+      <PhotoCheck onChanged={load} />
       <TableWrap minWidth={760}>
         <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[tr('பேட்ச்', 'Batch'), tr('லோக்கல் பெயர்', 'Local Name'), tr('மாடல்', 'Model'), tr('டிசைன் / நிறம்', 'Design / Color'), tr('பேட்ச் படம்', 'Batch Photo'), tr('லோக்கல் படம்', 'Local Photo'), tr('செயல்', 'Action')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
         <tbody>

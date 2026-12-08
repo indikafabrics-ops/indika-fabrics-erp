@@ -5,7 +5,7 @@ import { errMsg } from '../lib/supabase';
 import { PHOTO_LABELS, MAX_PHOTOS, MAX_SWATCHES, emptyPhotoSlot, emptySwatchSlot, photoSlotsFrom, swatchSlotsFrom, resolvePhotoSlots, resolveSwatchSlots, type PhotoSlot, type SwatchSlot } from '../lib/gallery';
 import { loadDesignMaster, saveDesignInfo, designLookup, type Swatch } from '../lib/masterStore';
 import { supabase } from '../lib/supabase';
-import { catalogKey, uploadCatalogPhoto, listCatalogPhotos, uploadBatchPhoto, batchPhotoKey } from '../lib/image';
+import { batchOwner, catalogKey, uploadCatalogPhoto, listCatalogPhotos, uploadBatchPhoto, batchPhotoKey } from '../lib/image';
 import { loadBatchInfo, saveBatchInfo, bkey } from '../lib/batchInfo';
 import { loadModelPhotos } from '../lib/batchMeta';
 import { tr } from '../lib/i18n';
@@ -132,7 +132,8 @@ export function GalleryEditor({ model, design, batch, onClose, onSaved }: { mode
   const save = once('GallerySlots.tsx:save:119', async () => {
     setBusy(true);
     try {
-      const p = await resolvePhotoSlots(photos);
+      const own = batch ? await batchOwner(batch) : { owner: `design:${catalogKey(model, design)}`, label: `${model} ${design}` };
+      const p = await resolvePhotoSlots(photos, own.owner, own.label);
       const s = await resolveSwatchSlots(swatches);
       let hideMain: boolean | undefined;
       if (batch) {
@@ -167,7 +168,7 @@ export function GalleryEditor({ model, design, batch, onClose, onSaved }: { mode
           <b style={{ color: '#0f172a' }}>{batch ? tr(`🖼️ ${batch} / ${model} / ${design} — இந்த பேட்ச்சுக்கு மட்டும்`, `🖼️ ${batch} / ${model} / ${design} — this batch only`) : tr(`🖼️ ${model} / ${design} — படங்கள் & நிறங்கள்`, `🖼️ ${model} / ${design} — Photos & Colours`)}</b>
           <button type="button" onClick={onClose} style={{ background: '#fee2e2', color: '#b91c1c', border: 'none', borderRadius: '6px', padding: '6px 12px', fontWeight: 'bold', cursor: 'pointer' }}>{tr(`← பின்`, `← Back`)}</button>
         </div>
-        <label style={styles.label}>{tr(`முதன்மைப் படம் (கேட்டலாக் முகப்புப் படம்)`, `Main photo (Catalog cover image)`)}</label>
+        <label style={styles.label}>{tr(`முதன்மைப் படம் (கேட்லாக் முகப்புப் படம்)`, `Main photo (Catalog cover image)`)}</label>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '14px' }}>
           <div style={{ width: 78, height: 78, borderRadius: 8, border: '1px dashed #94a3b8', background: '#f1f5f9', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{mainPreview ? <img src={mainPreview} alt={tr('முதன்மை', 'Main')} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : '📷'}</div>
           <label style={{ ...styles.secondaryBtn, cursor: 'pointer' }}>🔄 {mainPreview ? tr('மாற்று', 'Replace') : tr('சேர்', 'Add')}<input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files && e.target.files[0]; if (f) { setMainFile(f); setMainGone(false); } e.target.value = ''; }} /></label>

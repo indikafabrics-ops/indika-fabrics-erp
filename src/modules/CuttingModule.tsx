@@ -154,7 +154,7 @@ export default function CuttingModule({ user }: { user?: any }) {
       let photoUrls: string[] = [];
       let swatchList: any[] = [];
       try {
-        const p = await resolvePhotoSlots(photoSlots);
+        const p = await resolvePhotoSlots(photoSlots, localName.trim() ? `local:${localName.trim().toUpperCase()}` : undefined, localName.trim() || undefined);
         photoUrls = p.urls; modelImageUrl = p.urls.find(u => u) || '';
         if (p.failed) photoWarn = tr(` (${p.failed} மாடல் படம் ஏறவில்லை)`, ` (${p.failed} model photo(s) failed to upload)`);
         const sw = await resolveSwatchSlots(swatchSlots);
@@ -173,7 +173,7 @@ export default function CuttingModule({ user }: { user?: any }) {
         }
         let colorImageUrl = '';
         if (f.photoFile) {
-          try { colorImageUrl = await uploadPhoto(f.photoFile, 'models'); } catch { if (!photoWarn) photoWarn = tr(' (நிறப் படம் ஏறவில்லை)', ' (colour photo failed to upload)'); }
+          try { colorImageUrl = await uploadPhoto(f.photoFile, 'models', localName.trim() ? `local:${localName.trim().toUpperCase()}` : undefined, localName.trim() || undefined); } catch { if (!photoWarn) photoWarn = tr(' (நிறப் படம் ஏறவில்லை)', ' (colour photo failed to upload)'); }
         }
         fabricsJson.push({
           stockId: s.id, issueMeters: issue, item_name: s.item_name, design_no: s.design_no || '-', color: s.color || '-',
@@ -350,7 +350,7 @@ export default function CuttingModule({ user }: { user?: any }) {
               <input type="number" min="0" step="any" placeholder={tr('விற்பனை விலை ₹ (எல்லா சைஸுக்கும்)', 'Selling Price ₹ (all sizes)')} value={price} onChange={e => setPrice(e.target.value)} style={styles.input} />
               <input type="number" min="0" step="any" placeholder={tr('MRP ₹ (எல்லா சைஸுக்கும்)', 'MRP ₹ (all sizes)')} value={mrpAll} onChange={e => setMrpAll(e.target.value)} style={styles.input} />
             </div>
-            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>{tr('இங்கு ஒரு முறை உள்ளிட்டால் கிடங்கு, கேட்டலாக், ஷோரூம் வரை எல்லா இடத்திலும் தானாக வரும்.', 'Enter once here and it flows automatically to Godown, Catalog and Showroom.')}</div>
+            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>{tr('இங்கு ஒரு முறை உள்ளிட்டால் கிடங்கு, கேட்லாக், ஷோரூம் வரை எல்லா இடத்திலும் தானாக வரும்.', 'Enter once here and it flows automatically to Godown, Catalog and Showroom.')}</div>
           </div>
           <div>
             <label style={styles.label}>{tr('பொருள் படங்கள் (முன் / பின் / பக்கம் / அருகில்)', 'Product Photos (Front / Back / Side / Close-up)')}</label>

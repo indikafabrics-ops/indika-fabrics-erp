@@ -117,7 +117,7 @@ Save in Design Master?`))) return;
 
       <div style={{ marginTop: 18, border: '2px solid #bfdbfe', background: '#f8fbff', borderRadius: 10, padding: 14 }}>
         <h4 style={{ margin: '0 0 4px 0' }}>{tr(`💾 இந்த விலையை டிசைன் மாஸ்டரில் சேமி (விலை / எம்ஆர்பி)`, `💾 Save this rate in Design Master (Price / MRP)`)}</h4>
-        <div style={{ fontSize: 12, color: '#64748b', marginBottom: 10 }}>{tr(`விலை = மொத்த விலை, எம்ஆர்பி = சில்லறை விலை என்று கீழே தானாக நிரப்பலாம்; தேவைப்பட்டால் மாற்றி, மாடல் / டிசைன் தேர்ந்து சேமிக்கவும். சேமித்த விலை பேக்கிங் ஸ்லிப் பில், ஆர்டர், கேட்டலாக்கில் வரும்.`, `Price = Wholesale, MRP = Retail can be filled in below automatically; change if needed, pick Model / Design and save. The saved rate appears in Packing Slip Bill, Order and Catalog.`)}</div>
+        <div style={{ fontSize: 12, color: '#64748b', marginBottom: 10 }}>{tr(`விலை = மொத்த விலை, எம்ஆர்பி = சில்லறை விலை என்று கீழே தானாக நிரப்பலாம்; தேவைப்பட்டால் மாற்றி, மாடல் / டிசைன் தேர்ந்து சேமிக்கவும். சேமித்த விலை பேக்கிங் ஸ்லிப் பில், ஆர்டர், கேட்லாக்கில் வரும்.`, `Price = Wholesale, MRP = Retail can be filled in below automatically; change if needed, pick Model / Design and save. The saved rate appears in Packing Slip Bill, Order and Catalog.`)}</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, alignItems: 'end' }}>
           <div style={{ gridColumn: 'span 2' }}>
             <label style={styles.label}>{tr(`மாடல் / டிசைன் *`, `Model / Design *`)}</label>

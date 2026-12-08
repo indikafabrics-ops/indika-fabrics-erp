@@ -19,12 +19,13 @@ export const swatchSlotsFrom = (sw?: Swatch[]): SwatchSlot[] => (sw && sw.length
  * Uploads the new files and returns the final list of urls.
  * The position is kept (Front, Back …) – an empty middle slot keeps its place as ''.
  */
-export async function resolvePhotoSlots(slots: PhotoSlot[]): Promise<{ urls: string[]; failed: number }> {
+/** owner / label: whose photos these are (for the same-photo check) */
+export async function resolvePhotoSlots(slots: PhotoSlot[], owner?: string, label?: string): Promise<{ urls: string[]; failed: number }> {
   const urls: string[] = [];
   let failed = 0;
   for (const s of slots) {
     if (s.file) {
-      try { urls.push(await uploadPhoto(s.file, 'models')); } catch { failed++; urls.push(s.url || ''); }
+      try { urls.push(await uploadPhoto(s.file, 'models', owner, label)); } catch { failed++; urls.push(s.url || ''); }
     } else urls.push(s.url || '');
   }
   while (urls.length && !urls[urls.length - 1]) urls.pop();

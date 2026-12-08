@@ -135,7 +135,7 @@ export async function supplierImpact(name: string): Promise<Impact> {
 }
 
 export async function designImpact(model: string, design: string): Promise<Impact> {
-  const L: string[] = [tr('கேட்டலாக்கில் இந்த டிசைனின் விலை, எம்ஆர்பி, சைஸ், படங்கள் நீங்கும்.', 'This design\'s rate, MRP, sizes and photos will be removed from the Catalog.')]; let heavy = false;
+  const L: string[] = [tr('கேட்லாக்கில் இந்த டிசைனின் விலை, எம்ஆர்பி, சைஸ், படங்கள் நீங்கும்.', 'This design\'s rate, MRP, sizes and photos will be removed from the Catalog.')]; let heavy = false;
   try {
     const rs = await fetchAll('pommys_ready_stock', 'id,ready_pieces', q => q.eq('model_name', model).eq('design_no', design));
     const p = sum(rs, 'ready_pieces');

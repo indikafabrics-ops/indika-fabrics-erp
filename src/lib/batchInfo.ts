@@ -44,16 +44,28 @@ export const saveBatchInfo = (code: string, patch: BatchInfo, opts?: { renameFro
 
 /**
  * A DesignInfo-shaped view of ONE batch, so the existing screens can call rateFor(info, size).
- * price / mrp (the "general" rate) are always empty: only the size-wise rate of the batch itself is used.
+ * Size-wise Rate / MRP: the batch's own rate for that size; for a size the batch has none, the rate entered for
+ * THAT SAME SIZE on the design (exactly as entered – never averaged, never a "general" price).
+ * price / mrp (the "general" rate) stay empty.
+ * Photos / colour squares: ONLY the batch's own (a photo must always be of the real stock item).
  * Material / Fit show the batch's own value, else the design's stored one (descriptive text only – never a price).
  */
 export function infoForBatch(bi: BatchInfo | undefined, design: DesignInfo | undefined, model: string, designNo: string): DesignInfo {
+  const rates: Record<string, { price?: number; mrp?: number }> = {};
+  Object.entries(design?.rates || {}).forEach(([sz, r]) => { if (r && (Number(r.price) > 0 || Number(r.mrp) > 0)) rates[sz] = { price: Number(r.price) || undefined, mrp: Number(r.mrp) || undefined }; });
+  Object.entries(bi?.rates || {}).forEach(([sz, r]) => {
+    if (!r) return;
+    const d = rates[sz] || {};
+    // the batch's own value wins; a value the batch left empty (e.g. MRP only) keeps the design's value for that size
+    rates[sz] = { price: Number(r.price) > 0 ? Number(r.price) : d.price, mrp: Number(r.mrp) > 0 ? Number(r.mrp) : d.mrp };
+  });
+  const has = Object.keys(rates).length > 0;
   return {
     model, design: designNo || '-',
     material: bi?.material || design?.material,
     fit: bi?.fit || design?.fit,
-    sizes: bi?.rates ? Object.keys(bi.rates).join(', ') : undefined,
-    rates: bi?.rates,
+    sizes: has ? Object.keys(rates).join(', ') : undefined,
+    rates: has ? rates : undefined,
     photos: bi?.photos,
     swatches: bi?.swatches,
     hideMain: bi?.hideMain

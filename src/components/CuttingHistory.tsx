@@ -235,7 +235,7 @@ function EditPanel({ c, name, photo, onClose, onSaved }: { c: any; name: string;
         for (let i = 0; i < fabs0.length; i++) {
           const f = own(fabs0[i]); const l = fabs[i];
           if (num(l.rate) > 0) f.rate = num(l.rate); else delete f.rate;
-          if (l.file) f.color_image = await uploadPhoto(l.file, 'models');
+          if (l.file) f.color_image = await uploadPhoto(l.file, 'models', local.trim() ? `local:${local.trim().toUpperCase()}` : `batch:${code}`, local.trim() || code);
           fabJson.push(f);
         }
       } else {
@@ -245,7 +245,7 @@ function EditPanel({ c, name, photo, onClose, onSaved }: { c: any; name: string;
           const f: any = own({ ...b, stockId: s?.id ?? l.stockId, issueMeters: num(l.issueMeters), item_name: s?.item_name ?? b.item_name, design_no: s?.design_no || '-', color: s?.color || '-' });
           if (!l.base) f.material = material.trim() || s?.item_name || '';
           if (num(l.rate) > 0) f.rate = num(l.rate); else if (num(s?.rate_per_meter) > 0 && !l.base) f.rate = num(s.rate_per_meter); else delete f.rate;
-          if (l.file) f.color_image = await uploadPhoto(l.file, 'models');
+          if (l.file) f.color_image = await uploadPhoto(l.file, 'models', local.trim() ? `local:${local.trim().toUpperCase()}` : `batch:${code}`, local.trim() || code);
           fabJson.push(f);
         }
         // 2) stock: what was taken before goes back, the new meters are taken

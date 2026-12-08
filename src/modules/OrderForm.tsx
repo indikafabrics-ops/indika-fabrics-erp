@@ -150,7 +150,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <h4 style={{ margin: 0, color: '#0f172a' }}>🛒 {kind === 'INDENT' ? tr('ஷோரூம் இண்டென்ட் படிவம்', 'Showroom Indent Form') : tr('ஆர்டர் படிவம்', 'Order Form')} — {tr('கூடை', 'Cart')}</h4>
         <div style={{ display: 'flex', gap: 6 }}>
-          <button type="button" onClick={onAddMore} style={{ ...styles.secondaryBtn, padding: '4px 12px', fontSize: 12 }}>{tr('➕ மேலும் பொருள் சேர் (கேட்டலாக்)', '➕ Add more items (Catalog)')}</button>
+          <button type="button" onClick={onAddMore} style={{ ...styles.secondaryBtn, padding: '4px 12px', fontSize: 12 }}>{tr('➕ மேலும் பொருள் சேர் (கேட்லாக்)', '➕ Add more items (Catalog)')}</button>
           <button type="button" onClick={onCancel} style={{ ...styles.secondaryBtn, padding: '4px 12px', fontSize: 12 }}>{tr('✕ மூடு', '✕ Close')}</button>
         </div>
       </div>
@@ -207,7 +207,7 @@ export default function OrderForm({ user, showroom: fixedShowroom, showrooms = [
 
       {osAmt > 0 && <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', color: '#991b1b', borderRadius: 10, padding: '8px 12px', fontSize: 13, fontWeight: 700 }}>⚠️ {tr('இந்த பார்ட்டிக்கு', 'This party has')} ₹{osAmt.toLocaleString('en-IN')} {tr('நிலுவை உள்ளது', 'outstanding')}</div>}
       {cart.length === 0 ? (
-        <div style={{ padding: 16, textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: 10 }}>{tr('கூடை காலியாக உள்ளது. கேட்டலாக்கில் சைஸுக்கு பீஸ் உள்ளிட்டு "🛒 Add to Cart" அழுத்தவும்.', 'The cart is empty. In the Catalog enter Pcs for a size and press "🛒 Add to Cart".')}</div>
+        <div style={{ padding: 16, textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: 10 }}>{tr('கூடை காலியாக உள்ளது. கேட்லாக்கில் சைஸுக்கு பீஸ் உள்ளிட்டு "🛒 Add to Cart" அழுத்தவும்.', 'The cart is empty. In the Catalog enter Pcs for a size and press "🛒 Add to Cart".')}</div>
       ) : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 700 }}>
