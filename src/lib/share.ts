@@ -8,6 +8,8 @@ export interface ShareDoc {
   subtitle?: string;
   headers: string[];
   rows: Cell[][];
+  /** indexes of rows printed in bold (e.g. an item's total qty line) */
+  boldRows?: number[];
   /** bold last line(s), e.g. totals */
   footer?: string[];
   summary?: string;
@@ -38,12 +40,13 @@ export function printDoc(rawDoc: ShareDoc) {
   const w = window.open('', '_blank');
   if (!w) { alert(tr('பாப்-அப் தடுக்கப்பட்டுள்ளது. பிரவுசரில் பாப்-அப்பை அனுமதிக்கவும்.', 'Pop-up is blocked. Allow pop-ups in the browser.')); return; }
   const head = doc.headers.map(h => `<th>${esc(h)}</th>`).join('');
-  const body = doc.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+  const bset = new Set(doc.boldRows || []);
+  const body = doc.rows.map((r, i) => `<tr${bset.has(i) ? ' class="bt"' : ''}>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('');
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>
     body{font-family:Arial,'Noto Sans Tamil',sans-serif;margin:18px;color:#0f172a}
     .co{border-bottom:1px solid #94a3b8;padding-bottom:6px;margin-bottom:8px;font-size:12px;color:#334155} h2{margin:0 0 2px 0} .sub{color:#475569;font-size:12px;margin-bottom:10px}
     table{border-collapse:collapse;width:100%;font-size:12px} th,td{border:1px solid #94a3b8;padding:4px 6px;text-align:left}
-    th{background:#0f172a;color:#fff} tr:nth-child(even) td{background:#f8fafc} .ft{margin-top:10px;font-weight:bold;font-size:13px}
+    th{background:#0f172a;color:#fff} tr:nth-child(even) td{background:#f8fafc} tr.bt td{font-weight:bold;background:#e2e8f0} .ft{margin-top:10px;font-weight:bold;font-size:13px}
     @media print{button{display:none}} .tc{margin-top:14px;font-size:11px;color:#334155} .tc ol{margin:4px 0 0 16px;padding:0} .sg{display:flex;gap:16px;margin-top:46px;font-size:12px} .sg div{flex:1;border-top:1px solid #64748b;padding-top:4px;text-align:center}
   </style></head><body>
   ${doc.header && doc.header.length ? `<div class="co"><b style="font-size:16px">${esc(doc.header[0])}</b>${doc.header.slice(1).map(h => `<div>${esc(h)}</div>`).join('')}</div>` : ''}
@@ -63,7 +66,8 @@ export function docToText(rawDoc: ShareDoc, maxRows = 40): string {
   if (doc.subtitle) lines.push(doc.subtitle);
   lines.push(tr(`தேதி: ${fmtDate(todayStr())}`, `Date: ${fmtDate(todayStr())}`), '');
   if (doc.summary) lines.push(doc.summary, '');
-  doc.rows.slice(0, maxRows).forEach((r, i) => lines.push(`${i + 1}. ${r.filter(c => String(c ?? '') !== '' && String(c) !== '-').join(' | ')}`));
+  const bset = new Set(doc.boldRows || []);
+  doc.rows.slice(0, maxRows).forEach((r, i) => { const t = r.filter(c => String(c ?? '') !== '' && String(c) !== '-').join(' | '); lines.push(bset.has(i) ? `*${t}*` : `${i + 1}. ${t}`); });
   if (doc.rows.length > maxRows) lines.push(tr(`… மேலும் ${doc.rows.length - maxRows} வரிகள் (எக்செல் / பிரிண்ட்டில் பார்க்கவும்)`, `… ${doc.rows.length - maxRows} more rows (see Excel / Print)`));
   (doc.footer || []).forEach(f => lines.push('', `*${f}*`));
   return lines.join('\n');

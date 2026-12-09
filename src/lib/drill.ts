@@ -5,7 +5,7 @@ import { loadBatchMeta } from './batchMeta';
 import { loadBatchNames , nameFor } from './batchNames';
 import { loadDesignMaster, designLookup } from './masterStore';
 import { loadSizeLedger, loadCutSizes, sizesFor, fmtSizes, sortSizes } from './sizeLedger';
-import { loadBatchInfo, infoForBatch, bkey, type BatchInfo } from './batchInfo';
+import { loadBatchInfo, infoForBatch, bkey, unifyItemRates, type BatchInfo } from './batchInfo';
 import type { Cell } from './share';
 import { tr } from './i18n';
 
@@ -52,10 +52,11 @@ export async function loadDrill(kind: DrillKind): Promise<DrillDoc> {
   if (kind === 'godown') {
     const ready = (await fetchAll('pommys_ready_stock', '*')).filter((r: any) => num(r.ready_pieces) > 0);
     const [meta, names, dm, binfo] = await Promise.all([loadBatchMeta(ready), loadBatchNames().catch(() => ({} as Record<string, string>)), loadDesignMaster().then(designLookup).catch(() => (() => undefined) as any), loadBatchInfo().catch(() => ({} as Record<string, BatchInfo>))]);
+    const binfoU = unifyItemRates(binfo, ready, (r: any) => { const nm = nameFor(names, String(r.batch_code || '')); return nm ? `${r.model_name}|${r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code]?.design || '-'}|${nm}`.toLowerCase() : ''; });
     const rows: Cell[][] = ready.map((r: any) => {
       const m = meta[r.batch_code];
       const design = r.design_no && r.design_no !== '-' ? r.design_no : m?.design || '-';
-      const bi = binfo[bkey(r.batch_code)];
+      const bi = binfoU[bkey(r.batch_code)];
       const i = infoForBatch(bi, dm(r.model_name, design), r.model_name, design);
       // size-wise Rate / MRP of THIS batch only (nothing averaged, no general price)
       const rt = Object.entries(bi?.rates || {}).sort((x, y) => sortSizes(x[0], y[0])).map(([sz, v]) => `${sz}: ₹${v.price || '-'}${v.mrp ? ' / ' + v.mrp : ''}`).join(', ') || '-';

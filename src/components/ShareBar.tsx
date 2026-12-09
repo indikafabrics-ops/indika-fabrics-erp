@@ -41,7 +41,7 @@ function ViewWindow({ doc, phone, onClose }: { doc: ShareDoc; phone?: string; on
             <tbody>
               {doc.rows.length === 0 && <tr><td colSpan={doc.headers.length} style={{ ...td, textAlign: 'center', color: '#64748b' }}>{tr('பதிவுகள் இல்லை.', 'No records.')}</td></tr>}
               {doc.rows.map((r, i) => {
-                const sect = typeof r[0] === 'string' && String(r[0]).startsWith('■ ');
+                const sect = (typeof r[0] === 'string' && String(r[0]).startsWith('■ ')) || (doc.boldRows || []).includes(i);
                 return <tr key={i} style={sect ? { background: '#e0e7ff', fontWeight: 'bold' } : undefined}>{r.map((c, j) => <td key={j} style={td}>{String(c ?? '')}</td>)}</tr>;
               })}
             </tbody>

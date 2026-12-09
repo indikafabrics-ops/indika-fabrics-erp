@@ -174,10 +174,12 @@ export async function docToPdfBytes(rawDoc: ShareDoc): Promise<Uint8Array> {
     inTable = true;
     if (hasHead) await headRow();
     let zebra = false;
-    for (const r of doc.rows) {
-      const { lines, h } = rowHeight(Array.from({ length: nCols }, (_, i) => cellText(r[i])), normal);
+    const bset = new Set(doc.boldRows || []);
+    for (const [ri, r] of doc.rows.entries()) {
+      const isB = bset.has(ri);
+      const { lines, h } = rowHeight(Array.from({ length: nCols }, (_, i) => cellText(r[i])), isB ? bold : normal);
       await ensure(h);
-      paintRow(lines, h, zebra ? '#f1f5f9' : null, '#0f172a', normal);
+      paintRow(lines, h, isB ? '#e2e8f0' : zebra ? '#f1f5f9' : null, '#0f172a', isB ? bold : normal);
       zebra = !zebra;
     }
     inTable = false;

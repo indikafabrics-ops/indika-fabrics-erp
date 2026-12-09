@@ -3,7 +3,7 @@ import { num, baseBatchCode } from './helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE } from './sizeLedger';
 import { loadBatchMeta } from './batchMeta';
 import { loadDesignMaster, designLookup, type DesignInfo } from './masterStore';
-import { loadBatchInfo, infoForBatch, bkey, type BatchInfo } from './batchInfo';
+import { loadBatchInfo, infoForBatch, bkey, unifyItemRates, type BatchInfo } from './batchInfo';
 import { loadBatchNames, nameFor } from './batchNames';
 import { loadStockCats, catOf, type StockCat } from './stockCat';
 import type { StockRow } from '../modules/OrderPicker';
@@ -43,7 +43,8 @@ export async function loadOrderStock(source: 'READY' | 'WIP' = 'READY'): Promise
   const designOf = (r: any) => (r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code || '']?.design || '-');
   const colorOf = (r: any) => (r.color && r.color !== '-' ? r.color : meta[r.batch_code || '']?.color || '-');
   // the rate of a size is the one given to THIS batch (Local Name); there is no general / design-wide price
-  const infoOf = (r: any) => infoForBatch(binfo[bkey(r.batch_code)], dm(r.model_name, designOf(r)), r.model_name, designOf(r));
+  const binfoU = unifyItemRates(binfo, ready, (r: any) => { const nm = nameFor(names, String(r.batch_code || '')); return nm ? `${r.model_name}|${designOf(r)}|${nm}`.toLowerCase() : ''; });
+  const infoOf = (r: any) => infoForBatch(binfoU[bkey(r.batch_code)], dm(r.model_name, designOf(r)), r.model_name, designOf(r));
   const labelOf = (x: { r: any }) => `${nameFor(names, x.r.batch_code) || x.r.model_name} · ${designOf(x.r)}`;
   const stock: StockRow[] = [];
   ready.forEach((r: any) => {

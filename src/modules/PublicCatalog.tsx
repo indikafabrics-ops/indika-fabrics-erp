@@ -4,7 +4,8 @@ import { num, computeShowroomLines, sizeOfRow } from '../lib/helpers';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE, type SizeMap } from '../lib/sizeLedger';
 import { loadModelPhotos, loadBatchMeta } from '../lib/batchMeta';
 import { loadDesignMaster, designLookup, rateFor, type Swatch } from '../lib/masterStore';
-import { loadBatchInfo, infoForBatch, bkey, type BatchInfo } from '../lib/batchInfo';
+import { loadBatchNames, nameFor } from '../lib/batchNames';
+import { loadBatchInfo, infoForBatch, bkey, unifyItemRates, type BatchInfo } from '../lib/batchInfo';
 import { loadStockCats, catOf, type StockCat } from '../lib/stockCat';
 import { tr } from '../lib/i18n';
 
@@ -41,9 +42,11 @@ export default function PublicCatalog() {
           loadStockCats().catch(() => ({} as Record<string, StockCat>))
         ]);
         const dm = designLookup(master);
-        const binfo = await loadBatchInfo().catch(() => ({} as Record<string, BatchInfo>));
+        const binfo0 = await loadBatchInfo().catch(() => ({} as Record<string, BatchInfo>));
         const rows = ready.filter((r: any) => num(r.ready_pieces) > 0 && (qList && qList !== 'ALL' ? catOf(cats, String(r.batch_code || '')) === qList : catOf(cats, String(r.batch_code || '')) !== 'Online Stock'));
         const meta = await loadBatchMeta(rows.map((r: any) => ({ batch_code: r.batch_code || '', model_name: r.model_name })));
+        const bn = await loadBatchNames().catch(() => ({} as Record<string, string>));
+        const binfo = unifyItemRates(binfo0, rows, (r: any) => { const nm = nameFor(bn, String(r.batch_code || '')); return nm ? `${r.model_name}|${r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code || '']?.design || '-'}|${nm}`.toLowerCase() : ''; });
         const map = new Map<string, PCard>();
         const keyOf = (m: string, d: string) => `${String(m || '-').trim() || '-'}|${String(d || '-').trim() || '-'}`.toLowerCase();
         const ensure = (m: string, d: string, batch = ''): PCard => {

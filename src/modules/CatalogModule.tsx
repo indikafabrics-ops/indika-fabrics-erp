@@ -10,7 +10,7 @@ import { loadModelPhotos } from '../lib/batchMeta';
 import { uploadBatchPhoto, uploadLocalPhoto } from '../lib/image';
 import { loadBatchMeta } from '../lib/batchMeta';
 import { loadDesignMaster, designLookup, type Swatch } from '../lib/masterStore';
-import { loadBatchInfo, infoForBatch, bkey, type BatchInfo } from '../lib/batchInfo';
+import { loadBatchInfo, infoForBatch, bkey, unifyItemRates, type BatchInfo } from '../lib/batchInfo';
 import { SwatchChips } from '../components/GallerySlots';
 import { loadBatchNames, nameFor } from '../lib/batchNames';
 import { STOCK_CATS, catLabel, catOf, loadStockCats, type StockCat } from '../lib/stockCat';
@@ -123,7 +123,7 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   const [fMaterial, setFMaterial] = useState('');
   const [fFit, setFFit] = useState('');
   const [fSize, setFSize] = useState('');
-  const [sortRate, setSortRate] = useState<'' | 'low' | 'high' | 'stock'>('');
+  const [sortRate, setSortRate] = useState<'' | 'low' | 'high' | 'stock' | 'new'>('stock'); // default: most stock first
   const [zoom, setZoom] = useState<{ items: ZoomItem[]; start: number } | null>(null);
   const [batchBusy, setBatchBusy] = useState('');
   const uploadForBatch = async (code: string, file: File | null) => {
@@ -167,7 +167,9 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         const dm = designLookup(await loadDesignMaster());
         const bnames = await loadBatchNames().catch(() => ({} as Record<string, string>));
         const [ledger, cutSizes] = await Promise.all([loadSizeLedger().catch(() => ({} as Record<string, SizeMap>)), loadCutSizes().catch(() => ({} as Record<string, SizeMap>))]);
-        const binfo = await loadBatchInfo().catch(() => ({} as Record<string, BatchInfo>));
+        const binfoRaw = await loadBatchInfo().catch(() => ({} as Record<string, BatchInfo>));
+        // one item (Model + Design + Local Name) = one rate per size: the last edited one
+        const binfo = unifyItemRates(binfoRaw, readyRows, (r: any) => { const nm = nameFor(bnames, String(r.batch_code || '')); return nm ? `${r.model_name}|${r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code || '']?.design || '-'}|${nm}`.toLowerCase() : ''; });
         setRaw({ readyRows, transfers, photos, meta, dm, bnames, ledger, cutSizes, cats, binfo });
       } catch (err: any) {
         setError(tr('கேட்லாக்கை ஏற்ற முடியவில்லை: ', 'Could not load Catalog: ') + errMsg(err));
@@ -571,11 +573,16 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
   const pcsOfCard = (card: GarmentCard, lines: ColorLine[]) => (fSize ? sizePcs(card, fSize) : totalOf(lines));
   if (sortRate === 'stock') {
     shown = [...shown].sort((a, b) => pcsOfCard(b.card, b.lines) - pcsOfCard(a.card, a.lines));
+  } else if (sortRate === 'new') { // latest uploaded / entered first (to find new products)
+    const addedAt = new Map<string, number>();
+    (raw?.readyRows || []).forEach((r: any) => { const b = String(r.batch_code || ''); addedAt.set(b, Math.max(addedAt.get(b) || 0, num(r.id))); });
+    const newest = (c: GarmentCard) => Array.from(c.batches).reduce((m, b) => Math.max(m, addedAt.get(b) || 0), 0);
+    shown = [...shown].sort((a, b) => newest(b.card) - newest(a.card) || pcsOfCard(b.card, b.lines) - pcsOfCard(a.card, a.lines));
   } else if (sortRate) {
     shown = [...shown].sort((a, b) => { const ra = minRate(a.card), rb = minRate(b.card); if (!ra && !rb) return 0; if (!ra) return 1; if (!rb) return -1; return sortRate === 'low' ? ra - rb : rb - ra; });
   }
-  const anyFilter = !!(fModel || fDesign || fMaterial || fFit || fSize || sortRate || color || search);
-  const clearAll = () => { setFModel(''); setFDesign(''); setFMaterial(''); setFFit(''); setFSize(''); setSortRate(''); setColor(''); setSearch(''); setSlideIdx(0); };
+  const anyFilter = !!(fModel || fDesign || fMaterial || fFit || fSize || (sortRate && sortRate !== 'stock') || color || search);
+  const clearAll = () => { setFModel(''); setFDesign(''); setFMaterial(''); setFFit(''); setFSize(''); setSortRate('stock'); setColor(''); setSearch(''); setSlideIdx(0); };
   const sel = (value: string, set: (v: string) => void, label: string, opts: string[]) => (
     <select aria-label={label} value={value} onChange={e => { set(e.target.value); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '170px', background: value ? '#eef2ff' : undefined }}>
       <option value="">{label}</option>
@@ -651,12 +658,13 @@ function GarmentCatalog({ hideStockQty, canEdit, cartKind, onOpenCart, mrpOnly =
         {sel(fMaterial, setFMaterial, tr('மெட்டீரியல் (அனைத்தும்)', 'Material (All)'), allMaterials)}
         {sel(fFit, setFFit, tr('ஃபிட் (அனைத்தும்)', 'Fit (All)'), allFits)}
         {sel(fSize, setFSize, tr('சைஸ் (அனைத்தும்)', 'Size (All)'), allSizes)}
-        {!mrpOnly && <select aria-label={tr('ரேட் வரிசை', 'Rate Sort')} value={sortRate} onChange={e => { setSortRate(e.target.value as '' | 'low' | 'high' | 'stock'); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '190px', background: sortRate ? '#eef2ff' : undefined }}>
-          <option value="">{tr(`ரேட் வரிசை (இல்லை)`, `Rate sort (none)`)}</option>
-          <option value="low">{tr(`ரேட்: குறைவு → அதிகம்`, `Rate: low → high`)}</option>
-          <option value="high">{tr(`ரேட்: அதிகம் → குறைவு`, `Rate: high → low`)}</option>
-          {!hideStockQty && <option value="stock">{tr(`ஸ்டாக்: அதிகம் → குறைவு`, `Stock: high → low`)}</option>}
-        </select>}
+        <select aria-label={tr('வரிசை', 'Sort')} value={sortRate} onChange={e => { setSortRate(e.target.value as '' | 'low' | 'high' | 'stock' | 'new'); setSlideIdx(0); }} style={{ ...styles.input, maxWidth: '210px', background: sortRate !== 'stock' ? '#eef2ff' : undefined }}>
+          <option value="stock">{tr(`வரிசை: எண்ணிக்கை அதிகம் → குறைவு`, `Sort: Qty high → low`)}</option>
+          <option value="new">{tr(`வரிசை: புதிதாகச் சேர்ந்தது முதலில்`, `Sort: newest upload first`)}</option>
+          {!mrpOnly && <option value="low">{tr(`ரேட்: குறைவு → அதிகம்`, `Rate: low → high`)}</option>}
+          {!mrpOnly && <option value="high">{tr(`ரேட்: அதிகம் → குறைவு`, `Rate: high → low`)}</option>}
+          <option value="">{tr(`பெயர் வரிசை (A → Z)`, `Name (A → Z)`)}</option>
+        </select>
         {anyFilter && <button type="button" onClick={clearAll} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12 }}>{tr(`✕ அனைத்தையும் நீக்கு`, `✕ Remove all`)}</button>}
         {view === 'slide' && <button type="button" onClick={() => setFilterOpen(false)} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontSize: 12, marginLeft: 'auto' }}>{tr(`▲ மறை`, `▲ Hide`)}</button>}
       </div>

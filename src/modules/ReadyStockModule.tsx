@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { once } from '../lib/once';
 import { supabase, fetchAll, errMsg } from '../lib/supabase';
 import type { ShowroomRecord } from '../lib/constants';
@@ -10,7 +10,7 @@ import BusyImport from './BusyImport';
 import { matchPhotosByName, uploadCatalogPhoto } from '../lib/image';
 import { loadBatchMeta, loadModelPhotos } from '../lib/batchMeta';
 import { loadDesignMaster, designLookup, rateFor, type DesignInfo } from '../lib/masterStore';
-import { loadBatchInfo, infoForBatch, bkey, type BatchInfo } from '../lib/batchInfo';
+import { loadBatchInfo, infoForBatch, bkey, unifyItemRates, type BatchInfo } from '../lib/batchInfo';
 import { uniqueNames, loadBatchNames, saveBatchNames , nameFor } from '../lib/batchNames';
 import { logAction } from '../lib/audit';
 import ShareBar, { whatsAppPdf } from '../components/ShareBar';
@@ -59,7 +59,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   const [cats, setCats] = useState<Record<string, StockCat>>({});
   const [catTab, setCatTab] = useState<'ALL' | StockCat>('ALL');
   const [dm, setDm] = useState<(m: string, d: string) => DesignInfo | undefined>(() => () => undefined);
-  const [binfo, setBinfo] = useState<Record<string, BatchInfo>>({});
+  const [binfoRaw, setBinfoRaw] = useState<Record<string, BatchInfo>>({});
 
   const loadAll = useCallback(async () => {
     setError('');
@@ -79,7 +79,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
         try { setCats(await loadStockCats()); } catch { /* optional */ }
         try { setLedger(await loadSizeLedger()); setCutSizes(await loadCutSizes()); } catch { /* optional */ }
         try { const lk = designLookup(await loadDesignMaster()); setDm(() => lk); } catch { /* optional */ }
-        try { setBinfo(await loadBatchInfo()); } catch { /* optional */ }
+        try { setBinfoRaw(await loadBatchInfo()); } catch { /* optional */ }
         const ph = await loadModelPhotos();
         setPhotoOf(() => ph.photoOf);
       } catch { /* photos / labels are optional */ }
@@ -106,6 +106,8 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   useEffect(() => { loadAll(); }, [loadAll]);
 
   const designOf = (r: any) => (r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code || '']?.design || '-');
+  // one item (Model + Design + Local Name) = one rate per size: the last edited one
+  const binfo = useMemo(() => unifyItemRates(binfoRaw, readyList, (r: any) => { const nm = nameFor(names, String(r.batch_code || '')); return nm ? `${r.model_name}|${r.design_no && r.design_no !== '-' ? r.design_no : meta[r.batch_code || '']?.design || '-'}|${nm}`.toLowerCase() : ''; }), [binfoRaw, readyList, names, meta]);
   // rate / MRP / material / fit / photos / colours of THIS batch only – no general price, nothing shared with another Local Name
   const infoOf = (r: any) => infoForBatch(binfo[bkey(r.batch_code)], dm(r.model_name, designOf(r)), r.model_name, designOf(r));
   const colorOf = (r: any) => (r.color && r.color !== '-' ? r.color : meta[r.batch_code || '']?.color || '-');
@@ -191,8 +193,9 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
   const lines = computeShowroomLines(transfers).filter(l => l.pcs !== 0);
   const sizeLines = computeShowroomSizeLines(transfers);
   const [rq, setRq] = useState('');
+  const [rsort, setRsort] = useState<'qty' | 'new'>('qty'); // default: most pieces first
   const [editRow, setEditRow] = useState<{ r: any; size: string } | null>(null);
-  const readyShown = readyList.filter(r => { const q = rq.trim().toLowerCase(); if (catTab !== 'ALL' && catOf(cats, r.batch_code) !== catTab) return false; return !q || `${r.batch_code} ${nameFor(names, r.batch_code)} ${r.model_name} ${designOf(r)} ${colorOf(r)}`.toLowerCase().includes(q); });
+  const readyShown = [...readyList].sort((a, b) => (rsort === 'new' ? num(b.id) - num(a.id) : num(b.ready_pieces) - num(a.ready_pieces) || num(b.id) - num(a.id))).filter(r => { const q = rq.trim().toLowerCase(); if (catTab !== 'ALL' && catOf(cats, r.batch_code) !== catTab) return false; return !q || `${r.batch_code} ${nameFor(names, r.batch_code)} ${r.model_name} ${designOf(r)} ${colorOf(r)}`.toLowerCase().includes(q); });
   const catPcs = (c: StockCat) => readyList.filter((r: any) => catOf(cats, r.batch_code) === c).reduce((a: number, r: any) => a + num(r.ready_pieces), 0);
   const changeCat = async (code: string, c: StockCat) => {
     const prev = cats;
@@ -319,6 +322,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
           <h4 style={{ margin: 0, color: '#0f172a' }}>{tr('👕 மைய கிடங்கு தயார் இருப்பு', '👕 Central Godown Ready Stock')}</h4>
           <input type="text" placeholder={tr('🔍 உள்ளூர் பெயர் / பேட்ச் / மாடல் / டிசைன்...', '🔍 Local Name / Batch / Model / Design...')} value={rq} onChange={e => setRq(e.target.value)} style={{ ...styles.input, maxWidth: '260px' }} />
+          <select aria-label={tr('வரிசை', 'Sort')} value={rsort} onChange={e => setRsort(e.target.value as 'qty' | 'new')} style={{ ...styles.input, maxWidth: '230px' }}><option value="qty">{tr('வரிசை: எண்ணிக்கை அதிகம் → குறைவு', 'Sort: Qty high → low')}</option><option value="new">{tr('வரிசை: புதிதாகச் சேர்ந்தது முதலில்', 'Sort: newest upload first')}</option></select>
           <ShareBar doc={{ title: tr('கிடங்கு தயார் இருப்பு', 'Godown Ready Stock'), headers: [tr('பேட்ச்', 'Batch'), tr('இருப்புப் பிரிவு', 'Stock Category'), tr('உள்ளூர் பெயர்', 'Local Name'), tr('டிசைன்', 'Design'), tr('மாடல்', 'Model'), tr('சைஸ்', 'Size'), tr('நிறம்', 'Color'), tr('விலை', 'Price'), 'MRP', tr('பீஸ்', 'Pcs')], rows: readyShown.flatMap((r: any) => { const m = godownSizes(r); const ks = Object.keys(m).length ? Object.keys(m).sort(sortSizes) : [NO_SIZE]; return ks.map(k => { const rt = rateFor(infoOf(r), k); return [r.batch_code, catLabel(catOf(cats, r.batch_code)), nameFor(names, r.batch_code) || '-', designOf(r), r.model_name, k, colorOf(r), rt.price ? `₹${rt.price}` : '-', rt.mrp ? `₹${rt.mrp}` : '-', Object.keys(m).length ? m[k] : r.ready_pieces]; }); }), footer: [tr(`மொத்தம்: ${readyShown.reduce((a: number, r: any) => a + num(r.ready_pieces), 0)} பீஸ்`, `Total: ${readyShown.reduce((a: number, r: any) => a + num(r.ready_pieces), 0)} Pcs`), STOCK_CATS.map(c => `${catLabel(c)}: ${catPcs(c)}`).join(' | ')] }} />
           <button type="button" onClick={busyExport} style={{ ...styles.secondaryBtn, fontSize: '12px' }}>{tr(`⬇️ பிசி வடிவ எக்செல்`, `⬇️ Busy Format Excel`)}</button>
           <label style={{ background: '#fdf4ff', color: '#a21caf', border: '1px solid #e9a8f5', padding: '7px 12px', borderRadius: '6px', fontWeight: 'bold', fontSize: '12px', cursor: 'pointer' }}>
@@ -327,8 +331,8 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
           </label>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-          <button type="button" aria-label={tr('ஸ்டாக் டேப் எல்லாம்', 'Stock tab All')} onClick={() => setCatTab('ALL')} style={{ ...styles.secondaryBtn, background: catTab === 'ALL' ? '#1e293b' : '#e2e8f0', color: catTab === 'ALL' ? 'white' : '#475569' }}>{tr('அனைத்தும்', 'All')} ({pcs(totalGodownPcs)})</button>
           {STOCK_CATS.map(c => <button key={c} type="button" aria-label={tr(`ஸ்டாக் டேப் ${c}`, `Stock tab ${c}`)} onClick={() => setCatTab(c)} style={{ ...styles.secondaryBtn, background: catTab === c ? '#059669' : '#e2e8f0', color: catTab === c ? 'white' : '#475569' }}>{catLabel(c)} ({pcs(catPcs(c))})</button>)}
+          <button type="button" aria-label={tr('ஸ்டாக் டேப் எல்லாம்', 'Stock tab All')} onClick={() => setCatTab('ALL')} style={{ ...styles.secondaryBtn, background: catTab === 'ALL' ? '#1e293b' : '#e2e8f0', color: catTab === 'ALL' ? 'white' : '#475569' }}>{tr('அனைத்தும்', 'All')} ({pcs(totalGodownPcs)})</button>
         </div>
         <TableWrap minWidth={1000}>
           <thead>

@@ -62,7 +62,7 @@ export default function OrderPicker({ stock, labelOf, colorOf, designOf, infoOf,
     return [...groups.entries()].filter(([g, rows]) => {
       const hay = `${g} ${rows[0].r.model_name} ${rows.map(x => `${x.r.batch_code} ${colorOf(x.r)}`).join(' ')}`.toLowerCase();
       return toks.every(tk => hay.includes(tk));
-    }).map(([g]) => g).sort((a, b) => a.localeCompare(b)).slice(0, 10);
+    }).map(([g]) => g).sort((a, b) => { const qa = (groups.get(a) || []).reduce((n, x) => n + x.left, 0), qb = (groups.get(b) || []).reduce((n, x) => n + x.left, 0); return qb - qa || a.localeCompare(b); }).slice(0, 10); // most stock first
   }, [q, groups, colorOf]);
 
   const rowsOf = open ? groups.get(open) || [] : [];

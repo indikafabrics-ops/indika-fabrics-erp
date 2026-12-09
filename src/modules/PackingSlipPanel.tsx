@@ -34,6 +34,22 @@ interface Props {
   names?: Record<string, string>; cats?: Record<string, StockCat>;
 }
 
+/**
+ * Slip rows size-wise, grouped item by item (Local Name + Item + Design + Colour); after every item one BOLD line with
+ * that item's total Pcs (and amount), so the total quantity of each item is seen at a glance.
+ */
+export function slipItemRows(s: PackingSlip, names: Record<string, string>, m2: (n: number) => string): { rows: (string | number)[][]; boldRows: number[] } {
+  const groups = new Map<string, SlipLine[]>();
+  s.lines.forEach(l => { const k = [nameFor(names, l.batch) || '-', l.model, l.design, l.color].join('|').toLowerCase(); const g = groups.get(k) || []; g.push(l); groups.set(k, g); });
+  const rows: (string | number)[][] = []; const boldRows: number[] = []; let sn = 0;
+  groups.forEach(ls => {
+    ls.forEach(l => rows.push([++sn, nameFor(names, l.batch) || '-', l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size === NO_SIZE || l.size === '-' ? '—' : l.size, l.qty, l.rate || '-', l.rate ? m2(l.qty * l.rate) : '-']));
+    const q = ls.reduce((a, l) => a + l.qty, 0), amt = ls.reduce((a, l) => a + (l.rate ? l.qty * l.rate : 0), 0);
+    boldRows.push(rows.length);
+    rows.push(['', `${nameFor(names, ls[0].batch) || ls[0].model} — ${tr('மொத்தம்', 'Total')}`, '', '', '', '', q, '', amt ? m2(amt) : '']);
+  });
+  return { rows, boldRows };
+}
 export const slipFileBase = (s: PackingSlip) => `${s.no}-${String(s.party).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
 export const slipCsv = (s: PackingSlip) => downloadCsv(`${slipFileBase(s)}.csv`, slipRows(s));
 export const slipXlsx = (s: PackingSlip) => downloadXlsx(`${slipFileBase(s)}.xlsx`, slipRows(s), s.no);
@@ -113,13 +129,16 @@ export default function PackingSlipPanel({ readyList, showrooms, user, designOf,
   const byKey = useMemo(() => new Map(stockRows.map(x => [x.key, x])), [stockRows]);
   const labelOf = (x: { r: any }) => `${nameFor(names, x.r.batch_code) || x.r.model_name} · ${designOf(x.r)}`;
   const hay = (x: { r: any; size: string }) => `${x.r.batch_code} ${nameFor(names, x.r.batch_code)} ${x.r.model_name} ${designOf(x.r)} ${colorOf(x.r)} ${x.size}`.toLowerCase();
+  /** total pieces of every item (for 'most stock first') */
+  const itemPcs = new Map<string, number>();
+  stockRows.forEach(x => itemPcs.set(labelOf(x), (itemPcs.get(labelOf(x)) || 0) + x.left));
   const suggest = (i: number) => {
     const t = (rows[i]?.q || '').trim().toLowerCase();
     if (!t) return [];
     const used = new Set(rows.map((r, j) => (j !== i ? r.key : '')).filter(Boolean));
     const toks = t.split(/\s+/);
     return stockRows.filter(x => !used.has(x.key) && (!catF || catOf(cats, x.r.batch_code) === catF) && (kind !== 'Move' || catOf(cats, x.r.batch_code) !== moveTo) && toks.every(tk => hay(x).includes(tk)))
-      .sort((a, b) => labelOf(a).localeCompare(labelOf(b)) || colorOf(a.r).localeCompare(colorOf(b.r)) || sortSizes(a.size, b.size) || String(a.r.batch_code).localeCompare(String(b.r.batch_code))).slice(0, 14);
+      .sort((a, b) => (itemPcs.get(labelOf(b)) || 0) - (itemPcs.get(labelOf(a)) || 0) || labelOf(a).localeCompare(labelOf(b)) || colorOf(a.r).localeCompare(colorOf(b.r)) || sortSizes(a.size, b.size) || String(a.r.batch_code).localeCompare(String(b.r.batch_code))).slice(0, 14); // item with most stock first
   };
   const pick = (i: number, x: { key: string; r: any }) => {
     setRows(prev => { const n = [...prev]; n[i] = { q: labelOf(x), key: x.key, qty: '' }; if (i === n.length - 1) n.push(blank()); return n; });
@@ -481,7 +500,7 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
       title: `Packing Slip ${s.no}`, subtitle: `${s.party} • ${fmtDate(s.date)}`,
       header: company.name ? [...companyLines(company), toLine, ...buyer, ...(meta ? [meta] : [])] : [toLine, ...buyer, ...(meta ? [meta] : [])],
       headers: [tr('வ.எண்', 'S.N'), tr('லோக்கல் பெயர்', 'Local Name'), tr('பொருள்', 'Item'), tr('டிசைன்', 'Design'), tr('நிறம்', 'Colour'), tr('சைஸ்', 'Size'), tr('எண்ணிக்கை', 'Qty'), tr('விலை ₹', 'Rate ₹'), tr('தொகை ₹', 'Amount ₹')],
-      rows: s.lines.map((l, i) => [i + 1, nameFor(names, l.batch) || '-', l.model, l.design === '-' ? '' : l.design, l.color === '-' ? '' : l.color, l.size === NO_SIZE || l.size === '-' ? '—' : l.size, l.qty, l.rate || '-', l.rate ? m2(l.qty * l.rate) : '-']),
+      ...slipItemRows(s, names, m2),
       footer: [tr(`மொத்தம்: ${slipPcs(s)} பீஸ்`, `Total: ${slipPcs(s)} Pcs`),
         ...(money ? [`${tr('பொருள் மதிப்பு', 'Goods value')}: ₹ ${m2(t.goods)}`, ...(t.discount ? [`${tr('தள்ளுபடி', 'Discount')}${s.discountPct ? ` (${s.discountPct}%)` : ''}: − ₹ ${m2(t.discount)}`] : []), ...(t.freight ? [`${tr('சரக்குக் கூலி', 'Freight')}: ₹ ${m2(t.freight)}`] : []), ...(t.other ? [`${s.otherLabel || tr('மற்ற கட்டணங்கள்', 'Other charges')}: ₹ ${m2(t.other)}`] : []), ...gstLines, ...(t.roundOff ? [`${tr('ரவுண்ட் ஆஃப்', 'Round off')}: ₹ ${m2(t.roundOff)}`] : []), `${tr('இறுதி மொத்தம்', 'GRAND TOTAL')}: ₹ ${m2(t.grand)}`, rupeesInWords(t.grand)] : []),
         ...(s.note ? [`Note: ${s.note}`] : []), DECLARATION],
@@ -695,6 +714,14 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
             </tbody>
           </TableWrap>
           )}
+          {cart.length > 0 && (() => {
+            const g = new Map<string, { label: string; sizes: string[]; q: number }>();
+            cart.forEach(l => { const nm = nameFor(names, l.batch) || l.model; const k = [nm, l.model, l.design, l.color].join('|').toLowerCase(); const x = g.get(k) || { label: `${nm}${l.design && l.design !== '-' ? ' · ' + l.design : ''}${l.color && l.color !== '-' ? ' · ' + l.color : ''}`, sizes: [], q: 0 }; x.q += l.qty; x.sizes.push(`${l.size === NO_SIZE || l.size === '-' ? '—' : l.size}:${l.qty}`); g.set(k, x); });
+            return <div style={{ marginTop: 10, border: '1px solid #cbd5e1', borderRadius: 8, background: '#f8fafc', padding: '8px 12px' }}>
+              <div style={{ fontSize: 12, color: '#475569', marginBottom: 4 }}>{tr('பொருள் வாரி மொத்தம்', 'Item-wise total')}</div>
+              {Array.from(g.values()).map((x, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 13, padding: '3px 0', borderTop: i ? '1px dashed #e2e8f0' : undefined }}><span>{x.label} <span style={{ color: '#64748b', fontSize: 11 }}>({x.sizes.join(', ')})</span></span><b style={{ fontSize: 15 }}>{x.q} {tr('பீஸ்', 'Pcs')}</b></div>)}
+            </div>;
+          })()}
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16, marginTop: 14, alignItems: 'start' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>

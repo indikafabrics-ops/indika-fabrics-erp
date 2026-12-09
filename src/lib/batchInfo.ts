@@ -16,6 +16,8 @@ export interface BatchInfo {
   swatches?: Swatch[];
   /** the main photo of this batch was deleted on purpose – do not show another one */
   hideMain?: boolean;
+  /** when the size-wise Rate / MRP was last saved (the last edited rate wins for the whole item) */
+  ratesAt?: string;
 }
 
 export const BATCH_INFO_PATH = 'catalog/batch_info.json';
@@ -37,6 +39,7 @@ export const saveBatchInfo = (code: string, patch: BatchInfo, opts?: { renameFro
     if (v === undefined || v === '' || (Array.isArray(v) && v.length === 0) || (f === 'rates' && v && Object.keys(v).length === 0)) delete (next as any)[f];
     else (next as any)[f] = v;
   });
+  if (patch.rates !== undefined) next.ratesAt = new Date().toISOString();
   all[k] = next;
   if (from && from !== k) delete all[from];
   await writeJson(BATCH_INFO_PATH, all);
@@ -70,4 +73,25 @@ export function infoForBatch(bi: BatchInfo | undefined, design: DesignInfo | und
     swatches: bi?.swatches,
     hideMain: bi?.hideMain
   };
+}
+
+/**
+ * ONE rate per item: all batches of the same item (key = Model | Design | Local Name, given by `keyOf`) show the same
+ * size-wise Rate / MRP – for every size the LAST EDITED one (latest ratesAt; batches never edited: the newest batch).
+ * Nothing is averaged. Returns a new map; the stored file is not changed.
+ */
+export function unifyItemRates(binfo: Record<string, BatchInfo>, rows: any[], keyOf: (r: any) => string): Record<string, BatchInfo> {
+  const groups = new Map<string, Set<string>>();
+  rows.forEach(r => { const c = bkey(r?.batch_code); if (!c) return; const k = keyOf(r); if (!k) return; const g = groups.get(k) || new Set<string>(); g.add(c); groups.set(k, g); });
+  const out: Record<string, BatchInfo> = { ...binfo };
+  const newer = (a: string, b: string) => { const ta = binfo[a]?.ratesAt || '', tb = binfo[b]?.ratesAt || ''; if (ta !== tb) return ta > tb; return a.localeCompare(b, undefined, { numeric: true }) > 0; };
+  groups.forEach(codes => {
+    const list = Array.from(codes).filter(c => binfo[c]?.rates && Object.keys(binfo[c].rates!).length);
+    if (list.length < 1 || codes.size < 2) return;
+    const merged: Record<string, { price?: number; mrp?: number }> = {}; const from: Record<string, string> = {};
+    list.forEach(c => Object.entries(binfo[c].rates || {}).forEach(([sz, r]) => { if (!r || !(Number(r.price) > 0 || Number(r.mrp) > 0)) return; if (!from[sz] || newer(c, from[sz])) { merged[sz] = { ...r }; from[sz] = c; } }));
+    if (!Object.keys(merged).length) return;
+    codes.forEach(c => { out[c] = { ...(binfo[c] || {}), rates: merged }; });
+  });
+  return out;
 }

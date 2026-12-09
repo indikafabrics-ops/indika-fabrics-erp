@@ -1,7 +1,7 @@
 import { readJson, writeJson, withKvRetry } from './masterStore';
 
 /** Ready-stock divisions (kept per batch in assets/store/stockcat.json — no database change) */
-export const STOCK_CATS = ['Main Stock', 'Online Stock', 'Existing Stock', 'Others'] as const;
+export const STOCK_CATS = ['Main Stock', 'Existing Stock', 'Others', 'Online Stock'] as const; // screen order: Godown-1, Godown-2, Godown-3, Online (then Showroom / All)
 export type StockCat = typeof STOCK_CATS[number];
 const PATH = 'store/stockcat.json';
 
