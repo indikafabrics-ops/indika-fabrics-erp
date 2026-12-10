@@ -18,13 +18,42 @@ import { tr } from './i18n';
  */
 export type Kind = 'prod' | 'trade';
 export type Status = 'run' | 'new' | 'close';
-export const LOT_PCT = 50;               // lot price = 50% of the selling price
-export const OLD_DAYS: Record<Kind, number> = { prod: 90, trade: 150 };
+/** Admin-tunable rules (🧭 Stock Plan → ⚙️ அமைப்பு). Saved in catalog/plan/settings.json */
+export interface PlanCfg {
+  lotPct: number; oldProd: number; oldTrade: number;
+  fifo: boolean;        // send Stock Godown-2 (old) before Godown-1
+  useOnline: boolean;   // Online Stock may be used for showroom transfers
+  donorKeep: number;    // a showroom giving stock always keeps at least this many of the size
+  maxSend: number;      // never send more than this of one size to one showroom
+  coreShare: number;    // core sizes = the sizes that hold this % of the item's stock (others are fringe)
+  staleDays: number;    // a showroom whose Busy stock is older than this is not used as a donor
+}
+export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: false, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3 };
+export const CFG: PlanCfg = { ...DEFAULT_CFG };
+const CFG_PATH = 'catalog/plan/settings.json';
+export let LOT_PCT = CFG.lotPct;          // lot price = this % of the selling price
+export const OLD_DAYS: Record<Kind, number> = { prod: CFG.oldProd, trade: CFG.oldTrade };
+const applyCfg = (c: Partial<PlanCfg>) => { Object.assign(CFG, DEFAULT_CFG, c); LOT_PCT = CFG.lotPct; OLD_DAYS.prod = CFG.oldProd; OLD_DAYS.trade = CFG.oldTrade; };
+export async function loadCfg(): Promise<PlanCfg> { try { applyCfg((await readJson<any>(CFG_PATH)) as Partial<PlanCfg>); } catch { applyCfg({}); } return { ...CFG }; }
+export const saveCfg = (c: PlanCfg) => withKvRetry(async () => { await readJson<any>(CFG_PATH); await writeJson(CFG_PATH, c); applyCfg(c); });
+
+/** core sizes of an item: the biggest sizes that together hold coreShare% of its stock (fringe sizes are not "missing") */
+export function coreSizes(it: { sizes: Record<string, SizeCell> }): Set<string> {
+  const list = Object.entries(it.sizes).filter(([z]) => z !== NO_SIZE).map(([z, c]) => [z, sizeTotal(c)] as [string, number]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const tot = list.reduce((a, [, n]) => a + n, 0); const out = new Set<string>(); let run = 0;
+  for (const [z, n] of list) { if (run >= tot * CFG.coreShare / 100 && n < tot * 0.1) break; out.add(z); run += n; }
+  return out;
+}
 const STATUS_PATH = 'catalog/plan/item_status.json';
 const SEEN_PATH = 'catalog/plan/first_seen.json';
 
 export const norm = (s: string) => String(s || '').toUpperCase().replace(/[^A-Z0-9஀-௿]+/g, '');
-export const normSize = (s: string) => { const t = String(s || '').toUpperCase().replace(/\s+/g, '').trim(); return !t || t === '-' || t === NO_SIZE ? NO_SIZE : t; };
+/** one spelling per size: "32(U/A)" → 32, "26-153" (size-MRP) → 26, "105 CM" → 105CM */
+export const normSize = (s: string) => {
+  let t = String(s || '').toUpperCase().replace(/\s+/g, '').replace(/\(.*?\)/g, '').trim();
+  const m = t.match(/^(\d{2,3}(?:CM)?|XS|S|M|L|XL|XXL|XXXL|[2-6]XL)[-/]\d+$/); if (m) t = m[1];
+  return !t || t === '-' || t === NO_SIZE ? NO_SIZE : t;
+};
 const daysSince = (d: string) => (d ? Math.max(0, Math.round((new Date(todayStr() + 'T00:00:00').getTime() - new Date(d.slice(0, 10) + 'T00:00:00').getTime()) / 86400000)) : 0);
 
 export interface SizeCell { godown: Record<string, number>; shops: Record<string, number>; price: number; mrp: number }
@@ -58,6 +87,7 @@ export const saveStatus = (entries: Record<string, Status | null>) => withKvRetr
 
 export async function buildPlan(): Promise<PlanData> {
   const today = todayStr();
+  await loadCfg();
   const [ready, cut, names, cats, ledger, cutSizes, binfoRaw, dmRaw, slips, status, seen] = await Promise.all([
     fetchAll('pommys_ready_stock', 'id,batch_code,model_name,design_no,color,ready_pieces'),
     fetchAll('pommys_cutting_batches', 'batch_code,product_model,total_pieces,created_at').catch(() => [] as any[]),
@@ -175,7 +205,13 @@ function suggestFor(it: PlanItem, today: string): { st: Status; why: string } {
     const cutAge = it.lastCut ? daysSince(it.lastCut) : null;
     if (it.firstCut && daysSince(it.firstCut) <= 30) return { st: 'new', why: tr(`முதல் கட்டிங் ${dmy(it.firstCut)} (30 நாளுக்குள்)`, `First cutting ${dmy(it.firstCut)} (within 30 days)`) };
     if (cutAge !== null && cutAge <= 120) return { st: 'run', why: tr(`கடைசி கட்டிங் ${cutAge} நாள் முன்`, `Last cutting ${cutAge} days ago`) };
-    if (it.opening && !it.lastCut) return { st: 'close', why: tr('பழைய (தொடக்க) ஸ்டாக் மட்டும் — ERP-ல் கட்டிங் இல்லை', 'Old (opening) stock only — no cutting in the ERP') };
+    if (it.opening && !it.lastCut) {
+      // the ERP is new: opening stock is not old by itself — only stock that sits in Stock Godown-2 (old / existing stock) is
+      const old = it.parts.filter(p => p.where === catLabel('Existing Stock')).reduce((x, p) => x + p.pcs, 0);
+      const gd = it.parts.filter(p => p.where.startsWith('Stock Godown') || p.where === catLabel('Online Stock')).reduce((x, p) => x + p.pcs, 0);
+      if (gd > 0 && old * 2 > gd) return { st: 'close', why: tr(`பழைய ஸ்டாக் — ${old} பீஸ் Stock Godown-2-ல், ERP-ல் கட்டிங் இல்லை`, `Old stock — ${old} pcs in Stock Godown-2, no cutting in the ERP`) };
+      return { st: 'run', why: tr('தற்போதைய ஸ்டாக் (தொடக்க இருப்பு) — Godown-1 / ஷோரூம்', 'Current stock (opening) — Godown-1 / showrooms') };
+    }
     if (cutAge !== null) return { st: 'close', why: tr(`கடைசி கட்டிங் ${cutAge} நாள் முன் (120 நாளுக்கு மேல்)`, `Last cutting ${cutAge} days ago (over 120 days)`) };
     return { st: 'run', why: tr('ஷோரூமில் மட்டும் உள்ளது', 'Only in showrooms') };
   }
