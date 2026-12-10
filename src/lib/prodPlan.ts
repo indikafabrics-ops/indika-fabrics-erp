@@ -5,7 +5,7 @@ import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE } from './si
 import { loadCostSheets, modelKey, type CostSheet } from './costSheets';
 import { loadOrders } from './orders';
 import { loadSlips } from './packingSlip';
-import { CFG, coreSizes, norm, normSize, type PlanData, type PlanItem } from './stockPlan';
+import { CFG, coreSizes, hasSizes, norm, normSize, type PlanData, type PlanItem } from './stockPlan';
 import { tr } from './i18n';
 
 /**
@@ -41,6 +41,8 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   const lnList = d.items.filter(it => it.key.startsWith('P:')).map(it => ({ n: it.key.slice(2), it })).sort((a, b) => b.n.length - a.n.length);
   const itemOfName = (name: string) => { const nn = norm(name); return byKey.get('P:' + nn) || lnList.find(x => nn.startsWith(x.n))?.it; };
   const fabName = (f: any) => [f.item_name, f.design_no && f.design_no !== '-' ? f.design_no : '', f.color && f.color !== '-' ? f.color : ''].filter(Boolean).join(' · ');
+  // Cost Sheets are kept per Local Name ("RIYA FROCK NIGHTY"), per Design + Model ("SPL NIGHTY") or per Model
+  const sheetOf = (it: PlanItem): CostSheet | undefined => { const S = sheets as Record<string, CostSheet>; return S[modelKey(it.name)] || S[modelKey(`${it.design} ${it.model}`)] || S[modelKey(it.model)]; };
   const fabById = new Map((fab as any[]).map(f => [String(f.id), f]));
 
   // pieces now in production (not yet Ready Stock), size-wise, per item
@@ -80,7 +82,7 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
 
   // 1) cutting plan – running / new own items
   const cuts: CutItem[] = [];
-  d.items.filter(it => it.kind === 'prod' && it.status !== 'close').forEach(it => {
+  d.items.filter(it => it.kind === 'prod' && it.status !== 'close' && hasSizes(it)).forEach(it => {
     const core = coreSizes(it); const w = wipOf.get(it.key) || {};
     Object.keys(w).forEach(z => { if (it.sizes[z]) core.add(z); });
     const shopsCarrying = d.shops.filter(sh => Object.values(it.sizes).some(c => (c.shops[sh] || 0) > 0));
@@ -96,7 +98,7 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
     });
     const total = lines.reduce((a, l) => a + l.cut, 0);
     if (!total) return;
-    const sh = (sheets as any)[modelKey(it.model)] as CostSheet | undefined;
+    const sh = sheetOf(it);
     const consOf = (z: string) => { const s = sh?.sizes?.find(x => normSize(x.size) === z); return num(s?.consumption) || num(sh?.consumption); };
     const meters = lines.reduce((a, l) => a + l.cut * consOf(l.size), 0);
     const ordersShort = lines.some(l => l.orders > 0 && l.orders > l.have);
@@ -110,13 +112,13 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   const rateOf = (fname: string) => { const r = (fab as any[]).filter(f => fabName(f) === fname && num(f.rate_per_meter) > 0).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]; return r ? num(r.rate_per_meter) : 0; };
   cuts.filter(c => !c.waits && c.meters > 0).forEach(c => {
     const key = c.fabric || tr(`${c.it.model} துணி (எந்தத் துணி என்று பதிவில்லை)`, `${c.it.model} fabric (not recorded)`);
-    const f: FabricNeed = fneed.get(key) || { fabric: key, need: 0, stock: c.fabric ? stockOf(c.fabric) : 0, buy: 0, rate: c.fabric ? rateOf(c.fabric) : (num(((sheets as any)[modelKey(c.it.model)] as CostSheet | undefined)?.clothRate) || 0), cost: 0, items: [] };
+    const f: FabricNeed = fneed.get(key) || { fabric: key, need: 0, stock: c.fabric ? stockOf(c.fabric) : 0, buy: 0, rate: c.fabric ? rateOf(c.fabric) : (num(sheetOf(c.it)?.clothRate) || 0), cost: 0, items: [] };
     f.need += c.meters; f.items.push(c.it.name); fneed.set(key, f);
   });
   const fabrics = Array.from(fneed.values()).map(f => { const buy = Math.max(0, f.need - f.stock); return { ...f, buy, cost: buy * f.rate }; }).sort((a, b) => b.cost - a.cost || b.buy - a.buy);
 
   // 3) fabric already in stock to use first (oldest first)
-  const avgCons = (names2: string[]) => { const its = names2.map(n => d.items.find(i => i.name === n)).filter(Boolean) as PlanItem[]; const cs = its.map(i => num(((sheets as any)[modelKey(i.model)] as CostSheet | undefined)?.consumption)).filter(x => x > 0); return cs.length ? cs.reduce((a, b) => a + b, 0) / cs.length : 0; };
+  const avgCons = (names2: string[]) => { const its = names2.map(n => d.items.find(i => i.name === n)).filter(Boolean) as PlanItem[]; const cs = its.map(i => num(sheetOf(i)?.consumption)).filter(x => x > 0); return cs.length ? cs.reduce((a, b) => a + b, 0) / cs.length : 0; };
   const idle: IdleFabric[] = (fab as any[]).filter(f => num(f.available_meters) >= 5).map(f => {
     const fname = fabName(f); const u = Array.from(usedBy.get(fname) || []);
     const cons = avgCons(u);
@@ -148,5 +150,5 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
     wpool.set(k, 0); return { ...base, state: 'cut' as const, note: tr(`${g + wv} மட்டுமே உள்ளது — ${x.q - g - wv} வெட்ட வேண்டும் (வெட்டும் திட்டத்தில் சேர்க்கப்பட்டது)`, `only ${g + wv} — ${x.q - g - wv} to cut (in the cutting plan)`) };
   });
 
-  return { cuts, fabrics, idle, stuck, orders: ordersOut, perDay, planPcs, days: perDay > 0 ? Math.ceil(planPcs / perDay) : null, noSheet: Array.from(new Set(cuts.filter(c => c.noSheet && !c.waits).map(c => c.it.model))) };
+  return { cuts, fabrics, idle, stuck, orders: ordersOut, perDay, planPcs, days: perDay > 0 ? Math.ceil(planPcs / perDay) : null, noSheet: Array.from(new Set(cuts.filter(c => c.noSheet && !c.waits).map(c => c.it.name))) };
 }

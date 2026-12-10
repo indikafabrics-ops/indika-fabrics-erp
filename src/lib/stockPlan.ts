@@ -32,8 +32,9 @@ export interface PlanCfg {
   cutLot: number;       // production: cut quantities are rounded up to this (bundle size)
   minBatch: number;     // production: an item needing fewer pieces than this waits (not worth a cutting)
   stuckDays: number;    // production: a batch in one stage longer than this is "stuck"
+  minShopMove: number;  // showroom → showroom: a pair moving fewer pieces than this is dropped (not worth the courier)
 }
-export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: false, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10 };
+export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: false, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10 };
 export const CFG: PlanCfg = { ...DEFAULT_CFG };
 const CFG_PATH = 'catalog/plan/settings.json';
 export let LOT_PCT = CFG.lotPct;          // lot price = this % of the selling price
@@ -43,6 +44,10 @@ export async function loadCfg(): Promise<PlanCfg> { try { applyCfg((await readJs
 export const saveCfg = (c: PlanCfg) => withKvRetry(async () => { await readJson<any>(CFG_PATH); await writeJson(CFG_PATH, c); applyCfg(c); });
 
 /** core sizes of an item: the biggest sizes that together hold coreShare% of its stock (fringe sizes are not "missing") */
+/** a real garment size (S…5XL, 28, 105CM, 34B, FREE) – saree price-bands, colour codes etc. are not sizes */
+export const isRealSize = (z: string) => /^(XXS|XS|S|M|L|XL|XXL|XXXL|[2-7]XL|FREE|FREESIZE|\d{2,3}(CM)?|\d{2}[A-H]{1,2})$/.test(z);
+/** size-based advice (refill, broken set, cut) only for items with at least two real sizes */
+export const hasSizes = (it: { sizes: Record<string, SizeCell> }) => Object.keys(it.sizes).filter(isRealSize).length >= 2;
 export function coreSizes(it: { sizes: Record<string, SizeCell> }): Set<string> {
   const list = Object.entries(it.sizes).filter(([z]) => z !== NO_SIZE).map(([z, c]) => [z, sizeTotal(c)] as [string, number]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const tot = list.reduce((a, [, n]) => a + n, 0); const out = new Set<string>(); let run = 0;

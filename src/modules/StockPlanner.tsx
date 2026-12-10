@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { buildPlan, saveStatus, saveCfg, coreSizes, CFG, DEFAULT_CFG, type PlanCfg, sizeList, sizeTotal, godownTotal, shopTotal, lotPrice, markdownFor, dmy, OLD_DAYS, LOT_PCT, type PlanData, type PlanItem, type Status, type Kind } from '../lib/stockPlan';
+import { buildPlan, saveStatus, saveCfg, coreSizes, hasSizes, CFG, DEFAULT_CFG, type PlanCfg, sizeList, sizeTotal, godownTotal, shopTotal, lotPrice, markdownFor, dmy, OLD_DAYS, LOT_PCT, type PlanData, type PlanItem, type Status, type Kind } from '../lib/stockPlan';
 import { NO_SIZE, sortSizes } from '../lib/sizeLedger';
 import { money, pcs } from '../lib/helpers';
 import { errMsg } from '../lib/supabase';
@@ -142,6 +142,8 @@ function buildTransfers(items: PlanItem[], shops: string[], asOn: Record<string,
   const stale = shops.filter(sh => asOn[sh] && today && daysOld(asOn[sh], today) > CFG.staleDays);
   const need: { it: PlanItem; size: string; shop: string; qty: number; price: number }[] = [];
   items.forEach(it => {
+    if (it.status === 'close' && !it.chosen) return; // a closing item only the ERP suggested: no stock is moved until the Admin confirms it in 📋
+    if (it.status !== 'close' && !hasSizes(it)) return; // sarees / one-size items: no size refill or broken-set moves
     if (it.status === 'close') { // leftovers back to the godown for lots
       sizeList(it).forEach(z => Object.entries(it.sizes[z].shops).forEach(([sh, n]) => { if (n > 0 && n <= 2) back.push({ itemKey: it.key, item: it.name, size: z, qty: n, from: sh, to: tr('கோடவுன் (Lot)', 'Godown (Lot)'), price: it.sizes[z].price }); }));
       return;
@@ -174,6 +176,9 @@ function buildTransfers(items: PlanItem[], shops: string[], asOn: Record<string,
       for (const d of donors) { if (left <= 0) break; const take = Math.min(left, pool.get(d.k)!); pool.set(d.k, pool.get(d.k)! - take); left -= take; moves.push({ itemKey: n.it.key, item: n.it.name, size: n.size, qty: take, from: d.sh, to: n.shop, price: n.price }); }
     }
   });
+  // showroom → showroom: a pair moving only a few pieces is not worth the courier
+  const pairPcs = new Map<string, number>(); moves.forEach(m => { if (!isGodownSrc(m.from)) pairPcs.set(`${m.from}→${m.to}`, (pairPcs.get(`${m.from}→${m.to}`) || 0) + m.qty); });
+  for (let i = moves.length - 1; i >= 0; i--) { const m = moves[i]; if (!isGodownSrc(m.from) && (pairPcs.get(`${m.from}→${m.to}`) || 0) < CFG.minShopMove) moves.splice(i, 1); }
   const byTo = new Map<string, Move[]>();
   moves.forEach(m => { const k = `${m.itemKey}|${m.to}`; byTo.set(k, [...(byTo.get(k) || []), m]); });
   PLAN = { byTo, moves, back, consol, stale };
@@ -184,6 +189,7 @@ export interface Act { kind: 'lot' | 'send' | 'cut' | 'info' | 'none'; text: str
 /** what to do with one item at one place, in plain words, with its ₹ importance (used to sort "most important first") */
 function actOf(it: PlanItem, loc: string): Act {
   const here = (c: PlanItem['sizes'][string]) => qtyAt(c, loc);
+  if (it.status === 'close' && !it.chosen) return { kind: 'info', value: 0, pcs: 0, text: tr('🔴 மூடலாமா? (ERP பரிந்துரை) — 📋 பக்கத்தில் உறுதி செய்தால்தான் Lot / திரும்பப் பெறுதல் தொடங்கும்', '🔴 Close it? (ERP suggestion) — lots / take-backs start only once you confirm it in 📋') };
   if (it.status === 'close') {
     const pcsHere = Object.values(it.sizes).reduce((a, c) => a + here(c), 0);
     const v = Object.values(it.sizes).reduce((a, c) => a + here(c) * (c.price ? lotPrice(c.price) : 0), 0);
@@ -203,7 +209,7 @@ function actOf(it: PlanItem, loc: string): Act {
     }
   }
   // a size missing EVERYWHERE (godowns + every showroom)
-  const gone = real.filter(x => sizeTotal(it.sizes[x]) === 0);
+  const gone = hasSizes(it) ? real.filter(x => sizeTotal(it.sizes[x]) === 0) : [];
   if (gone.length && it.kind === 'prod') {
     const avg = it.total / Math.max(1, real.length - gone.length);
     const price = Math.max(0, ...Object.values(it.sizes).map(c => c.price || 0));
@@ -341,6 +347,7 @@ function CfgPanel({ onSaved }: { onSaved: () => void }) {
         {numF('safetyPcs', tr('கோடவுன் பாதுகாப்பு இருப்பு', 'Godown safety stock'), tr('ஒவ்வொரு முக்கிய சைஸுக்கும் கோடவுனில் எப்போதும் இத்தனை', 'always this many of each core size in the godown'), 0, 500)}
         {numF('cutLot', tr('வெட்டும் கட்டு', 'Cutting bundle'), tr('வெட்டும் எண்ணிக்கை இதன் மடங்காக', 'cut quantities in multiples of this'), 1, 100)}
         {numF('minBatch', tr('குறைந்தபட்ச கட்டிங்', 'Minimum cutting'), tr('இதற்குக் குறைவான item காத்திருக்கும்', 'items needing fewer wait'), 0, 2000)}
+        {numF('minShopMove', tr('ஷோரூம் → ஷோரூம் குறைந்தபட்சம்', 'Showroom → showroom minimum'), tr('இதற்குக் குறைவான பீஸ் என்றால் அனுப்ப வேண்டாம் (கூரியர் செலவு)', 'fewer pieces than this are not sent (courier cost)'), 1, 200)}
         {numF('stuckDays', tr('உற்பத்தியில் நின்றது (நாள்)', 'Stuck in production (days)'), tr('இதற்கு மேல் ஒரே நிலையில் இருந்தால்', 'longer than this in one stage'), 1, 90)}
         {boolF('fifo', tr('பழைய ஸ்டாக் முதலில் (FIFO)', 'Old stock first (FIFO)'), tr('Stock Godown-2 (பழையது) முதலில் அனுப்பு, பிறகு Godown-1', 'send Stock Godown-2 (old) first, then Godown-1'))}
         {boolF('useOnline', tr('Online Stock-ஐயும் பயன்படுத்து', 'Use Online Stock too'), tr('ஷோரூம் இடமாற்றத்துக்கு Online Stock-லிருந்தும் எடு', 'take showroom transfers from Online Stock too'))}
