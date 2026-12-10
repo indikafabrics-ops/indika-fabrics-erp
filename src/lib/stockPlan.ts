@@ -8,6 +8,7 @@ import { loadStockCats, catOf, catLabel, STOCK_CATS } from './stockCat';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE } from './sizeLedger';
 import { loadCtx, loadAllShowrooms } from './showroomStock';
 import { loadSlips } from './packingSlip';
+import { loadOrders, type Order } from './orders';
 import { tr } from './i18n';
 
 /**
@@ -27,8 +28,12 @@ export interface PlanCfg {
   maxSend: number;      // never send more than this of one size to one showroom
   coreShare: number;    // core sizes = the sizes that hold this % of the item's stock (others are fringe)
   staleDays: number;    // a showroom whose Busy stock is older than this is not used as a donor
+  safetyPcs: number;    // production: pieces of each core size the godown should always hold
+  cutLot: number;       // production: cut quantities are rounded up to this (bundle size)
+  minBatch: number;     // production: an item needing fewer pieces than this waits (not worth a cutting)
+  stuckDays: number;    // production: a batch in one stage longer than this is "stuck"
 }
-export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: false, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3 };
+export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: false, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10 };
 export const CFG: PlanCfg = { ...DEFAULT_CFG };
 const CFG_PATH = 'catalog/plan/settings.json';
 export let LOT_PCT = CFG.lotPct;          // lot price = this % of the selling price
@@ -52,11 +57,12 @@ export const norm = (s: string) => String(s || '').toUpperCase().replace(/[^A-Z0
 export const normSize = (s: string) => {
   let t = String(s || '').toUpperCase().replace(/\s+/g, '').replace(/\(.*?\)/g, '').trim();
   const m = t.match(/^(\d{2,3}(?:CM)?|XS|S|M|L|XL|XXL|XXXL|[2-6]XL)[-/]\d+$/); if (m) t = m[1];
+  t = ({ '2XL': 'XXL', XXXL: '3XL', XXXXL: '4XL', XXXXXL: '5XL' } as Record<string, string>)[t] || t; // one name per size
   return !t || t === '-' || t === NO_SIZE ? NO_SIZE : t;
 };
 const daysSince = (d: string) => (d ? Math.max(0, Math.round((new Date(todayStr() + 'T00:00:00').getTime() - new Date(d.slice(0, 10) + 'T00:00:00').getTime()) / 86400000)) : 0);
 
-export interface SizeCell { godown: Record<string, number>; shops: Record<string, number>; price: number; mrp: number }
+export interface SizeCell { godown: Record<string, number>; shops: Record<string, number>; price: number; mrp: number; /** godown pieces already promised to open Sales Orders / Showroom Indents (by godown section) */ reserved?: Record<string, number> }
 export interface StockPart { pcs: number; age: number | null; where: string }
 export interface PlanItem {
   key: string; kind: Kind; name: string; model: string; design: string;
@@ -96,6 +102,7 @@ export async function buildPlan(): Promise<PlanData> {
     loadBatchInfo().catch(() => ({})), loadDesignMaster().catch(() => ({})),
     loadSlips().catch(() => []), loadStatus(), readJson<string>(SEEN_PATH).catch(() => ({} as Record<string, string>))
   ]);
+  const orders = await loadOrders().catch(() => [] as Order[]);
   const live = ready.filter((r: any) => num(r.ready_pieces) > 0 && r.batch_code);
   const meta = await loadBatchMeta(live.map((r: any) => ({ batch_code: r.batch_code, model_name: r.model_name })));
   const designOf = (r: any) => (r.design_no && r.design_no !== '-' ? String(r.design_no) : meta[r.batch_code]?.design || '-');
@@ -114,15 +121,19 @@ export async function buildPlan(): Promise<PlanData> {
 
   // 1) Godown – own production (and trading bought into the godown)
   const lnKey = new Map<string, string>(); // normalised Local Name → item key (to join showroom lines)
+  const mdKeys = new Map<string, Set<string>>(); // Model|Design → item keys (to join ERP-sent showroom lines)
+  const batchAt = new Map<string, { key: string; where: string }>(); // batch code → item + godown section
   live.forEach((r: any) => {
     const code = String(r.batch_code), nm = nameFor(names, code), model = String(r.model_name || '-'), design = designOf(r);
     const key = nm ? `P:${norm(nm)}` : `M:${norm(model)}|${norm(design)}`;
     const it = get(key, 'prod', nm || `${model} ${design !== '-' ? design : ''}`.trim(), model, design);
     if (nm) lnKey.set(norm(nm), key);
+    { const md = `${norm(model)}|${norm(design)}`; const st = mdKeys.get(md) || new Set<string>(); st.add(key); mdKeys.set(md, st); }
     const pcs = Math.floor(num(r.ready_pieces));
     const sm = sizesFor(code, pcs, ledger as any, cutSizes as any);
     const info = infoForBatch(binfo[bkey(code)], dm(model, design), model, design);
     const where = catLabel(catOf(cats as any, code));
+    batchAt.set(code, { key, where }); batchAt.set(code.replace(/(-P\d*)+$/, ''), { key, where });
     Object.entries(sm).forEach(([sz, q]) => {
       const c = cell(it, normSize(sz)); c.godown[where] = (c.godown[where] || 0) + q;
       const rt = rateFor(info, sz); if (rt.price && !c.price) c.price = rt.price; if (rt.mrp && !c.mrp) c.mrp = rt.mrp;
@@ -149,7 +160,9 @@ export async function buildPlan(): Promise<PlanData> {
       if (!(l.qty > 0)) return;
       let it: PlanItem;
       if (l.source === 'ERP') {
-        const key = `M:${norm(l.item)}|${norm(l.design)}`;
+        // pieces sent by Packing Slip after the showroom's last Busy upload: join them to the same item, or the showroom looks empty and gets sent the same stock again
+        const ks = Array.from(mdKeys.get(`${norm(l.item)}|${norm(l.design)}`) || []);
+        const key = ks.length ? ks.sort((a, b) => (items.get(b)?.godownPcs || 0) - (items.get(a)?.godownPcs || 0))[0] : `M:${norm(l.item)}|${norm(l.design)}`;
         it = items.get(key) || get(key, 'prod', `${l.item} ${l.design !== '-' ? l.design : ''}`.trim(), l.item, l.design);
       } else {
         const base = busyBase(l.item, l.size), nb = norm(base);
@@ -164,6 +177,16 @@ export async function buildPlan(): Promise<PlanData> {
       it.parts.push({ pcs: l.qty, age: null, where: b.shop });
     });
   });
+
+  // 2b) godown pieces promised to open Sales Orders / Showroom Indents (not yet packed) are not free for transfers
+  const billedOf = new Map<string, number>(); // `${orderNo}|${batch}|${size}` → already packed
+  (slips as any[]).forEach(s => { if (!s.orderNo) return; (s.lines || []).forEach((l: any) => { const k = `${s.orderNo}|${l.batch}|${normSize(l.size)}`; billedOf.set(k, (billedOf.get(k) || 0) + num(l.qty)); }); });
+  orders.filter(o => ['SUBMITTED', 'PROCESSING', 'PARTLY'].includes(o.status)).forEach(o => (o.lines || []).forEach(l => {
+    const at = batchAt.get(String(l.batch || '')) || batchAt.get(String(l.batch || '').replace(/(-P\d*)+$/, '')); if (!at) return;
+    const it = items.get(at.key); if (!it) return;
+    const z = normSize(l.size); const open = Math.max(0, num(l.qty) - (billedOf.get(`${o.no}|${l.batch}|${z}`) || 0)); if (!open) return;
+    const c = cell(it, z); c.reserved = c.reserved || {}; c.reserved[at.where] = (c.reserved[at.where] || 0) + open;
+  }));
 
   // 3) billed / sent on Packing Slips (own production) – for new-item sell-through
   const batchItem = new Map<string, string>();

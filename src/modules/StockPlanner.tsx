@@ -5,11 +5,12 @@ import { money, pcs } from '../lib/helpers';
 import { errMsg } from '../lib/supabase';
 import { logAction } from '../lib/audit';
 import ShareBar from '../components/ShareBar';
+import ProductionPlanTab from './ProductionPlanTab';
 import { TableWrap, EmptyRow, Loading, notify, styles } from '../components/ui';
 import type { Cell } from '../lib/share';
 import { tr } from '../lib/i18n';
 
-type Tab = 'send' | 'today' | 'status' | 'lot' | 'sizes' | 'age' | 'refill' | 'new';
+type Tab = 'send' | 'today' | 'prod' | 'status' | 'lot' | 'sizes' | 'age' | 'refill' | 'new';
 const ST: Record<Status, { t: () => string; c: string; bg: string }> = {
   run: { t: () => tr('🟢 தொடர்வது', '🟢 Running'), c: '#166534', bg: '#dcfce7' },
   new: { t: () => tr('🆕 புதியது', '🆕 New'), c: '#1e40af', bg: '#dbeafe' },
@@ -83,6 +84,7 @@ export default function StockPlanner() {
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
         {tabBtn('send', tr('📤 அனுப்ப வேண்டியவை (இடம் வாரி)', '📤 What to send (by place)'))}
         {tabBtn('today', tr('🎯 இன்றைய வேலைகள்', '🎯 Today\u2019s jobs'))}
+        {tabBtn('prod', tr('🏭 உற்பத்தித் திட்டம்', '🏭 Production plan'))}
         {tabBtn('status', tr('📋 ஒவ்வொரு item-க்கும் முடிவு', '📋 Decide per item'))}
         {tabBtn('lot', tr(`📦 Lot விற்பனை (${counts('close')})`, `📦 Lot sale (${counts('close')})`))}
         <button type="button" onClick={() => setMore(v => !v)} style={{ ...styles.secondaryBtn, background: 'transparent', color: '#475569' }}>{more ? tr('மேலும் ▴', 'More ▴') : tr('மேலும் ▾', 'More ▾')}</button>
@@ -98,6 +100,7 @@ export default function StockPlanner() {
       <Guide tab={tab} />
       {showCfg && <CfgPanel onSaved={() => { setShowCfg(false); void load(); }} />}
       {tab === 'send' && <SendTab d={d} sender={sender} setSender={setSender} />}
+      {tab === 'prod' && <ProductionPlanTab d={d} />}
       {tab === 'today' && <TodayTab d={d} openSender={(x: string) => { setSender(x); setTab('send'); }} />}
       {tab === 'status' && <StatusTab items={shown} shops={d.shops} godowns={d.godowns} asOn={d.asOn} filters={filters} busy={busy} setStatus={setStatus} />}
       {tab === 'lot' && <LotTab items={d.items} sel={lotSel} setSel={setLotSel} withShops={lotShops} setWithShops={setLotShops} />}
@@ -165,7 +168,7 @@ function buildTransfers(items: PlanItem[], shops: string[], asOn: Record<string,
   const src = sources();
   need.forEach(n => {
     let left = n.qty; const c = n.it.sizes[n.size];
-    for (const g of src) { if (left <= 0) break; const k = free(n.it, n.size, 'G:' + g, c.godown[g] || 0); const take = Math.min(left, pool.get(k)!); if (take > 0) { pool.set(k, pool.get(k)! - take); left -= take; moves.push({ itemKey: n.it.key, item: n.it.name, size: n.size, qty: take, from: g, to: n.shop, price: n.price }); } }
+    for (const g of src) { if (left <= 0) break; const k = free(n.it, n.size, 'G:' + g, Math.max(0, (c.godown[g] || 0) - (c.reserved?.[g] || 0))); /* pieces promised to open orders stay in the godown */ const take = Math.min(left, pool.get(k)!); if (take > 0) { pool.set(k, pool.get(k)! - take); left -= take; moves.push({ itemKey: n.it.key, item: n.it.name, size: n.size, qty: take, from: g, to: n.shop, price: n.price }); } }
     if (left > 0) { // a showroom's surplus – the giver keeps its usual qty (at least donorKeep); a showroom with an old Busy upload never gives
       const donors = shops.filter(sh => sh !== n.shop && !stale.includes(sh)).map(sh => { const keep = Math.max(CFG.donorKeep, usualQty(n.it, sh)); const k = free(n.it, n.size, 'S:' + sh, Math.max(0, (c.shops[sh] || 0) - keep)); return { sh, k }; }).filter(x => pool.get(x.k)! > 0).sort((a, b) => pool.get(b.k)! - pool.get(a.k)!);
       for (const d of donors) { if (left <= 0) break; const take = Math.min(left, pool.get(d.k)!); pool.set(d.k, pool.get(d.k)! - take); left -= take; moves.push({ itemKey: n.it.key, item: n.it.name, size: n.size, qty: take, from: d.sh, to: n.shop, price: n.price }); }
@@ -293,6 +296,8 @@ const GUIDE: Record<Tab, () => [string, string]> = {
     tr('இடத்தின் பெயரை அழுத்துங்கள் → Print / WhatsApp அழுத்தி அந்த இடத்தின் பொறுப்பாளருக்கு அனுப்புங்கள். அவர் டிக் செய்து அனுப்புவார்.', 'Press the place → Print / WhatsApp it to that place\u2019s in-charge. He ticks and sends.')],
   today: () => [tr('இன்று செய்ய வேண்டிய எல்லா வேலைகளும் ஒரே பக்கத்தில்: அனுப்புதல், Lot விற்பனை, வெட்டுதல், தரவுத் திருத்தம்.', 'All of today\u2019s jobs on one page: sending, lot sales, cutting, data fixes.'),
     tr('மேலிருந்து கீழாக ஒவ்வொன்றாகச் செய்யுங்கள். எண் 4 (தரவு) சரியானால்தான் மற்றவை துல்லியமாகும்.', 'Work top to bottom. The rest is only as right as section 4 (data).')],
+  prod: () => [tr('எதை, எந்தச் சைஸில், எத்தனை வெட்ட வேண்டும்; அதற்கு எந்தத் துணி வாங்க வேண்டும்; கையிருப்புத் துணி; உற்பத்தியில் நின்றவை; ஆர்டர் எப்போது தயார்.', 'What to cut, which sizes, how many; the fabric to buy for it; fabric in stock; stuck batches; when orders are ready.'),
+    tr('மேலே உள்ள 5 பெட்டிகளில் ஒன்றை அழுத்துங்கள். வெட்டும் திட்டத்தை Print செய்து கட்டிங் பிரிவுக்கும், துணிப் பட்டியலை வாங்குபவருக்கும் கொடுங்கள்.', 'Press one of the 5 boxes. Print the cutting plan for the cutting section and the fabric list for the buyer.')],
   status: () => [tr('ஒவ்வொரு item-க்கும்: இதைத் தொடர்ந்து செய்வதா (🟢), புதியதா (🆕), மூடி Lot-ஆக விற்பதா (🔴). ERP பரிந்துரைக்கும் — நீங்கள் முடிவு செய்யுங்கள்.', 'For every item: keep making it (🟢), new (🆕), or close and sell as a lot (🔴). The ERP suggests — you decide.'),
     tr('மேலே இடத்தைத் தேர்ந்து, ஒவ்வொரு item-ன் "என்ன செய்வது" பெட்டியை மாற்றுங்கள், அல்லது "✅ பரிந்துரையை ஏற்று". இதுதான் மற்ற எல்லாப் பக்கங்களையும் தீர்மானிக்கும்.', 'Pick a place, change each item\u2019s plan box, or press "✅ Accept suggestions". This decides every other page.')],
   lot: () => [tr('மூடும் (🔴) item-களின் ஸ்டாக், சைஸ் வாரியாக, Lot விலையுடன் — மொத்த வியாபாரிக்குக் கொடுக்க.', 'The stock of closing (🔴) items, size-wise, with lot prices — to offer to a wholesale buyer.'),
@@ -333,6 +338,10 @@ function CfgPanel({ onSaved }: { onSaved: () => void }) {
         {numF('donorKeep', tr('கொடுக்கும் ஷோரூம் வைத்துக்கொள்ள', 'Giving showroom keeps'), tr('ஒரு சைஸுக்கு குறைந்தது இத்தனை', 'at least this many of a size'), 0, 20)}
         {numF('coreShare', tr('முக்கிய சைஸ் %', 'Core sizes %'), tr('ஸ்டாக்கில் இத்தனை % உள்ள சைஸ்கள் முக்கியம்; மற்றவை ஓரச் சைஸ் — அவை இல்லாதது குறையல்ல', 'sizes holding this % of stock are core; the rest are fringe — missing them is not a gap'), 50, 100)}
         {numF('staleDays', tr('Busy upload பழையது (நாள்)', 'Busy upload old after (days)'), tr('இதற்கு மேல் பழைய ஷோரூமிலிருந்து இடமாற்றம் இல்லை', 'no transfers from a showroom older than this'), 1, 30)}
+        {numF('safetyPcs', tr('கோடவுன் பாதுகாப்பு இருப்பு', 'Godown safety stock'), tr('ஒவ்வொரு முக்கிய சைஸுக்கும் கோடவுனில் எப்போதும் இத்தனை', 'always this many of each core size in the godown'), 0, 500)}
+        {numF('cutLot', tr('வெட்டும் கட்டு', 'Cutting bundle'), tr('வெட்டும் எண்ணிக்கை இதன் மடங்காக', 'cut quantities in multiples of this'), 1, 100)}
+        {numF('minBatch', tr('குறைந்தபட்ச கட்டிங்', 'Minimum cutting'), tr('இதற்குக் குறைவான item காத்திருக்கும்', 'items needing fewer wait'), 0, 2000)}
+        {numF('stuckDays', tr('உற்பத்தியில் நின்றது (நாள்)', 'Stuck in production (days)'), tr('இதற்கு மேல் ஒரே நிலையில் இருந்தால்', 'longer than this in one stage'), 1, 90)}
         {boolF('fifo', tr('பழைய ஸ்டாக் முதலில் (FIFO)', 'Old stock first (FIFO)'), tr('Stock Godown-2 (பழையது) முதலில் அனுப்பு, பிறகு Godown-1', 'send Stock Godown-2 (old) first, then Godown-1'))}
         {boolF('useOnline', tr('Online Stock-ஐயும் பயன்படுத்து', 'Use Online Stock too'), tr('ஷோரூம் இடமாற்றத்துக்கு Online Stock-லிருந்தும் எடு', 'take showroom transfers from Online Stock too'))}
       </div>

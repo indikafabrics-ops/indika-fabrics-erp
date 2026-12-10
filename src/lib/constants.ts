@@ -98,7 +98,7 @@ export const MENU_GROUP: Record<MenuKey, MenuGroup> = {
   dashboard: 'main',
   grn: 'entry', cutting: 'entry', production: 'entry', storeroom: 'entry', readystock: 'entry', tailor: 'entry', costing: 'entry', trading: 'entry', records: 'admin', approvals: 'entry',
   reports: 'report', catalog: 'report', catphotos: 'entry', analysis: 'report',
-  security: 'admin', settings: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin', orders: 'entry', orderform: 'entry', orderreports: 'report', stockplan: 'report', masters: 'entry'
+  security: 'admin', settings: 'admin', yearclosing: 'admin', networth: 'admin', guide: 'admin', orders: 'entry', orderform: 'entry', orderreports: 'report', stockplan: 'main', masters: 'entry'
 };
 /** Security (user / rights management) and Approvals (Admin's edit-delete approvals) stay Admin-only – giving them away would let a user raise his own rights or approve his own changes */
 export const ADMIN_ONLY_MENUS: MenuKey[] = ['security', 'approvals', 'settings'];
