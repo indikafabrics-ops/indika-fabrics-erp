@@ -57,8 +57,8 @@ export default function StockPlanner() {
     } catch (e: any) { notify(errMsg(e), 'err'); } finally { setBusy(false); }
   };
 
-  if (err) return <div style={{ color: '#b91c1c' }}>⚠️ {err} <button type="button" onClick={() => void load()} style={styles.secondaryBtn}>{tr('மீண்டும்', 'Retry')}</button></div>;
-  if (!d) return <Loading />;
+  if (err) return <div style={{ ...styles.card, color: '#b91c1c' }}>⚠️ {err} <button type="button" onClick={() => void load()} style={styles.secondaryBtn}>{tr('மீண்டும்', 'Retry')}</button></div>;
+  if (!d) return <div style={styles.card}><Loading /></div>;
 
   const counts = (k: Status) => d.items.filter(it => it.status === k).length;
   const tabBtn = (k: Tab, label: string) => <button key={k} type="button" onClick={() => setTab(k)} style={{ ...styles.secondaryBtn, background: tab === k ? '#0f766e' : '#e2e8f0', color: tab === k ? 'white' : '#334155' }}>{label}</button>;
@@ -71,7 +71,7 @@ export default function StockPlanner() {
   );
 
   return (
-    <div>
+    <div style={styles.card}>
       <div style={{ background: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 13, color: '#134e4a' }}>
         <b>{tr('🧭 ஸ்டாக் திட்டம் — கட்டம் 1', '🧭 Stock Plan — phase 1')}</b> • {tr(`${pcs(d.items.length)} item • கோடவுன் + ${d.shops.length} ஷோரூம்`, `${pcs(d.items.length)} items • Godown + ${d.shops.length} showrooms`)} • {tr(`பழையது: உற்பத்தி ${OLD_DAYS.prod} நாள், வாங்கியது ${OLD_DAYS.trade} நாள் • Lot விலை = விற்பனை விலையின் ${LOT_PCT}%`, `Old: own ${OLD_DAYS.prod} days, trading ${OLD_DAYS.trade} days • Lot price = ${LOT_PCT}% of selling price`)}
         <div style={{ fontSize: 12, color: '#0f766e', marginTop: 4 }}>{tr('விற்பனை வரலாறு இப்போது குறைவு — இந்தக் கட்டம் இன்றைய ஸ்டாக்கை மட்டுமே வைத்துப் பரிந்துரைக்கும். ஒவ்வொரு பரிந்துரைக்கும் காரணம் காட்டப்படும்; ஸ்டாக்கில் எதுவும் மாறாது.', 'Sales history is short for now — this phase suggests from today’s stock only. Every suggestion shows its reason; no stock is changed.')}</div>
@@ -85,7 +85,7 @@ export default function StockPlanner() {
         {tabBtn('new', tr(`🆕 புதிய item (${counts('new')})`, `🆕 New items (${counts('new')})`))}
         <button type="button" onClick={() => void load()} style={{ ...styles.secondaryBtn, marginLeft: 'auto' }}>{tr('↻ புதுப்பி', '↻ Refresh')}</button>
       </div>
-      {tab === 'status' && <StatusTab items={shown} filters={filters} busy={busy} setStatus={setStatus} />}
+      {tab === 'status' && <StatusTab items={shown} shops={d.shops} godowns={d.godowns} asOn={d.asOn} filters={filters} busy={busy} setStatus={setStatus} />}
       {tab === 'lot' && <LotTab items={d.items} sel={lotSel} setSel={setLotSel} withShops={lotShops} setWithShops={setLotShops} />}
       {tab === 'sizes' && <SizesTab items={shown} filters={filters} />}
       {tab === 'age' && <AgeTab items={shown} filters={filters} />}
@@ -95,32 +95,106 @@ export default function StockPlanner() {
   );
 }
 
-/* ───────────── 📋 Status ───────────── */
-function StatusTab({ items, filters, busy, setStatus }: { items: PlanItem[]; filters: ReactNode; busy: boolean; setStatus: (k: string[], s: Status) => Promise<void> }) {
-  const notChosen = items.filter(it => !it.chosen);
-  const rows: Cell[][] = items.map(it => [it.name, KIND[it.kind](), it.godownPcs, it.shopPcs, it.total, ST[it.status].t(), it.why]);
+/* ───────────── 📋 Status — Godown and every showroom separately ───────────── */
+/** a place: '' = everywhere • 'GALL' = every godown section • 'G:<Stock Godown-1 …>' = one godown section • 'S:<showroom>' */
+const GODOWN = 'GALL';
+const isShop = (loc: string) => loc.startsWith('S:');
+const qtyAt = (c: PlanItem['sizes'][string], loc: string) => (loc === '' ? sizeTotal(c) : loc === GODOWN ? godownTotal(c) : loc.startsWith('G:') ? c.godown[loc.slice(2)] || 0 : c.shops[loc.slice(2)] || 0);
+const itemAt = (it: PlanItem, loc: string) => Object.values(it.sizes).reduce((a, c) => a + qtyAt(c, loc), 0);
+
+/** what to do, in plain words */
+function actionOf(it: PlanItem, loc: string): string {
+  // a godown section is not short of a size that another godown / showroom holds: only a size missing everywhere needs cutting / buying
+  const miss = sizeList(it).filter(s => s !== NO_SIZE && qtyAt(it.sizes[s], isShop(loc) ? loc : '') === 0).map(sz);
+  if (it.status === 'close') {
+    const v = Object.values(it.sizes).reduce((a, c) => a + qtyAt(c, loc) * (c.price ? lotPrice(c.price) : 0), 0);
+    return tr(`📦 Lot-ஆக விற்கவும்${v ? ` (Lot மதிப்பு ₹${money(v)})` : ''} — சைஸ் நிரப்ப வேண்டாம்`, `📦 Sell as a lot${v ? ` (lot value ₹${money(v)})` : ''} — no refill`);
+  }
+  if (it.status === 'new') return tr('👀 விற்பனையைக் கவனிக்கவும் (🆕 புதிய item டேப்)', '👀 Watch the sales (🆕 New items tab)');
+  if (miss.length && isShop(loc)) {
+    const send = sizeList(it).filter(x => x !== NO_SIZE && qtyAt(it.sizes[x], loc) === 0 && godownTotal(it.sizes[x]) > 0);
+    const none = miss.filter(m => !send.map(sz).includes(m));
+    const parts: string[] = [];
+    if (send.length) parts.push(tr(`🚚 கோடவுனிலிருந்து அனுப்பவும்: ${send.map(x => `${sz(x)} (கோடவுனில் ${godownTotal(it.sizes[x])})`).join(', ')}`, `🚚 Send from godown: ${send.map(x => `${sz(x)} (godown ${godownTotal(it.sizes[x])})`).join(', ')}`));
+    if (none.length) parts.push(it.kind === 'prod' ? tr(`✂️ ${none.join(', ')} வெட்டவும்`, `✂️ Cut ${none.join(', ')}`) : tr(`🛒 ${none.join(', ')} வாங்கவும்`, `🛒 Buy ${none.join(', ')}`));
+    return parts.join(' • ');
+  }
+  if (miss.length) return it.kind === 'prod' ? tr(`✂️ ${miss.join(', ')} சைஸ் வெட்டவும்`, `✂️ Cut sizes ${miss.join(', ')}`) : tr(`🛒 ${miss.join(', ')} சைஸ் மீண்டும் வாங்கவும்`, `🛒 Buy sizes ${miss.join(', ')} again`);
+  return tr('✅ சரி — எதுவும் தேவையில்லை', '✅ Fine — nothing needed');
+}
+
+function StatusTab({ items, shops, godowns, asOn, filters, busy, setStatus }: { items: PlanItem[]; shops: string[]; godowns: string[]; asOn: Record<string, string>; filters: ReactNode; busy: boolean; setStatus: (k: string[], s: Status) => Promise<void> }) {
+  const [loc, setLoc] = useState(godowns.length ? 'G:' + godowns[0] : GODOWN);
+  const [sortBy, setSortBy] = useState<'qty' | 'action' | 'close' | 'value'>('qty');
+  const [onlyAction, setOnlyAction] = useState(false);
+  const locName = (l: string) => (l === '' ? tr('எல்லா இடமும்', 'Everywhere') : l === GODOWN ? tr('எல்லாக் கோடவுனும்', 'All godowns') : l.slice(2));
+  const valueAt = (it: PlanItem) => Object.values(it.sizes).reduce((a, c) => a + qtyAt(c, loc) * (c.price || 0), 0);
+  const needs = (it: PlanItem) => it.status === 'close' || sizeList(it).some(x => x !== NO_SIZE && qtyAt(it.sizes[x], isShop(loc) ? loc : '') === 0);
+  const here = items.filter(it => itemAt(it, loc) > 0 && (!onlyAction || needs(it))).sort((a, b) =>
+    sortBy === 'value' ? valueAt(b) - valueAt(a) : sortBy === 'close' ? (a.status === 'close' ? 0 : 1) - (b.status === 'close' ? 0 : 1) || itemAt(b, loc) - itemAt(a, loc)
+      : sortBy === 'action' ? (needs(a) ? 0 : 1) - (needs(b) ? 0 : 1) || itemAt(b, loc) - itemAt(a, loc) : itemAt(b, loc) - itemAt(a, loc));
+  const notChosen = here.filter(it => !it.chosen);
+  const places = [...godowns.map(g => 'G:' + g), ...shops.map(x => 'S:' + x)];
+  const locTotal = (l: string) => items.reduce((a, it) => a + itemAt(it, l), 0);
+  const sizeTxt = (it: PlanItem) => sizeList(it).map(s => `${sz(s)}:${qtyAt(it.sizes[s], loc)}`).join('  ');
+  const headers = loc === '' ? [tr('Item', 'Item'), tr('வகை', 'Kind'), ...places.map(locName), tr('மொத்தம்', 'Total'), tr('நிலை', 'Status'), tr('காரணம்', 'Reason')]
+    : [tr('Item', 'Item'), tr('வகை', 'Kind'), tr(`சைஸ் வாரி இருப்பு (${locName(loc)})`, `Size-wise stock (${locName(loc)})`), tr('இங்கே மொத்தம்', 'Total here'), tr('மற்ற இடங்களில்', 'Elsewhere'), tr('நிலை', 'Status'), tr('செய்ய வேண்டியது', 'What to do'), tr('காரணம்', 'Reason')];
+  const rows: Cell[][] = here.map(it => loc === '' ? [it.name, KIND[it.kind](), ...places.map(p => itemAt(it, p) || ''), it.total, ST[it.status].t(), it.why]
+    : [it.name, KIND[it.kind](), sizeTxt(it), itemAt(it, loc), it.total - itemAt(it, loc), ST[it.status].t(), actionOf(it, loc), it.why]);
+  const btn = (l: string) => <button key={l || 'all'} type="button" onClick={() => setLoc(l)} style={{ ...styles.secondaryBtn, padding: '5px 10px', fontSize: 12, background: loc === l ? '#0f172a' : '#e2e8f0', color: loc === l ? 'white' : '#334155' }}>{locName(l)} ({pcs(locTotal(l))}){isShop(l) && asOn[l.slice(2)] ? <span style={{ fontSize: 10, opacity: 0.8 }}> • {dmy(asOn[l.slice(2)])}</span> : null}</button>;
   return (
     <div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}><b style={{ fontSize: 12, color: '#475569', minWidth: 70 }}>{tr('🏬 கோடவுன்', '🏬 Godown')}</b>{godowns.map(g => btn('G:' + g))}{btn(GODOWN)}</div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}><b style={{ fontSize: 12, color: '#475569', minWidth: 70 }}>{tr('🏪 ஷோரூம்', '🏪 Showroom')}</b>{shops.map(x => btn('S:' + x))}</div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}><b style={{ fontSize: 12, color: '#475569', minWidth: 70 }}>{tr('🌐 மொத்தம்', '🌐 All')}</b>{btn('')}</div>
+      {(() => { // one-glance summary of the chosen place
+        const sum = (f: (it: PlanItem) => boolean) => here.filter(f).reduce((a, it) => a + itemAt(it, loc), 0);
+        const gap = here.filter(it => it.status !== 'close' && sizeList(it).some(x => x !== NO_SIZE && qtyAt(it.sizes[x], isShop(loc) ? loc : '') === 0)).length;
+        const card = (t: string, v: string, c: string, bg: string) => <div style={{ background: bg, borderRadius: 10, padding: '10px 14px', minWidth: 150 }}><div style={{ fontSize: 12, color: c }}>{t}</div><div style={{ fontSize: 22, fontWeight: 800, color: c }}>{v}</div></div>;
+        return <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+          {card(tr(`${locName(loc)} — மொத்தம்`, `${locName(loc)} — total`), `${pcs(sum(() => true))} ${tr('பீஸ்', 'pcs')}`, '#0f172a', '#f1f5f9')}
+          {card(ST.run.t(), `${pcs(sum(it => it.status === 'run'))} ${tr('பீஸ்', 'pcs')}`, ST.run.c, ST.run.bg)}
+          {card(ST.new.t(), `${pcs(sum(it => it.status === 'new'))} ${tr('பீஸ்', 'pcs')}`, ST.new.c, ST.new.bg)}
+          {card(ST.close.t(), `${pcs(sum(it => it.status === 'close'))} ${tr('பீஸ்', 'pcs')}`, ST.close.c, ST.close.bg)}
+          {card(tr('சைஸ் இல்லாத item', 'Items with a size missing'), pcs(gap), '#b45309', '#fef3c7')}
+          {card(tr('விற்பனை விலையில் மதிப்பு', 'Value at selling price'), `₹${money(here.reduce((a, it) => a + valueAt(it), 0))}`, '#334155', '#e2e8f0')}
+        </div>;
+      })()}
       {filters}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
-        <ShareBar doc={{ title: tr('ஸ்டாக் திட்டம் — Item நிலை', 'Stock Plan — Item status'), headers: [tr('Item', 'Item'), tr('வகை', 'Kind'), tr('கோடவுன்', 'Godown'), tr('ஷோரூம்', 'Showroom'), tr('மொத்தம்', 'Total'), tr('நிலை', 'Status'), tr('காரணம்', 'Reason')], rows }} />
-        {notChosen.length > 0 && <button type="button" disabled={busy} onClick={() => { const by: Record<Status, string[]> = { run: [], new: [], close: [] }; notChosen.forEach(it => by[it.suggest].push(it.key)); void (async () => { for (const s of ['run', 'new', 'close'] as Status[]) await setStatus(by[s], s); })(); }} style={{ ...styles.secondaryBtn, background: '#ccfbf1', color: '#115e59' }}>{tr(`✅ பரிந்துரையை ஏற்று (${notChosen.length})`, `✅ Accept suggestions (${notChosen.length})`)}</button>}
-        <span style={{ fontSize: 12, color: '#64748b' }}>{tr('நீங்கள் தேர்வு செய்யாத item-களுக்கு ERP பரிந்துரை (மங்கலாக) காட்டப்படும்.', 'Items you have not set show the ERP suggestion (faded).')}</span>
+        <select aria-label={tr('வரிசை', 'Sort')} value={sortBy} onChange={e => setSortBy(e.target.value as 'qty' | 'action' | 'close' | 'value')} style={{ ...styles.input, maxWidth: 240 }}>
+          <option value="qty">{tr('வரிசை: இங்கே அதிக பீஸ் முதலில்', 'Sort: most pieces here first')}</option>
+          <option value="action">{tr('வரிசை: செய்ய வேண்டியவை முதலில்', 'Sort: action needed first')}</option>
+          <option value="close">{tr('வரிசை: மூடுவது முதலில்', 'Sort: closing first')}</option>
+          <option value="value">{tr('வரிசை: அதிக மதிப்பு முதலில்', 'Sort: highest value first')}</option>
+        </select>
+        <label style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={onlyAction} onChange={e => setOnlyAction(e.target.checked)} />{tr('செய்ய வேண்டியவை மட்டும்', 'Only items needing action')}</label>
       </div>
-      <TableWrap minWidth={900}>
-        <thead><tr style={{ background: '#0f172a', color: 'white' }}>{[tr('Item', 'Item'), tr('வகை', 'Kind'), tr('சைஸ் (இருப்பு)', 'Sizes (stock)'), tr('கோடவுன்', 'Godown'), tr('ஷோரூம்', 'Showroom'), tr('நிலை', 'Status'), tr('காரணம்', 'Reason')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
-        <tbody>{items.length === 0 ? <EmptyRow cols={7} text={tr('பொருந்தும் item இல்லை.', 'No matching items.')} /> : items.slice(0, 400).map(it => (
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+        <ShareBar doc={{ title: tr(`ஸ்டாக் திட்டம் — ${locName(loc)}`, `Stock Plan — ${locName(loc)}`), headers, rows }} />
+        {notChosen.length > 0 && <button type="button" disabled={busy} onClick={() => { const by: Record<Status, string[]> = { run: [], new: [], close: [] }; notChosen.forEach(it => by[it.suggest].push(it.key)); void (async () => { for (const st of ['run', 'new', 'close'] as Status[]) await setStatus(by[st], st); })(); }} style={{ ...styles.secondaryBtn, background: '#ccfbf1', color: '#115e59' }}>{tr(`✅ பரிந்துரையை ஏற்று (${notChosen.length})`, `✅ Accept suggestions (${notChosen.length})`)}</button>}
+        <span style={{ fontSize: 12, color: '#64748b' }}>{tr('நிலை ஒரு item-க்கு எல்லா இடத்திலும் ஒன்றே. நீங்கள் தேர்வு செய்யாதவற்றுக்கு ERP பரிந்துரை மங்கலாகக் காட்டப்படும்.', 'An item has one status everywhere. Items you have not set show the ERP suggestion (faded).')}</span>
+      </div>
+      <TableWrap minWidth={loc === '' ? 1100 : 900}>
+        <thead><tr style={{ background: '#0f172a', color: 'white' }}>{headers.map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+        <tbody>{here.length === 0 ? <EmptyRow cols={headers.length} text={tr('இந்த இடத்தில் பொருந்தும் item இல்லை.', 'No matching items at this place.')} /> : here.slice(0, 400).map(it => (
           <tr key={it.key} style={{ borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }}>
             <td style={styles.td}><b>{it.name}</b>{it.kind === 'prod' && it.model !== it.name && <div style={{ fontSize: 11, color: '#64748b' }}>{it.model} · {it.design}</div>}</td>
             <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>{KIND[it.kind]()}</td>
-            <td style={{ ...styles.td, fontSize: 12 }}>{sizeList(it).map(s => { const n = sizeTotal(it.sizes[s]); return <span key={s} style={{ display: 'inline-block', marginRight: 6, color: n ? '#0f172a' : '#dc2626', fontWeight: n ? 400 : 700 }}>{sz(s)}:{n}</span>; })}</td>
-            <td style={{ ...styles.td, textAlign: 'right' }}>{pcs(it.godownPcs)}</td>
-            <td style={{ ...styles.td, textAlign: 'right' }}>{pcs(it.shopPcs)}</td>
-            <td style={styles.td}><select aria-label={tr(`நிலை ${it.name}`, `Status ${it.name}`)} disabled={busy} value={it.status} onChange={e => void setStatus([it.key], e.target.value as Status)} style={{ ...styles.input, padding: '3px 6px', fontSize: 12, opacity: it.chosen ? 1 : 0.6, background: ST[it.status].bg, color: ST[it.status].c, fontWeight: 700 }}>{(['run', 'new', 'close'] as Status[]).map(s => <option key={s} value={s}>{ST[s].t()}</option>)}</select></td>
+            {loc === '' ? <>
+              {places.map(p => { const n = itemAt(it, p); return <td key={p} style={{ ...styles.td, textAlign: 'right', color: n ? '#0f172a' : '#cbd5e1' }}>{n ? pcs(n) : '·'}</td>; })}
+              <td style={{ ...styles.td, textAlign: 'right', fontWeight: 800 }}>{pcs(it.total)}</td>
+            </> : <>
+              <td style={{ ...styles.td, fontSize: 12 }}>{sizeList(it).map(s => { const n = qtyAt(it.sizes[s], loc), all = sizeTotal(it.sizes[s]); return <span key={s} title={tr(`எல்லா இடத்திலும் ${all}`, `${all} everywhere`)} style={{ display: 'inline-block', marginRight: 8, color: n ? '#0f172a' : '#dc2626', fontWeight: n ? 400 : 700 }}>{sz(s)}:{n}</span>; })}</td>
+              <td style={{ ...styles.td, textAlign: 'right', fontWeight: 800 }}>{pcs(itemAt(it, loc))}</td>
+              <td style={{ ...styles.td, textAlign: 'right', color: '#64748b' }}>{pcs(it.total - itemAt(it, loc))}</td>
+            </>}
+            <td style={styles.td}><select aria-label={tr(`நிலை ${it.name}`, `Status ${it.name}`)} disabled={busy} value={it.status} onChange={e => void setStatus([it.key], e.target.value as Status)} style={{ ...styles.input, padding: '3px 6px', fontSize: 12, opacity: it.chosen ? 1 : 0.6, background: ST[it.status].bg, color: ST[it.status].c, fontWeight: 700 }}>{(['run', 'new', 'close'] as Status[]).map(x => <option key={x} value={x}>{ST[x].t()}</option>)}</select></td>
+            {loc !== '' && <td style={{ ...styles.td, fontSize: 13, fontWeight: 700, color: it.status === 'close' ? '#991b1b' : '#166534' }}>{actionOf(it, loc)}</td>}
             <td style={{ ...styles.td, fontSize: 12, color: '#475569' }}>{it.why}</td>
           </tr>))}</tbody>
       </TableWrap>
-      {items.length > 400 && <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>{tr(`முதல் 400 காட்டப்படுகிறது — தேடல் / வடிகட்டி பயன்படுத்தவும்.`, `First 400 shown — use search / filters.`)}</div>}
+      {here.length > 400 && <div style={{ fontSize: 12, color: '#64748b', marginTop: 6 }}>{tr('முதல் 400 காட்டப்படுகிறது — தேடல் / வடிகட்டி பயன்படுத்தவும்.', 'First 400 shown — use search / filters.')}</div>}
     </div>
   );
 }

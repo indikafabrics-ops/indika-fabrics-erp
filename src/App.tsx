@@ -35,6 +35,7 @@ import { pendingCount } from './lib/approvals';
 import YearClosingModule from './modules/YearClosingModule';
 import OrdersModule from './modules/OrdersModule';
 import OrderReports from './modules/OrderReports';
+import StockPlanner from './modules/StockPlanner';
 import MastersModule from './modules/MastersModule';
 import OrderEntryModule from './modules/OrderEntryModule';
 import { withShowroom } from './lib/showroomUsers';
@@ -349,6 +350,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'yearclosing': return <YearClosingModule />;
       case 'masters': return <MastersModule user={user} />;
       case 'orderreports': return <OrderReports user={user} />;
+      case 'stockplan': return role === 'ADMIN' ? <StockPlanner /> : null;
       case 'orderform': return <OrderEntryModule user={user} onNavigate={select} />;
     case 'orders': return <OrdersModule user={user} onNavigate={select} />;
       default: return null;

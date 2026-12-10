@@ -4,7 +4,7 @@ import { readJson, writeJson, withKvRetry, loadDesignMaster, designLookup, rateF
 import { loadBatchMeta } from './batchMeta';
 import { loadBatchNames, nameFor } from './batchNames';
 import { loadBatchInfo, infoForBatch, unifyItemRates, bkey } from './batchInfo';
-import { loadStockCats, catOf, catLabel } from './stockCat';
+import { loadStockCats, catOf, catLabel, STOCK_CATS } from './stockCat';
 import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE } from './sizeLedger';
 import { loadCtx, loadAllShowrooms } from './showroomStock';
 import { loadSlips } from './packingSlip';
@@ -39,7 +39,7 @@ export interface PlanItem {
   billed: number;                    // pieces billed / sent on Packing Slips (own production)
   suggest: Status; why: string; status: Status; chosen: boolean;
 }
-export interface PlanData { items: PlanItem[]; shops: string[]; asOn: Record<string, string>; today: string }
+export interface PlanData { items: PlanItem[]; shops: string[]; godowns: string[]; asOn: Record<string, string>; today: string }
 
 /** Busy item name without its size ("AMARAWATHI FROCK 26 SIZE" → "AMARAWATHI FROCK") */
 export function busyBase(item: string, size: string): string {
@@ -161,7 +161,10 @@ export async function buildPlan(): Promise<PlanData> {
     void withKvRetry(async () => { const all = await readJson<string>(SEEN_PATH); let n = 0; Object.entries(newSeen).forEach(([k, v]) => { if (!all[k]) { all[k] = v; n++; } }); if (n) await writeJson(SEEN_PATH, all); }).catch(() => undefined);
   }
   const shops = built.map(b => b.shop);
-  return { items: Array.from(items.values()).filter(it => it.total > 0).sort((a, b) => b.total - a.total), shops, asOn, today };
+  // godown sections in screen order (Godown-1, -2, -3, Online), only those that hold stock
+  const held = new Set<string>(); items.forEach(it => Object.values(it.sizes).forEach(c => Object.entries(c.godown).forEach(([g, n]) => { if (n > 0) held.add(g); })));
+  const godowns = STOCK_CATS.map(c => catLabel(c)).filter(g => held.has(g));
+  return { items: Array.from(items.values()).filter(it => it.total > 0).sort((a, b) => b.total - a.total), shops, godowns, asOn, today };
 }
 
 /** what the item looks like: New / Running / Closing – with the reason in words */
