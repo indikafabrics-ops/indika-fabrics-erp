@@ -17,11 +17,13 @@ const itemKey = (model: string, design: string) => `${model}|${design}`.toUpperC
 interface Item { key: string; model: string; design: string; ids: number[]; pcs: number; models: Set<string>; designs: Set<string> }
 interface Group { code: string; items: Item[]; name: string; sizes?: SizeMap; cat: string; owner: number }
 
-/** the item a Local Name most likely belongs to: the one whose Model word is in the name; else the first */
+/** the item a Local Name most likely belongs to: most words of its Design + Model found in the name ("MUM-C-002 FRILL NIGHTY" → Nighty FRILL, not Nighty PIPING); a tie keeps the first */
 const guessOwner = (name: string, items: Item[]): number => {
-  const n = name.toUpperCase().replace(/[^A-Z]+/g, '');
-  const hit = items.findIndex(it => { const m = it.model.toUpperCase().replace(/[^A-Z]+/g, ''); return m.length > 2 && n.includes(m); });
-  return hit >= 0 ? hit : 0;
+  const words = (s: string) => String(s || '').toUpperCase().replace(/[^A-Z]+/g, ' ').split(' ').filter(w => w.length > 2);
+  const n = ` ${words(name).join(' ')} `;
+  const score = (it: Item) => words(it.design).filter(w => n.includes(` ${w} `)).length * 2 + words(it.model).filter(w => n.includes(` ${w} `)).length;
+  let best = 0; items.forEach((it, i) => { if (score(it) > score(items[best])) best = i; });
+  return best;
 };
 
 /**
