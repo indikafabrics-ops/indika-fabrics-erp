@@ -19,6 +19,7 @@ import RowActions from '../components/RowActions';
 import ReadyEdit from '../components/ReadyEdit';
 import PackingSlipPanel from './PackingSlipPanel';
 import { submitChange, isAdmin } from '../lib/approvals';
+import BatchCodeRepair from '../components/BatchCodeRepair';
 import { confirmDeleteRow } from '../lib/deleteGuard';
 import { STOCK_CATS, catLabel, catOf, loadStockCats, saveStockCats, type StockCat } from '../lib/stockCat';
 import LocalNameEdit from '../components/LocalNameEdit';
@@ -316,6 +317,7 @@ export default function ReadyStockModule({ canDelete, user }: { canDelete: boole
         <StatCard label={tr('பதிவு செய்த ஷோரூம்கள்', 'REGISTERED SHOWROOMS')} value={showrooms.length} color="#7c3aed" />
       </div>
 
+      {isAdmin(user) && <BatchCodeRepair onDone={loadAll} />}
       {canDelete && <PackingSlipPanel readyList={readyList} showrooms={showrooms} user={user} designOf={designOf} colorOf={colorOf} infoOf={infoOf} godownSizes={godownSizes} onDone={loadAll} names={names} cats={cats} />}
 
       <div style={styles.card}>

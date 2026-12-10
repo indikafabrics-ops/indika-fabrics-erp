@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { isLockedDate, lockMessage } from '../lib/periodLock';
 import { once } from '../lib/once';
 import { supabase, errMsg, fetchAll } from '../lib/supabase';
@@ -665,6 +665,31 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
   const remove = (idx: number) => setRows(prev => (prev.length === 1 ? prev : prev.filter((_, i) => i !== idx)));
 
   const rnd = () => Math.floor(1000 + Math.random() * 9000);
+  /** batch code → item (model|design) of every code already used, so an opening row never gets a code that another item has */
+  const codeItem = useRef<Map<string, string>>(new Map());
+  const itemKeyOf = (model: string, design: string) => `${model}|${design}`.toUpperCase().replace(/[^A-Z0-9|\u0b80-\u0bff]+/g, '');
+  const loadUsedCodes = async () => {
+    const m = new Map<string, string>();
+    const [rs, wip, trf] = await Promise.all([
+      fetchAll('pommys_ready_stock', 'batch_code,model_name,design_no').catch(() => [] as any[]),
+      fetchAll('pommys_production_wip', 'batch_code,model_name').catch(() => [] as any[]),
+      fetchAll('pommys_showroom_transfers', 'batch_code,model_name,design_no').catch(() => [] as any[])
+    ]);
+    rs.forEach((r: any) => r.batch_code && !m.has(r.batch_code) && m.set(r.batch_code, itemKeyOf(r.model_name || '', r.design_no || '-')));
+    trf.forEach((r: any) => r.batch_code && !m.has(r.batch_code) && m.set(r.batch_code, itemKeyOf(r.model_name || '', r.design_no || '-')));
+    wip.forEach((r: any) => r.batch_code && !m.has(r.batch_code) && m.set(r.batch_code, '*'));
+    codeItem.current = m;
+  };
+  /** a code for this item that no OTHER item uses (a typed code that belongs to another item gets -B, -C …) */
+  const uniqueCode = (typed: string, stage: string, item: string): string => {
+    const m = codeItem.current;
+    if (typed) {
+      if (!m.has(typed) || m.get(typed) === item) { m.set(typed, item); return typed; }
+      for (let i = 1; i < 26; i++) { const c = `${typed}-${String.fromCharCode(65 + i)}`; if (!m.has(c) || m.get(c) === item) { m.set(c, item); return c; } }
+    }
+    for (let t = 0; t < 200; t++) { const c = `OPN-${stage}-${t < 100 ? rnd() : Math.floor(100000 + Math.random() * 900000)}`; if (!m.has(c)) { m.set(c, item); return c; } }
+    const c = `OPN-${stage}-${Date.now().toString(36).toUpperCase()}`; m.set(c, item); return c;
+  };
 
   const stageFromText = (t: string): OpeningBulkRow['stage'] | '' => {
     const x = t.toLowerCase().replace(/[^a-z\u0b80-\u0bff]+/g, '');
@@ -762,7 +787,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
     const modelText = row.model.trim() || 'Item';
     const designText = row.designNo.trim() || '-';
     const colorText = [row.color.trim(), (row.color2 || '').trim()].filter(Boolean).filter((c, i, a) => a.indexOf(c) === i).join(', ') || '-';
-    const batchText = row.batchCode.trim() || `OPN-${row.stage}-${rnd()}`;
+    const batchText = uniqueCode(row.batchCode.trim(), row.stage, itemKeyOf(modelText, designText)); // never the same code for two different items
     batchOfRow.set(row, batchText);
     const today = todayStr();
 
@@ -781,13 +806,13 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
         current_status: row.stage === 'CUTPARTS' ? 'Cutting' : row.stage === 'QC' ? 'QC Check' : row.stage === 'PACKING' ? 'Packing' : 'Stitching'
       }]);
       if (error) throw error;
-      if (row.size?.trim()) sizeUpdates[batchText] = { [row.size.trim()]: numQty };
+      if (row.size?.trim()) sizeUpdates[batchText] = { ...(sizeUpdates[batchText] || {}), [row.size.trim()]: (sizeUpdates[batchText]?.[row.size.trim()] || 0) + numQty };
     } else if (row.stage === 'READY_GODOWN') {
       const { error } = await supabase.from('pommys_ready_stock').insert([{
         batch_code: batchText, model_name: modelText, design_no: designText, color: colorText, ready_pieces: numQty
       }]);
       if (error) throw error;
-      if (row.size?.trim()) sizeUpdates[batchText] = { [row.size.trim()]: numQty };
+      if (row.size?.trim()) sizeUpdates[batchText] = { ...(sizeUpdates[batchText] || {}), [row.size.trim()]: (sizeUpdates[batchText]?.[row.size.trim()] || 0) + numQty };
     } else if (row.stage === 'READY_SHOWROOM') {
       const chosen = row.showroom.trim();
       if (!chosen) throw new Error(tr('ஷோரூம் தொடக்க இருப்புக்கு ஷோரூமைத் தேர்வு செய்யவும் (முதலில் "Ready Stock"-ல் ஷோரூம் சேர்க்கவும்).', 'Select a showroom for Showroom Opening Stock (first add the showroom under "Ready Stock").'));
@@ -870,6 +895,7 @@ function OpeningStockForm({ masters }: { masters: Masters }) {
     { const frac = valid.find(r => r.stage !== 'FABRIC' && r.stage !== 'END_BIT' && num(r.qty) !== Math.floor(num(r.qty))); if (frac) return notify(tr(`${frac.model}: பீஸ் முழு எண்ணாக இருக்க வேண்டும் (துணி / எண்ட் பிட் மட்டும் தசமம் அனுமதி).`, `${frac.model}: Pcs must be whole numbers (only Fabric / End Bit may have decimals).`), 'err'); }
 
     setSaving(true);
+    await loadUsedCodes();
     const dups = await findDuplicates(valid);
     if (dups.length && !window.confirm(tr(`⚠️ இரட்டிப்பு தொடக்க இருப்புப் பதிவு இருக்கலாம்:\n\n${dups.slice(0, 8).join('\n')}${dups.length > 8 ? `\n… +${dups.length - 8}` : ''}\n\nஆனாலும் சேமிக்கவா?`, `⚠️ Possible duplicate Opening entries:\n\n${dups.slice(0, 8).join('\n')}${dups.length > 8 ? `\n… +${dups.length - 8}` : ''}\n\nSave anyway?`))) { setSaving(false); return; }
     const failed: OpeningBulkRow[] = [];

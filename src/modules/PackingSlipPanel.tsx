@@ -647,7 +647,7 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
             <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Item', 'Design', 'Colour', 'Size', 'Billed', tr('திரும்பப் பெறலாம்', 'Can be returned'), tr('திரும்பிய பீஸ்', 'Returned Pcs')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
             <tbody>{billSel.lines.map((l, i) => (
               <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={styles.td}>{l.model}</td><td style={styles.td}>{l.design}</td><td style={styles.td}>{l.color}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{l.size === NO_SIZE || l.size === '-' ? '—' : l.size}</td>
+                <td style={styles.td}>{nameFor(names, l.batch) ? <><b>{nameFor(names, l.batch)}</b><div style={{ fontSize: 10, color: '#64748b' }}>{l.model}</div></> : l.model}</td><td style={styles.td}>{l.design}</td><td style={styles.td}>{l.color}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{l.size === NO_SIZE || l.size === '-' ? '—' : l.size}</td>
                 <td style={styles.td}>{l.qty}</td><td style={styles.td}>{left(billSel, l)}</td>
                 <td style={styles.td}><input aria-label={tr(`ரிட்டர்ன் எண்ணிக்கை ${i + 1}`, `Return Qty ${i + 1}`)} type="number" min={0} max={left(billSel, l)} value={retBy[String(i)] || ''} onChange={e => setRetBy(p => ({ ...p, [String(i)]: e.target.value }))} style={{ ...styles.tblInput, width: 70 }} /></td>
               </tr>))}</tbody>
@@ -681,7 +681,7 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
                           else if (e.key === 'Enter') { e.preventDefault(); if (sg[hi]) pick(i, sg[hi]); }
                           else if (e.key === 'Escape') setOpenRow(-1);
                         }} />
-                      {x && <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{x.r.model_name} · {x.r.batch_code}</div>}
+                      {x && <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{x.r.model_name} · {x.r.batch_code} · <b style={{ color: '#92400e' }}>{catLabel(catOf(cats, x.r.batch_code))}</b></div>}
                     </td>
                     <td style={{ ...styles.td, fontWeight: 'bold' }}>{x ? (x.size === NO_SIZE ? '—' : x.size) : ''}</td>
                     <td style={styles.td}>{x ? colorOf(x.r) : ''}</td>
@@ -699,11 +699,19 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
                     <tr key={'s' + i}><td style={styles.td} />
                       <td colSpan={8} style={{ padding: '0 8px 8px' }}>
                         <div role="listbox" style={{ border: '1px solid #94a3b8', borderRadius: 8, background: 'white', overflow: 'hidden', maxWidth: 760 }}>
+                          {(() => { // where the typed item's stock is: every godown section (whatever section the slip is set to)
+                            const toks = r.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+                            if (!toks.length) return null;
+                            const per = new Map<string, number>();
+                            stockRows.filter(x => toks.every(tk => hay(x).includes(tk))).forEach(x => { const c = catOf(cats, x.r.batch_code); per.set(c, (per.get(c) || 0) + x.left); });
+                            if (!per.size) return null;
+                            return <div style={{ padding: '6px 10px', fontSize: 12, background: '#fffbeb', borderBottom: '1px solid #fde68a', color: '#78350f' }}>📍 {tr('ஸ்டாக் உள்ள இடம்', 'Stock is at')}: {STOCK_CATS.filter(c => per.get(c)).map(c => <span key={c} style={{ marginRight: 10 }}>{catLabel(c)}: <b>{per.get(c)}</b></span>)}{catF && !per.get(catF) ? <b style={{ color: '#b91c1c' }}>{tr(` • தேர்வு செய்த ${catLabel(catF)}-ல் இல்லை`, ` • none in the chosen ${catLabel(catF)}`)}</b> : null}</div>;
+                          })()}
                           {sg.length === 0 ? <div style={{ padding: '8px 10px', fontSize: 12, color: '#64748b' }}>{tr(`பொருந்தும் ஸ்டாக் இல்லை.`, `No matching stock.`)}</div> : sg.map((c, j) => (
                             <div key={c.key} role="option" data-key={c.key} onMouseDown={e => { e.preventDefault(); pick(i, c); }} onMouseEnter={() => setHi(j)}
                               style={{ padding: '7px 10px', display: 'flex', justifyContent: 'space-between', gap: 12, cursor: 'pointer', fontSize: 13, background: j === hi ? '#e0f2fe' : 'white', borderBottom: '1px solid #f1f5f9' }}>
                               <span><b>{labelOf(c)}</b> <span style={{ color: '#64748b', fontSize: 11 }}>{c.r.model_name} · {colorOf(c.r)} · {c.r.batch_code}</span></span>
-                              <span style={{ color: '#334155', whiteSpace: 'nowrap' }}>{c.size === NO_SIZE ? '—' : c.size} · stock <b style={{ color: '#059669' }}>{c.left}</b> · {rateFor(infoOf(c.r), c.size).price ? `₹${rateFor(infoOf(c.r), c.size).price}` : '-'}</span>
+                              <span style={{ color: '#334155', whiteSpace: 'nowrap' }}><span style={{ background: '#fef3c7', color: '#92400e', borderRadius: 6, padding: '1px 6px', fontSize: 11, fontWeight: 700, marginRight: 6 }}>{catLabel(catOf(cats, c.r.batch_code))}</span>{c.size === NO_SIZE ? '—' : c.size} · {tr('ஸ்டாக்', 'stock')} <b style={{ color: '#059669' }}>{c.left}</b> · {rateFor(infoOf(c.r), c.size).price ? `₹${rateFor(infoOf(c.r), c.size).price}` : '-'}</span>
                             </div>))}
                           {sg.length > 0 && <div style={{ padding: '5px 10px', fontSize: 11, color: '#94a3b8' }}>{tr(`↑ ↓ தேர்வு • என்டர் எடு • பிறகு எண்ணிக்கை தட்டி என்டர்`, `↑ ↓ to choose • Enter to pick • then type Qty and Enter`)}</div>}
                         </div>
@@ -840,7 +848,7 @@ ${effect}.`) : tr(`ஸ்லிப் ${s.no} நீக்க அட்மின
                 <thead><tr style={{ background: '#1e293b', color: 'white' }}>{['Item', 'Design', 'Size', 'Rate', 'Qty', 'Amount'].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
                 <tbody>{edit.lines.map(l => { const k = lineKey(l); const q = Math.max(0, Math.floor(num(ef.qty[k]))); return (
                   <tr key={k} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                    <td style={styles.td}>{l.model}<div style={{ fontSize: 10, color: '#64748b' }}>{l.batch}</div></td><td style={styles.td}>{l.design === '-' ? '' : l.design}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{l.size === '-' ? '—' : l.size}</td>
+                    <td style={styles.td}>{nameFor(names, l.batch) ? <><b>{nameFor(names, l.batch)}</b><div style={{ fontSize: 10, color: '#64748b' }}>{l.model} · {l.batch}</div></> : <>{l.model}<div style={{ fontSize: 10, color: '#64748b' }}>{l.batch}</div></>}</td><td style={styles.td}>{l.design === '-' ? '' : l.design}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{l.size === '-' ? '—' : l.size}</td>
                     <td style={styles.td}>{l.rate ? `₹${l.rate}` : '-'}</td>
                     <td style={styles.td}><input aria-label={tr(`எண்ணிக்கை திருத்து ${k}`, `Edit Qty ${k}`)} type="number" min={0} step={1} value={ef.qty[k] ?? ''} onChange={e => setEf({ ...ef, qty: { ...ef.qty, [k]: e.target.value } })} style={{ ...styles.tblInput, width: 76 }} /></td>
                     <td style={{ ...styles.td, textAlign: 'right' }}>{l.rate ? (q * l.rate).toFixed(2) : '-'}</td>
