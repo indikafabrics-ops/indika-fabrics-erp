@@ -16,7 +16,7 @@ const m2f = (n: number) => (Math.round(n * 10) / 10).toLocaleString('en-IN');
 export default function ProductionPlanTab({ d }: { d: PlanData }) {
   const [p, setP] = useState<ProdPlan | null>(null);
   const [err, setErr] = useState('');
-  const [part, setPart] = useState<'cut' | 'fabric' | 'trims' | 'budget' | 'idle' | 'stuck' | 'orders'>('cut');
+  const [part, setPart] = useState<'cut' | 'speed' | 'fabric' | 'trims' | 'budget' | 'idle' | 'stuck' | 'orders'>('cut');
   const [sup, setSup] = useState('');
   useEffect(() => { let alive = true; setP(null); buildProdPlan(d).then(x => { if (alive) setP(x); }).catch(e => { if (alive) setErr(errMsg(e)); }); return () => { alive = false; }; }, [d]);
   if (err) return <div style={{ color: '#b91c1c' }}>⚠️ {err}</div>;
@@ -34,20 +34,29 @@ export default function ProductionPlanTab({ d }: { d: PlanData }) {
   const box = (t: string, v: string, c: string, bg: string, k: typeof part) => <button type="button" onClick={() => setPart(k)} style={{ background: bg, border: part === k ? `3px solid ${c}` : '3px solid transparent', borderRadius: 12, padding: '10px 14px', flex: '1 1 170px', textAlign: 'left', cursor: 'pointer' }}><div style={{ fontSize: 12, color: c, fontWeight: 700 }}>{t}</div><div style={{ fontSize: 22, fontWeight: 800, color: c }}>{v}</div></button>;
   const note = (x: ReactNode) => <div style={{ fontSize: 12, color: '#64748b', margin: '6px 0 10px' }}>{x}</div>;
 
+  const RR = M.rounds; const cutTxt = (i: number) => RR[i].late ? tr('இன்றே வெட்டு', 'cut today') : tr(`${dmy(RR[i].cutBy).slice(0, 5)}-க்குள் வெட்டு`, `cut by ${dmy(RR[i].cutBy).slice(0, 5)}`);
+  const rLab = (i: number) => tr(`🚚 ${dmy(RR[i].date).slice(0, 5)} (${RR[i].pct}%) • ${cutTxt(i)}`, `🚚 ${dmy(RR[i].date).slice(0, 5)} (${RR[i].pct}%) • ${cutTxt(i)}`);
+  const rCell = (c: (typeof go)[number], i: number) => { const t = c.rounds[i]; return t ? `${c.lines.filter(l => l.r[i]).map(l => `${sz(l.size)}×${l.r[i]}`).join('  ')} = ${t}` : '-'; };
   // cut plan rows
   const cutRows: Cell[][] = []; const cutBold: number[] = [];
-  go.forEach(c => { cutBold.push(cutRows.length); cutRows.push([`${tr('வாரம்', 'Wk')} ${c.week} • ${c.it.name}${c.urgent ? ' ⚡' : ''}`, c.lines.filter(l => l.cut).map(l => `${sz(l.size)}×${l.cut}`).join('  '), c.total, c.lines.filter(l => l.m2).map(l => `${sz(l.size)}×${l.m2}`).join('  ') || '-', c.m2 || '-', c.fabric || '-', c.meters ? m2f(c.meters) : '-']); });
+  go.forEach(c => { cutBold.push(cutRows.length); cutRows.push([`${c.it.name}${c.urgent ? ' ⚡' : ''}`, rCell(c, 0), rCell(c, 1), rCell(c, 2), c.total, c.m2 || '-', c.fabric || '-', c.meters ? m2f(c.meters) : '-']); });
+  const rTot = (i: number) => go.reduce((a, c) => a + c.rounds[i], 0);
 
   return (
     <div>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         {box(tr('✂️ வெட்ட வேண்டியவை (மாதம் 1 / மாதம் 2)', '✂️ To cut (month 1 / month 2)'), `${pcs(go.reduce((a, c) => a + c.total, 0))} / ${pcs(cut2)}`, '#b45309', '#fef3c7', 'cut')}
+        {box(tr('⚡ வேகப்படுத்த (உற்பத்தியில் உள்ளவை)', '⚡ Speed up (already in production)'), `${p.speed.length} ${tr('பேட்ச்', 'batches')} • ${pcs(p.speed.reduce((a, x) => a + x.need, 0))}`, '#be123c', '#ffe4e6', 'speed')}
         {box(tr('🧵 துணி வாங்க (மாதம் 1 / மாதம் 2)', '🧵 Fabric to buy (month 1 / month 2)'), `${m2f(buyM)} / ${m2f(buyM2)} m`, '#1d4ed8', '#dbeafe', 'fabric')}
         {box(tr('🔘 டிரிம்ஸ் வாங்க', '🔘 Trims to buy'), `${p.trims.filter(t => t.buy || t.buy2).length}`, '#7c3aed', '#ede9fe', 'trims')}
         {box(tr('💰 பட்ஜெட் (மா.1 / மா.2)', '💰 Budget (m.1 / m.2)'), `₹${money(spend1)} / ₹${money(spend2)}`, '#166534', '#dcfce7', 'budget')}
         {box(tr('📦 கையிருப்புத் துணி', '📦 Fabric in stock'), `${p.idle.length}`, '#0f766e', '#ccfbf1', 'idle')}
         {box(tr('⏱️ உற்பத்தியில் நின்றவை', '⏱️ Stuck in production'), `${p.stuck.length}`, '#991b1b', '#fee2e2', 'stuck')}
         {box(tr('🧾 ஆர்டர் தயார் நிலை', '🧾 Order readiness'), `${ready} / ${p.orders.length}`, '#334155', '#e2e8f0', 'orders')}
+      </div>
+      <div style={{ background: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: 10, padding: '8px 12px', marginBottom: 8, fontSize: 13 }}>
+        🚚 <b>{tr('மாதம் 3 டெஸ்பாட்ச் மட்டும்', 'Only 3 dispatches a month')}</b> — {RR.slice(0, 3).map((r, i) => <span key={r.date} title={cutTxt(i)} style={{ display: 'inline-block', background: i === 0 ? '#4338ca' : '#e0e7ff', color: i === 0 ? 'white' : '#3730a3', borderRadius: 6, padding: '1px 8px', margin: '2px 4px', fontWeight: 700 }}>{tr('டெஸ்பாட்ச்', 'Dispatch')} {dmy(r.date)} • {r.pct}% • {pcs(rTot(i))} {tr('பீஸ்', 'pcs')} <span style={{ fontWeight: 400 }}>({cutTxt(i)})</span></span>)}
+        <div style={{ marginTop: 4, color: '#3730a3' }}>{tr(`டெஸ்பாட்ச் தேதியில் ஷோரூமுக்குச் சரக்கு போக, வெட்டுதல் ${CFG.prodLead} நாள் முன்பே (கட்டிங் → Ready ஆக ஆகும் நாள்) முடிய வேண்டும். வரிசை: ① 📤 இருக்கும் ஸ்டாக்கை அனுப்பு (Godown-1 → 3 → 2 → Online, பிறகு அதிகம் உள்ள ஷோரூம்) ② ⚡ உற்பத்தியில் உள்ளதை வேகப்படுத்து ③ ✂️ அதிலும் இல்லாததை மட்டும் வெட்டு.`, `For goods to leave for the showrooms on a dispatch day, cutting must finish ${CFG.prodLead} days earlier (cutting → Ready). Order: ① 📤 send stock on hand (Godown-1 → 3 → 2 → Online, then a showroom with surplus) ② ⚡ speed up what is in production ③ ✂️ cut only what is still missing.`)}</div>
       </div>
       <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: '8px 12px', marginBottom: 12, fontSize: 13 }}>
         ⏳ {p.days !== null ? tr(`இந்தத் திட்டம் (${pcs(p.planPcs)} பீஸ்) இப்போதைய வேகத்தில் (நாளுக்கு ~${Math.round(p.perDay)} பீஸ் கட்டிங், கடந்த 60 நாள்) சுமார் ${p.days} நாள் ஆகும்.`, `This plan (${pcs(p.planPcs)} pcs) takes about ${p.days} days at the current pace (~${Math.round(p.perDay)} pcs cut a day, last 60 days).`) : tr('உற்பத்தி வேகம் கணக்கிட கடந்த 60 நாளில் கட்டிங் பதிவு இல்லை.', 'No cutting in the last 60 days to work out the pace.')}
@@ -56,13 +65,14 @@ export default function ProductionPlanTab({ d }: { d: PlanData }) {
 
       {part === 'cut' && <>
         {note(tr(`ஒவ்வொரு தொடரும் (🟢 / 🆕) உற்பத்தி item-க்கும், சைஸ் வாரியாக: தேவை = அதை வைத்திருக்கும் ஷோரூம்களின் வழக்கமான அளவு + கோடவுன் பாதுகாப்பு இருப்பு ${CFG.safetyPcs} + நிலுவை ஆர்டர்; இருப்பது = கோடவுன் + ஷோரூம் + உற்பத்தியில். வெட்டுவது = தேவை − இருப்பது, ${CFG.cutLot}-ன் மடங்காக. மாதம் 1-ல் அதோடு ${CFG.workDays} வேலை நாள் விற்பனை வேகமும் (கடந்த ${CFG.salesWindow} நாள் Packing Slip வெளியேற்றம்) சேரும்; மாதம் 2 = அடுத்த ${CFG.workDays} நாள் வேகம். ${CFG.minBatch} பீஸுக்குக் குறைவான item காத்திருக்கும் (ஆர்டர் இல்லையென்றால்). ⚡ = ஆர்டருக்குப் பற்றாக்குறை.`, `For every running (🟢 / 🆕) own item, size-wise: need = what the showrooms carrying it usually hold + godown safety stock ${CFG.safetyPcs} + open orders; have = godown + showrooms + in production. Cut = need − have, in multiples of ${CFG.cutLot}. Month 1 also adds ${CFG.workDays} working days of the pace (pieces leaving on Packing Slips, last ${CFG.salesWindow} days); month 2 = ${CFG.workDays} more days of that pace. Items under ${CFG.minBatch} pcs wait (unless orders are short). ⚡ = orders short.`))}
-        <ShareBar doc={{ title: tr(`வெட்டும் திட்டம் — ${dmy(d.today)}`, `Cutting plan — ${dmy(d.today)}`), headers: [tr('Item', 'Item'), tr(`மாதம் 1 (${m1})`, `Month 1 (${m1})`), tr('மொத்தம்', 'Total'), tr(`மாதம் 2 (${m2})`, `Month 2 (${m2})`), tr('மொத்தம்', 'Total'), tr('துணி', 'Fabric'), tr('மீட்டர் (மா.1)', 'Meters (m.1)')], rows: cutRows, boldRows: cutBold }} />
+        <ShareBar doc={{ title: tr(`வெட்டும் திட்டம் — ${dmy(d.today)}`, `Cutting plan — ${dmy(d.today)}`), headers: [tr('Item', 'Item'), rLab(0), rLab(1), rLab(2), tr('மாதம் 1 மொத்தம்', 'Month 1 total'), tr(`மாதம் 2 (${m2})`, `Month 2 (${m2})`), tr('துணி', 'Fabric'), tr('மீட்டர் (மா.1)', 'Meters (m.1)')], rows: cutRows, boldRows: cutBold }} />
         <TableWrap minWidth={900}>
-          <thead><tr style={{ background: '#78350f', color: 'white' }}>{[tr('Item', 'Item'), tr(`மாதம் 1 — இப்போது வெட்ட (${m1})`, `Month 1 — cut now (${m1})`), tr('மொத்தம்', 'Total'), tr(`மாதம் 2 (${m2})`, `Month 2 (${m2})`), tr('துணி', 'Fabric'), tr('மீட்டர் மா.1 / மா.2', 'Meters m.1 / m.2')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
-          <tbody>{go.length === 0 ? <EmptyRow cols={6} text={tr('இப்போது வெட்ட வேண்டியது இல்லை.', 'Nothing to cut now.')} /> : go.map(c => (
+          <thead><tr style={{ background: '#78350f', color: 'white' }}>{[tr('Item', 'Item'), tr(`மாதம் 1 — சைஸ் வாரி (${m1})`, `Month 1 — by size (${m1})`), tr('சுற்று வாரி', 'By round'), tr('மொத்தம்', 'Total'), tr(`மாதம் 2 (${m2})`, `Month 2 (${m2})`), tr('துணி', 'Fabric'), tr('மீட்டர் மா.1 / மா.2', 'Meters m.1 / m.2')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+          <tbody>{go.length === 0 ? <EmptyRow cols={7} text={tr('இப்போது வெட்ட வேண்டியது இல்லை.', 'Nothing to cut now.')} /> : go.map(c => (
             <tr key={c.it.key} style={{ borderBottom: '1px solid #e2e8f0', verticalAlign: 'top' }}>
-              <td style={styles.td}><span style={{ background: ['#fee2e2', '#ffedd5', '#fef9c3', '#e0f2fe'][c.week - 1] || '#f1f5f9', borderRadius: 6, padding: '1px 6px', fontSize: 11, fontWeight: 700, marginRight: 6 }}>{tr(`வாரம் ${c.week}`, `Week ${c.week}`)}</span><b>{c.it.name}</b>{c.urgent && <span style={{ color: '#b91c1c', fontWeight: 800 }}> ⚡</span>}<div style={{ fontSize: 11, color: '#64748b' }}>{c.it.model} · {c.it.design}</div></td>
+              <td style={styles.td}><b>{c.it.name}</b>{c.urgent && <span style={{ color: '#b91c1c', fontWeight: 800 }}> ⚡</span>}<div style={{ fontSize: 11, color: '#64748b' }}>{c.it.model} · {c.it.design}</div></td>
               <td style={{ ...styles.td, fontSize: 12 }}>{c.lines.filter(l => l.cut).map(l => <div key={l.size} title={tr(`தேவை ${l.target}${l.orders ? ` + ஆர்டர் ${l.orders}` : ''} • இருப்பு ${l.have}${l.wip ? ` + உற்பத்தியில் ${l.wip}` : ''} • நாளுக்கு ${l.rate.toFixed(1)} போகிறது`, `need ${l.target}${l.orders ? ` + orders ${l.orders}` : ''} • have ${l.have}${l.wip ? ` + in production ${l.wip}` : ''} • ${l.rate.toFixed(1)} a day going out`)} style={{ display: 'inline-block', background: '#fef3c7', borderRadius: 8, padding: '3px 8px', margin: 2 }}><b style={{ fontSize: 14 }}>{sz(l.size)} × {l.cut}</b><div style={{ fontSize: 10, color: '#78350f' }}>{l.target}{l.orders ? ` + ${l.orders}` : ''} / {l.have}{l.wip ? ` + ${l.wip}` : ''}{l.rate ? ` • ${l.rate.toFixed(1)}/${tr('நாள்', 'day')}` : ''}</div></div>)}</td>
+              <td style={{ ...styles.td, fontSize: 12, whiteSpace: 'nowrap' }}>{[0, 1, 2].map(i => <div key={i} style={{ opacity: c.rounds[i] ? 1 : 0.4 }}><b style={{ color: '#3730a3' }}>{rLab(i)}</b>: {c.lines.filter(l => l.r[i]).map(l => `${sz(l.size)}×${l.r[i]}`).join(' ') || '-'}{c.rounds[i] ? <b> = {c.rounds[i]}</b> : null}</div>)}</td>
               <td style={{ ...styles.td, textAlign: 'right', fontWeight: 800, fontSize: 16 }}>{pcs(c.total)}</td>
               <td style={{ ...styles.td, fontSize: 12, color: '#475569' }}>{c.lines.filter(l => l.m2).map(l => `${sz(l.size)}×${l.m2}`).join('  ') || '-'}{c.m2 ? <b> = {pcs(c.m2)}</b> : null}</td>
               <td style={{ ...styles.td, fontSize: 12 }}>{c.fabric || <span style={{ color: '#94a3b8' }}>{tr('பதிவில்லை', 'not recorded')}</span>}</td>
@@ -140,6 +150,16 @@ export default function ProductionPlanTab({ d }: { d: PlanData }) {
           <thead><tr style={{ background: '#115e59', color: 'white' }}>{[tr('துணி', 'Fabric'), tr('மீட்டர்', 'Meters'), tr('நாள்', 'Days'), tr('மதிப்பு ₹', 'Value ₹'), tr('முன்பு வெட்டியது', 'Cut before'), tr('வெட்டலாம் (பீஸ்)', 'Can cut (pcs)')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
           <tbody>{p.idle.length === 0 ? <EmptyRow cols={6} text={tr('கையிருப்புத் துணி இல்லை.', 'No fabric in stock.')} /> : p.idle.map((f, i) => (
             <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><b>{f.fabric}</b></td><td style={{ ...styles.td, textAlign: 'right', fontWeight: 700 }}>{m2f(f.meters)}</td><td style={{ ...styles.td, textAlign: 'right', color: f.age > 60 ? '#b91c1c' : undefined }}>{f.age}</td><td style={{ ...styles.td, textAlign: 'right' }}>{f.rate ? money(f.meters * f.rate) : '-'}</td><td style={{ ...styles.td, fontSize: 12 }}>{f.usedBy.join(', ') || <span style={{ color: '#94a3b8' }}>{tr('இன்னும் வெட்டவில்லை', 'not cut yet')}</span>}</td><td style={{ ...styles.td, textAlign: 'right', fontWeight: 700 }}>{f.canCut || '-'}</td></tr>))}</tbody>
+        </TableWrap>
+      </>}
+
+      {part === 'speed' && <>
+        {note(tr('ஷோரூம் தேவை / ஆர்டருக்கு ஸ்டாக் போதவில்லை, ஆனால் அந்த item ஏற்கனவே உற்பத்தியில் (தையல் / QC / Packing) உள்ளது → புதிதாக வெட்டும் முன் இந்தப் பேட்ச்களை முதலில் முடிக்கச் சொல்லுங்கள். "தேவை" = இந்தப் பேட்ச்சிலிருந்து உடனே வேண்டிய பீஸ். வெட்டும் திட்டம் இவற்றைக் கழித்தே கணக்கிடுகிறது. ⚡ = ஆர்டர் காத்திருக்கிறது.', 'Stock is short for the showrooms / orders, but the item is already in production (stitching / QC / packing) → have these batches finished first, before cutting more. "Needed" = pieces wanted from this batch now. The cutting plan already counts them. ⚡ = an order is waiting.'))}
+        <ShareBar doc={{ title: tr(`வேகப்படுத்த வேண்டிய பேட்ச்கள் — ${dmy(d.today)}`, `Batches to speed up — ${dmy(d.today)}`), headers: [tr('பேட்ச்', 'Batch'), tr('Item', 'Item'), tr('நிலை', 'Stage'), tr('தையல்காரர்', 'Tailor'), tr('மொத்தப் பீஸ்', 'Batch pcs'), tr('தேவை (சைஸ்)', 'Needed (sizes)'), tr('நாள்', 'Days')], rows: p.speed.map(s => [s.code, s.name + (s.urgent ? ' ⚡' : ''), s.status, s.tailor, s.pcs, `${s.need} — ${s.sizes}`, s.days]) }} />
+        <TableWrap minWidth={860}>
+          <thead><tr style={{ background: '#9f1239', color: 'white' }}>{[tr('பேட்ச்', 'Batch'), tr('Item', 'Item'), tr('நிலை', 'Stage'), tr('தையல்காரர்', 'Tailor'), tr('மொத்தப் பீஸ்', 'Batch pcs'), tr('தேவை (சைஸ்)', 'Needed (sizes)'), tr('நாள்', 'Days')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+          <tbody>{p.speed.length === 0 ? <EmptyRow cols={7} text={tr('✅ உற்பத்தியில் அவசரமாக முடிக்க வேண்டியது இல்லை.', '✅ Nothing in production needs rushing.')} /> : p.speed.map(s => (
+            <tr key={s.code} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}>{s.code}</td><td style={styles.td}><b>{s.name}</b>{s.urgent && <span style={{ color: '#b91c1c', fontWeight: 800 }}> ⚡</span>}</td><td style={styles.td}>{s.status}</td><td style={styles.td}>{s.tailor}</td><td style={{ ...styles.td, textAlign: 'right' }}>{pcs(s.pcs)}</td><td style={{ ...styles.td, fontWeight: 700, color: '#9f1239' }}>{s.need} <span style={{ fontWeight: 400, fontSize: 12, color: '#475569' }}>{s.sizes}</span></td><td style={{ ...styles.td, textAlign: 'right' }}>{s.days}</td></tr>))}</tbody>
         </TableWrap>
       </>}
 

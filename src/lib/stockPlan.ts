@@ -37,13 +37,16 @@ export interface PlanCfg {
   leadDays: number;     // fabric: days from order to delivery
   rollM: number;        // fabric: buy in rolls of this many meters (0 = exact meters)
   salesWindow: number;  // days of Packing-Slip outflow used to work out the daily pace
+  r1Day: number; r1Pct: number; r2Day: number; r2Pct: number; r3Day: number; r3Pct: number; // 3 DISPATCH days a month, each with this % of the month's goods for the showrooms
+  prodLead: number;     // days from cutting to Ready Stock (cut this many days before a dispatch day)
+  cfgVer?: number;
 }
-export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: false, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10, workDays: 26, leadDays: 7, rollM: 0, salesWindow: 60 };
+export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: true, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10, workDays: 26, leadDays: 7, rollM: 0, salesWindow: 60, r1Day: 5, r1Pct: 30, r2Day: 15, r2Pct: 20, r3Day: 25, r3Pct: 50, prodLead: 10, cfgVer: 2 };
 export const CFG: PlanCfg = { ...DEFAULT_CFG };
 const CFG_PATH = 'catalog/plan/settings.json';
 export let LOT_PCT = CFG.lotPct;          // lot price = this % of the selling price
 export const OLD_DAYS: Record<Kind, number> = { prod: CFG.oldProd, trade: CFG.oldTrade };
-const applyCfg = (c: Partial<PlanCfg>) => { Object.assign(CFG, DEFAULT_CFG, c); LOT_PCT = CFG.lotPct; OLD_DAYS.prod = CFG.oldProd; OLD_DAYS.trade = CFG.oldTrade; };
+const applyCfg = (c: Partial<PlanCfg>) => { Object.assign(CFG, DEFAULT_CFG, c); if ((c.cfgVer || 0) < 2) { CFG.useOnline = true; CFG.cfgVer = 2; } /* v2: Online Stock also feeds the showrooms */ LOT_PCT = CFG.lotPct; OLD_DAYS.prod = CFG.oldProd; OLD_DAYS.trade = CFG.oldTrade; };
 export async function loadCfg(): Promise<PlanCfg> { try { applyCfg((await readJson<any>(CFG_PATH)) as Partial<PlanCfg>); } catch { applyCfg({}); } return { ...CFG }; }
 export const saveCfg = (c: PlanCfg) => withKvRetry(async () => { await readJson<any>(CFG_PATH); await writeJson(CFG_PATH, c); applyCfg(c); });
 
@@ -268,4 +271,22 @@ export function markdownFor(age: number, kind: Kind): number {
   if (age <= old + 60) return 15;
   if (age <= old + 150) return 30;
   return LOT_PCT;
+}
+
+/** the dispatch rounds: every month on r1Day / r2Day / r3Day, each with its % of the month's goods; cutting is due prodLead days earlier. Next `n` from today (today counts). */
+export interface Round { /** dispatch date */ date: string; pct: number; day: number; /** last day to cut for it (today if already late) */ cutBy: string; late: boolean }
+export function nextRounds(n = 6, from = ''): Round[] {
+  const base = from || (() => { const x = new Date(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; })();
+  const defs = [{ day: CFG.r1Day, pct: CFG.r1Pct }, { day: CFG.r2Day, pct: CFG.r2Pct }, { day: CFG.r3Day, pct: CFG.r3Pct }].sort((a, b) => a.day - b.day);
+  const out: Round[] = []; let y = +base.slice(0, 4), m = +base.slice(5, 7);
+  while (out.length < n) {
+    defs.forEach(r => { const last = new Date(y, m, 0).getDate(); const d = `${y}-${String(m).padStart(2, '0')}-${String(Math.min(r.day, last)).padStart(2, '0')}`; if (d >= base && out.length < n) { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() - CFG.prodLead); const cb = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; out.push({ date: d, pct: r.pct, day: r.day, cutBy: cb < base ? base : cb, late: cb < base }); } });
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+/** split a quantity over rounds by their %; `first` pieces (orders short) go wholly in the first round; the last round takes the remainder so the sum is exact */
+export function splitRounds(q: number, rounds: Round[], first = 0): number[] {
+  const f = Math.min(q, first), rest = q - f; const tot = rounds.reduce((a, r) => a + r.pct, 0) || 1;
+  const out = rounds.map(r => Math.floor(rest * r.pct / tot)); out[out.length - 1] += rest - out.reduce((a, b) => a + b, 0); out[0] += f; return out;
 }

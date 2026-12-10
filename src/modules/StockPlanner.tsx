@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { buildPlan, saveStatus, saveCfg, coreSizes, hasSizes, CFG, DEFAULT_CFG, type PlanCfg, sizeList, sizeTotal, godownTotal, shopTotal, lotPrice, markdownFor, dmy, OLD_DAYS, LOT_PCT, type PlanData, type PlanItem, type Status, type Kind } from '../lib/stockPlan';
+import { buildPlan, nextRounds, saveStatus, saveCfg, coreSizes, hasSizes, CFG, DEFAULT_CFG, type PlanCfg, sizeList, sizeTotal, godownTotal, shopTotal, lotPrice, markdownFor, dmy, OLD_DAYS, LOT_PCT, type PlanData, type PlanItem, type Status, type Kind } from '../lib/stockPlan';
 import { NO_SIZE, sortSizes } from '../lib/sizeLedger';
 import { money, pcs } from '../lib/helpers';
 import { errMsg } from '../lib/supabase';
@@ -79,7 +79,7 @@ export default function StockPlanner() {
   return (
     <div style={styles.card}>
       <div style={{ background: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 13, color: '#134e4a' }}>
-        <b>{tr('🧭 ஸ்டாக் திட்டம் — கட்டம் 1', '🧭 Stock Plan — phase 1')}</b> • {tr(`${pcs(d.items.length)} item • கோடவுன் + ${d.shops.length} ஷோரூம்`, `${pcs(d.items.length)} items • Godown + ${d.shops.length} showrooms`)} • {tr(`பழையது: உற்பத்தி ${OLD_DAYS.prod} நாள், வாங்கியது ${OLD_DAYS.trade} நாள் • Lot விலை = விற்பனை விலையின் ${LOT_PCT}%`, `Old: own ${OLD_DAYS.prod} days, trading ${OLD_DAYS.trade} days • Lot price = ${LOT_PCT}% of selling price`)}
+        <b>{tr('🧭 ஸ்டாக் திட்டம் — கட்டம் 1', '🧭 Stock Plan — phase 1')}</b> • <b style={{ color: '#4338ca' }}>🚚 {tr(`அடுத்த டெஸ்பாட்ச்: ${nextRounds(3).map(r => `${dmy(r.date)} (${r.pct}%)`).join(', ')}`, `Next dispatches: ${nextRounds(3).map(r => `${dmy(r.date)} (${r.pct}%)`).join(', ')}`)}</b> • {tr(`${pcs(d.items.length)} item • கோடவுன் + ${d.shops.length} ஷோரூம்`, `${pcs(d.items.length)} items • Godown + ${d.shops.length} showrooms`)} • {tr(`பழையது: உற்பத்தி ${OLD_DAYS.prod} நாள், வாங்கியது ${OLD_DAYS.trade} நாள் • Lot விலை = விற்பனை விலையின் ${LOT_PCT}%`, `Old: own ${OLD_DAYS.prod} days, trading ${OLD_DAYS.trade} days • Lot price = ${LOT_PCT}% of selling price`)}
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
         {tabBtn('send', tr('📤 அனுப்ப வேண்டியவை (இடம் வாரி)', '📤 What to send (by place)'))}
@@ -140,11 +140,11 @@ const daysOld = (d: string, today: string) => (d ? Math.round((new Date(today + 
 function buildTransfers(items: PlanItem[], shops: string[], asOn: Record<string, string> = {}, today = '') {
   const moves: Move[] = [], back: Move[] = [], consol: Move[] = [];
   const stale = shops.filter(sh => asOn[sh] && today && daysOld(asOn[sh], today) > CFG.staleDays);
-  const need: { it: PlanItem; size: string; shop: string; qty: number; price: number }[] = [];
+  const need: { it: PlanItem; size: string; shop: string; qty: number; price: number; godownOnly?: boolean }[] = [];
   items.forEach(it => {
-    if (it.status === 'close' && !it.chosen) return; // a closing item only the ERP suggested: no stock is moved until the Admin confirms it in 📋
-    if (it.status !== 'close' && !hasSizes(it)) return; // sarees / one-size items: no size refill or broken-set moves
-    if (it.status === 'close') { // leftovers back to the godown for lots
+    const unsure = it.status === 'close' && !it.chosen; // ERP only suggests closing: its godown pieces (often Godown-2) may still go to showrooms that sell it — no take-backs, no showroom→showroom
+    if (!(it.status === 'close' && it.chosen) && !hasSizes(it)) return; // sarees / one-size items: no size refill or broken-set moves
+    if (it.status === 'close' && it.chosen) { // leftovers back to the godown for lots
       sizeList(it).forEach(z => Object.entries(it.sizes[z].shops).forEach(([sh, n]) => { if (n > 0 && n <= 2) back.push({ itemKey: it.key, item: it.name, size: z, qty: n, from: sh, to: tr('கோடவுன் (Lot)', 'Godown (Lot)'), price: it.sizes[z].price }); }));
       return;
     }
@@ -154,13 +154,13 @@ function buildTransfers(items: PlanItem[], shops: string[], asOn: Record<string,
       const have = [...core].filter(z => (it.sizes[z].shops[sh] || 0) > 0);
       const shopPcs = Object.values(it.sizes).reduce((a, c) => a + (c.shops[sh] || 0), 0);
       // a badly broken set (≤ ⅓ of the core sizes, ≤ 4 pcs): do not feed it — pull the fragments to the showroom that holds most of this item
-      if (core.size >= 3 && have.length * 3 <= core.size && shopPcs <= 4) {
+      if (!unsure && core.size >= 3 && have.length * 3 <= core.size && shopPcs <= 4) {
         const best = carried.filter(x => x !== sh).sort((a, b) => Object.values(it.sizes).reduce((t, c) => t + (c.shops[b] || 0), 0) - Object.values(it.sizes).reduce((t, c) => t + (c.shops[a] || 0), 0))[0];
         sizeList(it).forEach(z => { const n = it.sizes[z].shops[sh] || 0; if (n > 0) consol.push({ itemKey: it.key, item: it.name, size: z, qty: n, from: sh, to: best || tr('கோடவுன்', 'Godown'), price: it.sizes[z].price }); });
         return;
       }
       const u = Math.min(CFG.maxSend, usualQty(it, sh));
-      core.forEach(z => { if (!(it.sizes[z].shops[sh] > 0)) need.push({ it, size: z, shop: sh, qty: u, price: it.sizes[z].price || 0 }); });
+      core.forEach(z => { if (!(it.sizes[z].shops[sh] > 0)) need.push({ it, size: z, shop: sh, qty: u, price: it.sizes[z].price || 0, godownOnly: unsure }); });
     });
   });
   // biggest value first, so the scarce pieces go where they are worth most
@@ -171,7 +171,7 @@ function buildTransfers(items: PlanItem[], shops: string[], asOn: Record<string,
   need.forEach(n => {
     let left = n.qty; const c = n.it.sizes[n.size];
     for (const g of src) { if (left <= 0) break; const k = free(n.it, n.size, 'G:' + g, Math.max(0, (c.godown[g] || 0) - (c.reserved?.[g] || 0))); /* pieces promised to open orders stay in the godown */ const take = Math.min(left, pool.get(k)!); if (take > 0) { pool.set(k, pool.get(k)! - take); left -= take; moves.push({ itemKey: n.it.key, item: n.it.name, size: n.size, qty: take, from: g, to: n.shop, price: n.price }); } }
-    if (left > 0) { // a showroom's surplus – the giver keeps its usual qty (at least donorKeep); a showroom with an old Busy upload never gives
+    if (left > 0 && !n.godownOnly) { // a showroom's surplus – the giver keeps its usual qty (at least donorKeep); a showroom with an old Busy upload never gives
       const donors = shops.filter(sh => sh !== n.shop && !stale.includes(sh)).map(sh => { const keep = Math.max(CFG.donorKeep, usualQty(n.it, sh)); const k = free(n.it, n.size, 'S:' + sh, Math.max(0, (c.shops[sh] || 0) - keep)); return { sh, k }; }).filter(x => pool.get(x.k)! > 0).sort((a, b) => pool.get(b.k)! - pool.get(a.k)!);
       for (const d of donors) { if (left <= 0) break; const take = Math.min(left, pool.get(d.k)!); pool.set(d.k, pool.get(d.k)! - take); left -= take; moves.push({ itemKey: n.it.key, item: n.it.name, size: n.size, qty: take, from: d.sh, to: n.shop, price: n.price }); }
     }
@@ -189,7 +189,7 @@ export interface Act { kind: 'lot' | 'send' | 'cut' | 'info' | 'none'; text: str
 /** what to do with one item at one place, in plain words, with its ₹ importance (used to sort "most important first") */
 function actOf(it: PlanItem, loc: string): Act {
   const here = (c: PlanItem['sizes'][string]) => qtyAt(c, loc);
-  if (it.status === 'close' && !it.chosen) return { kind: 'info', value: 0, pcs: 0, text: tr('🔴 மூடலாமா? (ERP பரிந்துரை) — 📋 பக்கத்தில் உறுதி செய்தால்தான் Lot / திரும்பப் பெறுதல் தொடங்கும்', '🔴 Close it? (ERP suggestion) — lots / take-backs start only once you confirm it in 📋') };
+  if (it.status === 'close' && !it.chosen && !(isShop(loc) && PLAN.byTo.has(`${it.key}|${loc.slice(2)}`))) return { kind: 'info', value: 0, pcs: 0, text: tr('🔴 மூடலாமா? (ERP பரிந்துரை) — 📋 பக்கத்தில் உறுதி செய்தால்தான் Lot / திரும்பப் பெறுதல் தொடங்கும்', '🔴 Close it? (ERP suggestion) — lots / take-backs start only once you confirm it in 📋') };
   if (it.status === 'close') {
     const pcsHere = Object.values(it.sizes).reduce((a, c) => a + here(c), 0);
     const v = Object.values(it.sizes).reduce((a, c) => a + here(c) * (c.price ? lotPrice(c.price) : 0), 0);
@@ -344,6 +344,13 @@ function CfgPanel({ onSaved }: { onSaved: () => void }) {
         {numF('donorKeep', tr('கொடுக்கும் ஷோரூம் வைத்துக்கொள்ள', 'Giving showroom keeps'), tr('ஒரு சைஸுக்கு குறைந்தது இத்தனை', 'at least this many of a size'), 0, 20)}
         {numF('coreShare', tr('முக்கிய சைஸ் %', 'Core sizes %'), tr('ஸ்டாக்கில் இத்தனை % உள்ள சைஸ்கள் முக்கியம்; மற்றவை ஓரச் சைஸ் — அவை இல்லாதது குறையல்ல', 'sizes holding this % of stock are core; the rest are fringe — missing them is not a gap'), 50, 100)}
         {numF('staleDays', tr('Busy upload பழையது (நாள்)', 'Busy upload old after (days)'), tr('இதற்கு மேல் பழைய ஷோரூமிலிருந்து இடமாற்றம் இல்லை', 'no transfers from a showroom older than this'), 1, 30)}
+        {numF('r1Day', tr('டெஸ்பாட்ச் 1 — தேதி', 'Dispatch 1 — day'), tr('மாதத்தின் எந்தத் தேதி', 'day of the month'), 1, 28)}
+        {numF('r1Pct', tr('டெஸ்பாட்ச் 1 — %', 'Dispatch 1 — %'), tr('மாதச் சரக்கில் எத்தனை %', '% of the month\u2019s goods'), 0, 100)}
+        {numF('r2Day', tr('டெஸ்பாட்ச் 2 — தேதி', 'Dispatch 2 — day'), tr('மாதத்தின் எந்தத் தேதி', 'day of the month'), 1, 28)}
+        {numF('r2Pct', tr('டெஸ்பாட்ச் 2 — %', 'Dispatch 2 — %'), tr('மாதச் சரக்கில் எத்தனை %', '% of the month\u2019s goods'), 0, 100)}
+        {numF('r3Day', tr('டெஸ்பாட்ச் 3 — தேதி', 'Dispatch 3 — day'), tr('மாதத்தின் எந்தத் தேதி', 'day of the month'), 1, 31)}
+        {numF('r3Pct', tr('டெஸ்பாட்ச் 3 — %', 'Dispatch 3 — %'), tr('மாதச் சரக்கில் எத்தனை %', '% of the month\u2019s goods'), 0, 100)}
+        {numF('prodLead', tr('கட்டிங் → Ready (நாள்)', 'Cutting → Ready (days)'), tr('டெஸ்பாட்ச் தேதிக்கு இத்தனை நாள் முன் வெட்ட வேண்டும்', 'cut this many days before a dispatch day'), 1, 60)}
         {numF('safetyPcs', tr('கோடவுன் பாதுகாப்பு இருப்பு', 'Godown safety stock'), tr('ஒவ்வொரு முக்கிய சைஸுக்கும் கோடவுனில் எப்போதும் இத்தனை', 'always this many of each core size in the godown'), 0, 500)}
         {numF('cutLot', tr('வெட்டும் கட்டு', 'Cutting bundle'), tr('வெட்டும் எண்ணிக்கை இதன் மடங்காக', 'cut quantities in multiples of this'), 1, 100)}
         {numF('minBatch', tr('குறைந்தபட்ச கட்டிங்', 'Minimum cutting'), tr('இதற்குக் குறைவான item காத்திருக்கும்', 'items needing fewer wait'), 0, 2000)}

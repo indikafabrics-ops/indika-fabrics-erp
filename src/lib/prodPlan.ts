@@ -5,7 +5,7 @@ import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE } from './si
 import { loadCostSheets, modelKey, type CostSheet } from './costSheets';
 import { loadOrders } from './orders';
 import { loadSlips } from './packingSlip';
-import { CFG, coreSizes, hasSizes, lotPrice, norm, normSize, type PlanData, type PlanItem } from './stockPlan';
+import { CFG, coreSizes, hasSizes, lotPrice, nextRounds, splitRounds, type Round, norm, normSize, type PlanData, type PlanItem } from './stockPlan';
 import { tr } from './i18n';
 
 /**
@@ -17,15 +17,16 @@ import { tr } from './i18n';
  * batches stuck in production, how long the plan takes, and when each open order can be ready.
  * Target per core size = what every showroom carrying the item usually holds (≤ max send) + the godown safety stock.
  */
-export interface CutLine { size: string; target: number; orders: number; have: number; wip: number; /** pieces going out per working day (Packing Slips) */ rate: number; /** month 1 (now) = gap + a month of pace; month 2 = a month of pace */ cut: number; m2: number }
-export interface CutItem { it: PlanItem; lines: CutLine[]; total: number; m2: number; waits: boolean; fabric: string; meters: number; meters2: number; noSheet: boolean; urgent: boolean; /** week of month 1 to cut it in (1-4): orders first, then by capacity */ week: number }
+export interface CutLine { /** month 1 per round, month 2 per round */ r: number[]; r2: number[]; size: string; target: number; orders: number; have: number; wip: number; /** pieces going out per working day (Packing Slips) */ rate: number; /** month 1 (now) = gap + a month of pace; month 2 = a month of pace */ cut: number; m2: number }
+export interface CutItem { it: PlanItem; lines: CutLine[]; total: number; m2: number; waits: boolean; fabric: string; meters: number; meters2: number; noSheet: boolean; urgent: boolean; /** pieces per round: month 1 (3 rounds), month 2 (3 rounds) */ rounds: number[]; rounds2: number[] }
 export interface TrimNeed { name: string; unit: string; need: number; stock: number; buy: number; need2: number; buy2: number; unitPrice: number; cost: number; cost2: number; inStore: boolean; items: string[] }
 export interface FabricNeed { supplier: string; fabric: string; need: number; stock: number; buy: number; rate: number; cost: number; items: string[]; need2: number; buy2: number; cost2: number }
 export interface IdleFabric { fabric: string; meters: number; age: number; rate: number; usedBy: string[]; canCut: number }
+export interface SpeedBatch { code: string; name: string; status: string; tailor: string; pcs: number; days: number; need: number; sizes: string; urgent: boolean }
 export interface StuckBatch { code: string; name: string; status: string; tailor: string; pcs: number; days: number; urgent: boolean }
 export interface OrderLineState { order: string; party: string; date: string; item: string; size: string; qty: number; state: 'ready' | 'wip' | 'cut'; note: string }
-export interface MonthInfo { m1From: string; m1To: string; m2From: string; m2To: string; order1: string; order2: string }
-export interface ProdPlan { month: MonthInfo; trims: TrimNeed[]; lotInflow: number; noTrimQty: string[]; cuts: CutItem[]; fabrics: FabricNeed[]; idle: IdleFabric[]; stuck: StuckBatch[]; orders: OrderLineState[]; perDay: number; planPcs: number; days: number | null; noSheet: string[] }
+export interface MonthInfo { rounds: Round[]; m1From: string; m1To: string; m2From: string; m2To: string; order1: string; order2: string }
+export interface ProdPlan { speed: SpeedBatch[]; month: MonthInfo; trims: TrimNeed[]; lotInflow: number; noTrimQty: string[]; cuts: CutItem[]; fabrics: FabricNeed[]; idle: IdleFabric[]; stuck: StuckBatch[]; orders: OrderLineState[]; perDay: number; planPcs: number; days: number | null; noSheet: string[] }
 
 const daysSince = (d: string) => (d ? Math.max(0, Math.round((new Date(todayStr() + 'T00:00:00').getTime() - new Date(d.slice(0, 10) + 'T00:00:00').getTime()) / 86400000)) : 0);
 const roundUp = (n: number, lot: number) => (n <= 0 ? 0 : lot > 1 ? Math.ceil(n / lot) * lot : Math.ceil(n));
@@ -50,7 +51,7 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
 
   // pieces now in production (not yet Ready Stock), size-wise, per item
   const wipOf = new Map<string, Record<string, number>>();
-  const stuck: StuckBatch[] = [];
+  const stuck: StuckBatch[] = []; const wipB: { code: string; name: string; key: string; sizes: Record<string, number>; status: string; tailor: string; pcs: number; days: number }[] = [];
   (wip as any[]).filter(w => String(w.current_status || '') !== 'Ready Stock' && num(w.total_pieces) > 0).forEach(w => {
     const code = String(w.batch_code || ''), raw = String(w.model_name || '');
     const nm = nameFor(names, code) || raw.split(' - ')[0];
@@ -60,6 +61,7 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
     const m = raw.match(/-\s*([A-Z0-9]+)\s*SIZE/i); if (m && (!Object.keys(sm).length || sm[NO_SIZE])) sm = { [m[1].toUpperCase()]: pcsN };
     if (it) { const cur = wipOf.get(it.key) || {}; Object.entries(sm).forEach(([z, q]) => { const k = normSize(z); cur[k] = (cur[k] || 0) + q; }); wipOf.set(it.key, cur); }
     const days = daysSince(String(w.created_at || ''));
+    if (it) { const zs: Record<string, number> = {}; Object.entries(sm).forEach(([z, q]) => { const k = normSize(z); zs[k] = (zs[k] || 0) + q; }); wipB.push({ code, name: nm, key: it.key, sizes: zs, status: String(w.current_status || '-'), tailor: String(w.assigned_tailor || '-'), pcs: pcsN, days }); }
     if (days > CFG.stuckDays) stuck.push({ code, name: nm, status: String(w.current_status || '-'), tailor: String(w.assigned_tailor || '-'), pcs: pcsN, days, urgent: false });
   });
 
@@ -92,6 +94,7 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   }));
   pace.forEach((v, k) => pace.set(k, v / Math.max(1, CFG.salesWindow * workPerDay)));
 
+  const R = nextRounds(6, todayStr()); const R1 = R.slice(0, 3), R2 = R.slice(3, 6);
   // 1) cutting plan – running / new own items
   const cuts: CutItem[] = [];
   d.items.filter(it => it.kind === 'prod' && it.status !== 'close' && hasSizes(it)).forEach(it => {
@@ -107,7 +110,8 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
       const have = godownFree + Object.values(c.shops).reduce((a, b) => a + b, 0);
       const inWip = w[z] || 0;
       const rate = pace.get(`${it.key}|${z}`) || 0;
-      return { size: z, target, orders: ord, have, wip: inWip, rate, cut: roundUp(Math.max(0, target + ord - have - inWip) + rate * CFG.workDays, CFG.cutLot), m2: roundUp(rate * CFG.workDays, CFG.cutLot) };
+      const cutQ = roundUp(Math.max(0, target + ord - have - inWip) + rate * CFG.workDays, CFG.cutLot), m2Q = roundUp(rate * CFG.workDays, CFG.cutLot);
+      return { size: z, target, orders: ord, have, wip: inWip, rate, cut: cutQ, m2: m2Q, r: splitRounds(cutQ, R1, Math.max(0, ord - have - inWip)), r2: splitRounds(m2Q, R2) };
     });
     const total = lines.reduce((a, l) => a + l.cut, 0), m2 = lines.reduce((a, l) => a + l.m2, 0);
     if (!total && !m2) return;
@@ -115,7 +119,7 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
     const consOf = (z: string) => { const s = sh?.sizes?.find(x => normSize(x.size) === z); return num(s?.consumption) || num(sh?.consumption); };
     const meters = lines.reduce((a, l) => a + l.cut * consOf(l.size), 0), meters2 = lines.reduce((a, l) => a + l.m2 * consOf(l.size), 0);
     const ordersShort = lines.some(l => l.orders > 0 && l.orders > l.have);
-    cuts.push({ it, lines: lines.filter(l => l.cut > 0 || l.m2 > 0), total, m2, meters2, waits: total < CFG.minBatch && !ordersShort, fabric: fabricOf.get(it.key) || '', meters, noSheet: !sh, urgent: ordersShort, week: 0 });
+    cuts.push({ it, lines: lines.filter(l => l.cut > 0 || l.m2 > 0), total, m2, meters2, waits: total < CFG.minBatch && !ordersShort, fabric: fabricOf.get(it.key) || '', meters, noSheet: !sh, urgent: ordersShort, rounds: [0, 1, 2].map(i => lines.reduce((a, l) => a + l.r[i], 0)), rounds2: [0, 1, 2].map(i => lines.reduce((a, l) => a + l.r2[i], 0)) });
   });
   cuts.sort((a, b) => Number(b.urgent) - Number(a.urgent) || Number(a.waits) - Number(b.waits) || b.total - a.total);
 
@@ -173,9 +177,22 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   const recent = (cut as any[]).filter(c => daysSince(String(c.created_at || '')) <= 60);
   const perDay = recent.length ? recent.reduce((a, c) => a + num(c.total_pieces), 0) / 60 : 0;
   const planPcs = cuts.filter(c => !c.waits).reduce((a, c) => a + c.total, 0);
-  // week-wise schedule for month 1: ⚡ orders first, then biggest; a week holds what the unit cuts in 6 working days
-  const weekCap = perDay > 0 ? perDay * 6 : Math.max(1, planPcs / 4);
-  let run = 0; cuts.filter(c => !c.waits).forEach(c => { c.week = Math.min(4, Math.floor(run / weekCap) + 1); run += c.total; });
+  // ⚡ speed up: an item short of what the showrooms + orders need, whose pieces are already in production → finish those batches first (oldest first), before cutting more
+  const speed: SpeedBatch[] = [];
+  const shortBy = new Map<string, Record<string, number>>(); const urgentKeys = new Set<string>();
+  d.items.filter(it => it.kind === 'prod' && it.status !== 'close').forEach(it => {
+    const sizes = new Set([...coreSizes(it), ...Object.keys(wipOf.get(it.key) || {})]);
+    const shopsCarrying = d.shops.filter(sh => Object.values(it.sizes).some(c => (c.shops[sh] || 0) > 0));
+    const rec: Record<string, number> = {};
+    sizes.forEach(z => { const c = it.sizes[z]; const have = c ? Object.values(c.godown).reduce((a, b) => a + b, 0) + Object.values(c.shops).reduce((a, b) => a + b, 0) : 0; const ord = orderNeed.get(`${it.key}|${z}`) || 0; if (ord > have) urgentKeys.add(it.key); const target = shopsCarrying.reduce((a, sh) => a + Math.min(CFG.maxSend, usual(it, sh) || CFG.donorKeep), 0) + CFG.safetyPcs; const s2 = Math.max(0, target + ord - have); if (s2 > 0) rec[z] = s2; });
+    if (Object.keys(rec).length) shortBy.set(it.key, rec);
+  });
+  wipB.slice().sort((a, b) => b.days - a.days).forEach(b => {
+    const rec = shortBy.get(b.key); if (!rec) return; let need = 0; const zs: string[] = [];
+    Object.entries(b.sizes).forEach(([z, q]) => { const s2 = rec[z] || (z === NO_SIZE ? Object.values(rec).reduce((a, x) => a + x, 0) : 0); const take = Math.min(q, s2); if (take > 0) { need += take; zs.push(`${z === NO_SIZE ? '' : `${z}×`}${take}`); if (rec[z]) rec[z] -= take; } });
+    if (need > 0) speed.push({ code: b.code, name: b.name, status: b.status, tailor: b.tailor, pcs: b.pcs, days: b.days, need, sizes: zs.join('  '), urgent: urgentKeys.has(b.key) });
+  });
+  speed.sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.need - a.need);
 
   // 6) when each open order line can be ready: free godown stock (oldest order first) → in production → must be cut
   const pool = new Map<string, number>(); const wpool = new Map<string, number>();
@@ -193,8 +210,7 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   });
 
   // the two planning months (working days → calendar days) and the last day to place each fabric order
-  const addDays = (n: number) => { const x = new Date(todayStr() + 'T00:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; }; // local date, never UTC
-  const cal = Math.round(CFG.workDays / workPerDay);
-  const month: MonthInfo = { m1From: todayStr(), m1To: addDays(cal - 1), m2From: addDays(cal), m2To: addDays(2 * cal - 1), order1: todayStr(), order2: addDays(Math.max(0, cal - CFG.leadDays)) };
-  return { month, trims, lotInflow, noTrimQty: Array.from(noTrimQty), cuts, fabrics, idle, stuck, orders: ordersOut, perDay, planPcs, days: perDay > 0 ? Math.ceil(planPcs / perDay) : null, noSheet: Array.from(new Set(cuts.filter(c => c.noSheet && !c.waits).map(c => c.it.name))) };
+  const minus = (dt: string, n: number) => { const x = new Date(dt + 'T00:00:00'); x.setDate(x.getDate() - n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  const month: MonthInfo = { rounds: R, m1From: R[0].date, m1To: R[2].date, m2From: R[3].date, m2To: R[5].date, order1: todayStr() > minus(R[0].cutBy, CFG.leadDays) ? todayStr() : minus(R[0].cutBy, CFG.leadDays), order2: minus(R[3].cutBy, CFG.leadDays) };
+  return { speed, month, trims, lotInflow, noTrimQty: Array.from(noTrimQty), cuts, fabrics, idle, stuck, orders: ordersOut, perDay, planPcs, days: perDay > 0 ? Math.ceil(planPcs / perDay) : null, noSheet: Array.from(new Set(cuts.filter(c => c.noSheet && !c.waits).map(c => c.it.name))) };
 }
