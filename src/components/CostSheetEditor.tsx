@@ -32,11 +32,11 @@ const ph: CSSProperties = { background: '#1e293b', color: 'white', padding: '6px
 const gH = (bg: string): CSSProperties => ({ ...ph, background: bg, textAlign: 'center' });
 
 interface CutInfo { sizes: Record<string, string[]>; rate: Record<string, { rate: number; code: string }> }
-interface FLine { name: string; stage: CostStage; rate: string; sr: Record<string, string>; open?: boolean; fresh?: boolean }
+interface FLine { name: string; stage: CostStage; rate: string; sr: Record<string, string>; open?: boolean; fresh?: boolean; /** quantity per piece (trims purchase plan) */ pp?: string }
 interface FSize { size: string; cons: string; cp: string; cm: string }
 
 const sheetToForm = (s: CostSheet | undefined, cut: string[]) => {
-  const lines: FLine[] = (s ? s.lines : SAMPLE_LINES).map(l => ({ name: l.name, stage: l.stage, rate: String(l.rate), sr: Object.fromEntries(Object.entries(l.sizeRates || {}).map(([k, v]) => [k, String(v)])) }));
+  const lines: FLine[] = (s ? s.lines : SAMPLE_LINES).map(l => ({ name: l.name, stage: l.stage, rate: String(l.rate), sr: Object.fromEntries(Object.entries(l.sizeRates || {}).map(([k, v]) => [k, String(v)])), pp: l.perPc ? String(l.perPc) : '' }));
   const added: string[] = [];
   if (s) SAMPLE_LINES.filter(d => d.stage === 'Overhead' && ['Factory Expense', 'Office Expenses', 'Miscellaneous'].includes(d.name)).forEach(d => {
     if (!lines.some(l => l.name.trim().toLowerCase().replace(/s$/, '').replace(/ expenses?$/, '') === d.name.toLowerCase().replace(/s$/, '').replace(/ expenses?$/, '') )) { lines.push({ name: d.name, stage: 'Overhead', rate: String(d.rate), sr: {} }); added.push(d.name); }
@@ -80,7 +80,7 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
     const pos = szRows.filter(z => z.consumption > 0);
     return {
       model, clothRate: num(clothRate), consumption: pos.length ? r3(pos.reduce((a, z) => a + z.consumption, 0) / pos.length) : 0,
-      lines: lines.map(l => ({ name: l.name, stage: l.stage, rate: num(l.rate), sizeRates: Object.fromEntries(Object.entries(l.sr).filter(([k, v]) => String(v) !== '' && sizes.some(z => z.size === k)).map(([k, v]) => [k, num(v)])) })),
+      lines: lines.map(l => ({ name: l.name, stage: l.stage, rate: num(l.rate), ...(num(l.pp) > 0 ? { perPc: num(l.pp) } : {}), sizeRates: Object.fromEntries(Object.entries(l.sr).filter(([k, v]) => String(v) !== '' && sizes.some(z => z.size === k)).map(([k, v]) => [k, num(v)])) })),
       sizes: szRows, pricePct: num(pricePct), mrpPct: num(mrpPct), dealerPct: num(dealerPct), minMarginPct: num(minMargin)
     };
   }, [model, clothRate, sizes, lines, pricePct, mrpPct, dealerPct, minMargin]);
@@ -336,6 +336,7 @@ function SheetForm({ initialModel, sheets, models, cut, onClose, onSaved }: { in
                           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                             <input list="cost-line-names" value={l.name} autoFocus={!!l.fresh} placeholder={tr('வரியின் பெயர்', 'Line name')} onChange={e => setLine(i, { name: e.target.value })} style={{ ...inp, flex: 1, minWidth: 120 }} />
                             <input type="number" min="0" step="any" value={l.rate} onChange={e => setLine(i, { rate: e.target.value })} style={{ ...inp, width: 80 }} />
+                            {l.stage !== 'Overhead' && <input type="number" min="0" step="any" value={l.pp ?? ''} placeholder={tr('அளவு/பீஸ்', 'qty/pc')} title={tr('ஒரு பீஸுக்கு இந்தப் பொருள் எத்தனை (பட்டன் 4, லேபிள் 1…) — டிரிம்ஸ் வாங்கும் திட்டத்துக்கு. கூலி வரிகளுக்கு வேண்டாம்.', 'How many of this one piece uses (buttons 4, label 1…) — for the trims purchase plan. Leave empty for labour lines.')} onChange={e => setLine(i, { pp: e.target.value })} style={{ ...inp, width: 70, background: num(l.pp) > 0 ? '#ecfeff' : undefined }} />}
                             <button type="button" title={tr('சைஸ் வாரி மாற்று ரேட்', 'Size-wise alternate rate')} style={{ ...styles.secondaryBtn, padding: '4px 8px', background: hasOv ? '#fef3c7' : 'transparent' }} onClick={() => setLine(i, { open: !l.open })}>📏</button>
                             <button type="button" style={{ ...styles.dangerBtn, padding: '4px 8px' }} onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>✕</button>
                           </div>

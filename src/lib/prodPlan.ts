@@ -5,7 +5,7 @@ import { loadSizeLedger, loadCutSizes, sizesFor, sortSizes, NO_SIZE } from './si
 import { loadCostSheets, modelKey, type CostSheet } from './costSheets';
 import { loadOrders } from './orders';
 import { loadSlips } from './packingSlip';
-import { CFG, coreSizes, hasSizes, norm, normSize, type PlanData, type PlanItem } from './stockPlan';
+import { CFG, coreSizes, hasSizes, lotPrice, norm, normSize, type PlanData, type PlanItem } from './stockPlan';
 import { tr } from './i18n';
 
 /**
@@ -17,23 +17,26 @@ import { tr } from './i18n';
  * batches stuck in production, how long the plan takes, and when each open order can be ready.
  * Target per core size = what every showroom carrying the item usually holds (≤ max send) + the godown safety stock.
  */
-export interface CutLine { size: string; target: number; orders: number; have: number; wip: number; cut: number }
-export interface CutItem { it: PlanItem; lines: CutLine[]; total: number; waits: boolean; fabric: string; meters: number; noSheet: boolean; urgent: boolean }
-export interface FabricNeed { fabric: string; need: number; stock: number; buy: number; rate: number; cost: number; items: string[] }
+export interface CutLine { size: string; target: number; orders: number; have: number; wip: number; /** pieces going out per working day (Packing Slips) */ rate: number; /** month 1 (now) = gap + a month of pace; month 2 = a month of pace */ cut: number; m2: number }
+export interface CutItem { it: PlanItem; lines: CutLine[]; total: number; m2: number; waits: boolean; fabric: string; meters: number; meters2: number; noSheet: boolean; urgent: boolean; /** week of month 1 to cut it in (1-4): orders first, then by capacity */ week: number }
+export interface TrimNeed { name: string; unit: string; need: number; stock: number; buy: number; need2: number; buy2: number; unitPrice: number; cost: number; cost2: number; inStore: boolean; items: string[] }
+export interface FabricNeed { supplier: string; fabric: string; need: number; stock: number; buy: number; rate: number; cost: number; items: string[]; need2: number; buy2: number; cost2: number }
 export interface IdleFabric { fabric: string; meters: number; age: number; rate: number; usedBy: string[]; canCut: number }
 export interface StuckBatch { code: string; name: string; status: string; tailor: string; pcs: number; days: number; urgent: boolean }
 export interface OrderLineState { order: string; party: string; date: string; item: string; size: string; qty: number; state: 'ready' | 'wip' | 'cut'; note: string }
-export interface ProdPlan { cuts: CutItem[]; fabrics: FabricNeed[]; idle: IdleFabric[]; stuck: StuckBatch[]; orders: OrderLineState[]; perDay: number; planPcs: number; days: number | null; noSheet: string[] }
+export interface MonthInfo { m1From: string; m1To: string; m2From: string; m2To: string; order1: string; order2: string }
+export interface ProdPlan { month: MonthInfo; trims: TrimNeed[]; lotInflow: number; noTrimQty: string[]; cuts: CutItem[]; fabrics: FabricNeed[]; idle: IdleFabric[]; stuck: StuckBatch[]; orders: OrderLineState[]; perDay: number; planPcs: number; days: number | null; noSheet: string[] }
 
 const daysSince = (d: string) => (d ? Math.max(0, Math.round((new Date(todayStr() + 'T00:00:00').getTime() - new Date(d.slice(0, 10) + 'T00:00:00').getTime()) / 86400000)) : 0);
 const roundUp = (n: number, lot: number) => (n <= 0 ? 0 : lot > 1 ? Math.ceil(n / lot) * lot : Math.ceil(n));
 const usual = (it: PlanItem, shop: string) => { const v = Object.values(it.sizes).map(c => c.shops[shop] || 0).filter(n => n > 0).sort((a, b) => a - b); return v.length ? Math.max(1, v[Math.floor(v.length / 2)]) : 0; };
 
 export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
+  const [trimsRows, bills] = await Promise.all([fetchAll('pommys_store_trims', '*').catch(() => [] as any[]), fetchAll('pommys_grn_bills', 'id,supplier_name,supplier_place,bill_date').catch(() => [] as any[])]);
   const [wip, cut, fab, names, ledger, cutSizes, sheets, orders, slips] = await Promise.all([
     fetchAll('pommys_production_wip', 'id,batch_code,model_name,total_pieces,current_status,assigned_tailor,created_at').catch(() => [] as any[]),
     fetchAll('pommys_cutting_batches', 'batch_code,product_model,total_pieces,created_at,size_pieces_json,selected_fabrics_json').catch(() => [] as any[]),
-    fetchAll('pommys_fabric_stock', 'id,item_name,design_no,color,available_meters,rate_per_meter,created_at').catch(() => [] as any[]),
+    fetchAll('pommys_fabric_stock', 'id,bill_id,item_name,design_no,color,available_meters,rate_per_meter,created_at').catch(() => [] as any[]),
     loadBatchNames().catch(() => ({} as Record<string, string>)), loadSizeLedger().catch(() => ({})), loadCutSizes().catch(() => ({})),
     loadCostSheets().catch(() => ({} as Record<string, CostSheet>)), loadOrders().catch(() => []), loadSlips().catch(() => [])
   ]);
@@ -80,13 +83,22 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   }));
   const orderNeed = new Map<string, number>(); openLines.forEach(x => { if (x.it) { const k = `${x.it.key}|${x.z}`; orderNeed.set(k, (orderNeed.get(k) || 0) + x.q); } });
 
+  // pace: pieces leaving the godown on Packing Slips (bills + showroom sends) in the last salesWindow days, per working day
+  const pace = new Map<string, number>();
+  const workPerDay = CFG.workDays / 30;
+  (slips as any[]).filter(s => (s.kind === 'Bill' || s.kind === 'Showroom') && daysSince(String(s.date || '')) <= CFG.salesWindow).forEach(s => (s.lines || []).forEach((l: any) => {
+    const it = itemOfName(nameFor(names, String(l.batch || '')) || ''); if (!it) return;
+    const k = `${it.key}|${normSize(l.size)}`; pace.set(k, (pace.get(k) || 0) + num(l.qty));
+  }));
+  pace.forEach((v, k) => pace.set(k, v / Math.max(1, CFG.salesWindow * workPerDay)));
+
   // 1) cutting plan – running / new own items
   const cuts: CutItem[] = [];
   d.items.filter(it => it.kind === 'prod' && it.status !== 'close' && hasSizes(it)).forEach(it => {
     const core = coreSizes(it); const w = wipOf.get(it.key) || {};
     Object.keys(w).forEach(z => { if (it.sizes[z]) core.add(z); });
     const shopsCarrying = d.shops.filter(sh => Object.values(it.sizes).some(c => (c.shops[sh] || 0) > 0));
-    const sizes = Array.from(new Set([...core, ...Array.from(orderNeed.keys()).filter(k => k.startsWith(it.key + '|')).map(k => k.slice(it.key.length + 1))])).filter(z => z !== NO_SIZE).sort(sortSizes);
+    const sizes = Array.from(new Set([...core, ...Array.from(pace.keys()).filter(k => k.startsWith(it.key + '|')).map(k => k.slice(it.key.length + 1)), ...Array.from(orderNeed.keys()).filter(k => k.startsWith(it.key + '|')).map(k => k.slice(it.key.length + 1))])).filter(z => z !== NO_SIZE).sort(sortSizes);
     const lines: CutLine[] = sizes.map(z => {
       const c = it.sizes[z] || { godown: {}, shops: {}, price: 0, mrp: 0 };
       const target = shopsCarrying.reduce((a, sh) => a + Math.min(CFG.maxSend, usual(it, sh) || CFG.donorKeep), 0) + CFG.safetyPcs;
@@ -94,15 +106,16 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
       const godownFree = Object.values(c.godown).reduce((a, b) => a + b, 0);
       const have = godownFree + Object.values(c.shops).reduce((a, b) => a + b, 0);
       const inWip = w[z] || 0;
-      return { size: z, target, orders: ord, have, wip: inWip, cut: roundUp(target + ord - have - inWip, CFG.cutLot) };
+      const rate = pace.get(`${it.key}|${z}`) || 0;
+      return { size: z, target, orders: ord, have, wip: inWip, rate, cut: roundUp(Math.max(0, target + ord - have - inWip) + rate * CFG.workDays, CFG.cutLot), m2: roundUp(rate * CFG.workDays, CFG.cutLot) };
     });
-    const total = lines.reduce((a, l) => a + l.cut, 0);
-    if (!total) return;
+    const total = lines.reduce((a, l) => a + l.cut, 0), m2 = lines.reduce((a, l) => a + l.m2, 0);
+    if (!total && !m2) return;
     const sh = sheetOf(it);
     const consOf = (z: string) => { const s = sh?.sizes?.find(x => normSize(x.size) === z); return num(s?.consumption) || num(sh?.consumption); };
-    const meters = lines.reduce((a, l) => a + l.cut * consOf(l.size), 0);
+    const meters = lines.reduce((a, l) => a + l.cut * consOf(l.size), 0), meters2 = lines.reduce((a, l) => a + l.m2 * consOf(l.size), 0);
     const ordersShort = lines.some(l => l.orders > 0 && l.orders > l.have);
-    cuts.push({ it, lines: lines.filter(l => l.cut > 0), total, waits: total < CFG.minBatch && !ordersShort, fabric: fabricOf.get(it.key) || '', meters, noSheet: !sh, urgent: ordersShort });
+    cuts.push({ it, lines: lines.filter(l => l.cut > 0 || l.m2 > 0), total, m2, meters2, waits: total < CFG.minBatch && !ordersShort, fabric: fabricOf.get(it.key) || '', meters, noSheet: !sh, urgent: ordersShort, week: 0 });
   });
   cuts.sort((a, b) => Number(b.urgent) - Number(a.urgent) || Number(a.waits) - Number(b.waits) || b.total - a.total);
 
@@ -110,12 +123,38 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   const fneed = new Map<string, FabricNeed>();
   const stockOf = (fname: string) => (fab as any[]).filter(f => fabName(f) === fname).reduce((a, f) => a + num(f.available_meters), 0);
   const rateOf = (fname: string) => { const r = (fab as any[]).filter(f => fabName(f) === fname && num(f.rate_per_meter) > 0).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]; return r ? num(r.rate_per_meter) : 0; };
-  cuts.filter(c => !c.waits && c.meters > 0).forEach(c => {
+  cuts.filter(c => (!c.waits && c.meters > 0) || c.meters2 > 0).forEach(c => {
     const key = c.fabric || tr(`${c.it.model} துணி (எந்தத் துணி என்று பதிவில்லை)`, `${c.it.model} fabric (not recorded)`);
-    const f: FabricNeed = fneed.get(key) || { fabric: key, need: 0, stock: c.fabric ? stockOf(c.fabric) : 0, buy: 0, rate: c.fabric ? rateOf(c.fabric) : (num(sheetOf(c.it)?.clothRate) || 0), cost: 0, items: [] };
-    f.need += c.meters; f.items.push(c.it.name); fneed.set(key, f);
+    const f: FabricNeed = fneed.get(key) || { supplier: '', fabric: key, need: 0, stock: c.fabric ? stockOf(c.fabric) : 0, buy: 0, rate: c.fabric ? rateOf(c.fabric) : (num(sheetOf(c.it)?.clothRate) || 0), cost: 0, items: [], need2: 0, buy2: 0, cost2: 0 };
+    if (!c.waits) f.need += c.meters; f.need2 += c.meters2; f.items.push(c.it.name); fneed.set(key, f);
   });
-  const fabrics = Array.from(fneed.values()).map(f => { const buy = Math.max(0, f.need - f.stock); return { ...f, buy, cost: buy * f.rate }; }).sort((a, b) => b.cost - a.cost || b.buy - a.buy);
+  const roll = (m: number) => (m <= 0 ? 0 : CFG.rollM > 0 ? Math.ceil(m / CFG.rollM) * CFG.rollM : Math.ceil(m));
+  const billOf = new Map((bills as any[]).map(b => [String(b.id), b]));
+  const supplierOf = (fname: string) => { const r = (fab as any[]).filter(f => fabName(f) === fname && f.bill_id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]; const b = r ? billOf.get(String(r.bill_id)) : undefined; return b ? `${b.supplier_name}${b.supplier_place ? ` (${b.supplier_place})` : ''}` : ''; };
+  const fabrics = Array.from(fneed.values()).map(f => {
+    const buy = roll(f.need - f.stock);                                  // month 1: need − what is in stock
+    const left = Math.max(0, f.stock + buy - f.need);                    // stock (incl. rounding) left over after month 1
+    const buy2 = roll(f.need2 - left);
+    return { ...f, supplier: supplierOf(f.fabric) || tr('சப்ளையர் பதிவில்லை', 'supplier not recorded'), buy, cost: buy * f.rate, buy2, cost2: buy2 * f.rate };
+  }).sort((a, b) => b.cost + b.cost2 - a.cost - a.cost2 || b.buy - a.buy);
+
+  // 2b) trims (buttons, labels, covers …): Cost Sheet lines that carry a "qty per piece" × pieces to cut, less Store Room stock
+  const tneed = new Map<string, TrimNeed>(); const noTrimQty = new Set<string>();
+  const trimRow = (n: string) => (trimsRows as any[]).find(t => norm(t.item_name) === norm(n));
+  cuts.forEach(c => {
+    const sh = sheetOf(c.it); if (!sh) return;
+    const m1 = c.waits ? 0 : c.total, m2p = c.m2;
+    const withQty = sh.lines.filter(l => num(l.perPc) > 0);
+    if (!withQty.length && sh.lines.some(l => l.stage === 'Stitching' || l.stage === 'Packing')) noTrimQty.add(c.it.name);
+    withQty.forEach(l => {
+      const k = norm(l.name); const row = trimRow(l.name);
+      const t: TrimNeed = tneed.get(k) || { name: row?.item_name || l.name, unit: row?.unit || '', need: 0, stock: num(row?.qty), buy: 0, need2: 0, buy2: 0, unitPrice: num(l.rate) / num(l.perPc), cost: 0, cost2: 0, inStore: !!row, items: [] };
+      t.need += m1 * num(l.perPc); t.need2 += m2p * num(l.perPc); if (!t.items.includes(c.it.name)) t.items.push(c.it.name); tneed.set(k, t);
+    });
+  });
+  const trims = Array.from(tneed.values()).map(t => { const buy = Math.max(0, Math.ceil(t.need - t.stock)); const left = Math.max(0, t.stock + buy - t.need); const buy2 = Math.max(0, Math.ceil(t.need2 - left)); return { ...t, buy, buy2, cost: buy * t.unitPrice, cost2: buy2 * t.unitPrice }; }).sort((a, b) => b.cost + b.cost2 - a.cost - a.cost2);
+  // money that can come in from the confirmed closing lots (lot price)
+  const lotInflow = d.items.filter(it => it.status === 'close' && it.chosen).reduce((a, it) => a + Object.values(it.sizes).reduce((x, c) => x + (Object.values(c.godown).reduce((p, q) => p + q, 0) + Object.values(c.shops).reduce((p, q) => p + q, 0)) * (c.price ? lotPrice(c.price) : 0), 0), 0);
 
   // 3) fabric already in stock to use first (oldest first)
   const avgCons = (names2: string[]) => { const its = names2.map(n => d.items.find(i => i.name === n)).filter(Boolean) as PlanItem[]; const cs = its.map(i => num(sheetOf(i)?.consumption)).filter(x => x > 0); return cs.length ? cs.reduce((a, b) => a + b, 0) / cs.length : 0; };
@@ -134,6 +173,9 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   const recent = (cut as any[]).filter(c => daysSince(String(c.created_at || '')) <= 60);
   const perDay = recent.length ? recent.reduce((a, c) => a + num(c.total_pieces), 0) / 60 : 0;
   const planPcs = cuts.filter(c => !c.waits).reduce((a, c) => a + c.total, 0);
+  // week-wise schedule for month 1: ⚡ orders first, then biggest; a week holds what the unit cuts in 6 working days
+  const weekCap = perDay > 0 ? perDay * 6 : Math.max(1, planPcs / 4);
+  let run = 0; cuts.filter(c => !c.waits).forEach(c => { c.week = Math.min(4, Math.floor(run / weekCap) + 1); run += c.total; });
 
   // 6) when each open order line can be ready: free godown stock (oldest order first) → in production → must be cut
   const pool = new Map<string, number>(); const wpool = new Map<string, number>();
@@ -150,5 +192,9 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
     wpool.set(k, 0); return { ...base, state: 'cut' as const, note: tr(`${g + wv} மட்டுமே உள்ளது — ${x.q - g - wv} வெட்ட வேண்டும் (வெட்டும் திட்டத்தில் சேர்க்கப்பட்டது)`, `only ${g + wv} — ${x.q - g - wv} to cut (in the cutting plan)`) };
   });
 
-  return { cuts, fabrics, idle, stuck, orders: ordersOut, perDay, planPcs, days: perDay > 0 ? Math.ceil(planPcs / perDay) : null, noSheet: Array.from(new Set(cuts.filter(c => c.noSheet && !c.waits).map(c => c.it.name))) };
+  // the two planning months (working days → calendar days) and the last day to place each fabric order
+  const addDays = (n: number) => { const x = new Date(todayStr() + 'T00:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; }; // local date, never UTC
+  const cal = Math.round(CFG.workDays / workPerDay);
+  const month: MonthInfo = { m1From: todayStr(), m1To: addDays(cal - 1), m2From: addDays(cal), m2To: addDays(2 * cal - 1), order1: todayStr(), order2: addDays(Math.max(0, cal - CFG.leadDays)) };
+  return { month, trims, lotInflow, noTrimQty: Array.from(noTrimQty), cuts, fabrics, idle, stuck, orders: ordersOut, perDay, planPcs, days: perDay > 0 ? Math.ceil(planPcs / perDay) : null, noSheet: Array.from(new Set(cuts.filter(c => c.noSheet && !c.waits).map(c => c.it.name))) };
 }

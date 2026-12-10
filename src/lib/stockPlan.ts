@@ -33,8 +33,12 @@ export interface PlanCfg {
   minBatch: number;     // production: an item needing fewer pieces than this waits (not worth a cutting)
   stuckDays: number;    // production: a batch in one stage longer than this is "stuck"
   minShopMove: number;  // showroom → showroom: a pair moving fewer pieces than this is dropped (not worth the courier)
+  workDays: number;     // working days in a month (plans are made for month 1 and month 2)
+  leadDays: number;     // fabric: days from order to delivery
+  rollM: number;        // fabric: buy in rolls of this many meters (0 = exact meters)
+  salesWindow: number;  // days of Packing-Slip outflow used to work out the daily pace
 }
-export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: false, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10 };
+export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: false, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10, workDays: 26, leadDays: 7, rollM: 0, salesWindow: 60 };
 export const CFG: PlanCfg = { ...DEFAULT_CFG };
 const CFG_PATH = 'catalog/plan/settings.json';
 export let LOT_PCT = CFG.lotPct;          // lot price = this % of the selling price

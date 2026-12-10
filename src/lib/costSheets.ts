@@ -9,7 +9,7 @@ import { tr } from './i18n';
 export type CostStage = 'Cutting' | 'Stitching' | 'QC Check' | 'Packing' | 'Overhead';
 export const COST_STAGES: CostStage[] = ['Cutting', 'Stitching', 'QC Check', 'Packing', 'Overhead'];
 /** sizeRates: optional per-size rate that replaces the base rate (e.g. bigger size needs more stitching) */
-export interface CostLine { name: string; stage: CostStage; rate: number; sizeRates?: Record<string, number> }
+export interface CostLine { name: string; stage: CostStage; rate: number; sizeRates?: Record<string, number>; /** trims: how many of this item one piece uses (buttons 4, label 1, thread 0.05 cone…) – used for the trims purchase plan */ perPc?: number }
 /** one size of a model: its own meter consumption and the company-fixed Price / MRP for that size */
 export interface SizeCost { size: string; consumption: number; companyPrice?: number; companyMrp?: number }
 export interface CostSheet {
