@@ -148,6 +148,11 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
     return { q, live: new Set(live) };
   };
   const F1 = fill('need1'), F2 = fill('need2');
+  // an item without a Cost Sheet: use the average fabric per piece (and fabric rate) of the same model's Cost Sheets (e.g. every Nighty) — shown as ≈
+  const avgBy = new Map<string, { c: number; r: number; n: number; nr: number }>();
+  d.items.filter(it => it.kind === 'prod').forEach(it => { const sh = sheetOf(it); const c = num(sh?.consumption); if (!sh || !c) return; const k = norm(it.model); const a = avgBy.get(k) || { c: 0, r: 0, n: 0, nr: 0 }; a.c += c; a.n++; if (num(sh.clothRate) > 0) { a.r += num(sh.clothRate); a.nr++; } avgBy.set(k, a); });
+  const allA = Array.from(avgBy.values()).reduce((x, a) => ({ c: x.c + a.c, r: x.r + a.r, n: x.n + a.n, nr: x.nr + a.nr }), { c: 0, r: 0, n: 0, nr: 0 });
+  const estOf = (it: PlanItem) => { const a = avgBy.get(norm(it.model)) || allA; return { cons: a.n ? a.c / a.n : 0, rate: a.nr ? a.r / a.nr : 0 }; };
   const cuts: CutItem[] = [];
   rowsA.forEach((r, i) => {
     r.lines.forEach((l, j) => { l.cut = F1.live.has(i) ? F1.q[i][j] : 0; l.m2 = F2.live.has(i) ? F2.q[i][j] : 0; l.r = splitRounds(l.cut, R1, r.ordFirst[j]); l.r2 = splitRounds(l.m2, R2); });
@@ -155,7 +160,8 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
     const needOnly = Math.round(r.need1.reduce((a, x) => a + x, 0));
     if (!total && !m2 && !needOnly) return;
     const it = r.it; const sh = sheetOf(it);
-    const consOf = (z: string) => { const s2 = sh?.sizes?.find(x => normSize(x.size) === z); return num(s2?.consumption) || num(sh?.consumption); };
+    const est = sh ? null : estOf(it);
+    const consOf = (z: string) => { if (est) return est.cons; const s2 = sh?.sizes?.find(x => normSize(x.size) === z); return num(s2?.consumption) || num(sh?.consumption); };
     const meters = r.lines.reduce((a, l) => a + l.cut * consOf(l.size), 0), meters2 = r.lines.reduce((a, l) => a + l.m2 * consOf(l.size), 0);
     cuts.push({ it, lines: r.lines.filter(l => l.cut > 0 || l.m2 > 0), total, m2, meters2, waits: total === 0, fabric: fabricOf.get(it.key) || '', meters, noSheet: !sh, urgent: r.urgent, needPcs: needOnly, rounds: [0, 1, 2].map(k => r.lines.reduce((a, l) => a + l.r[k], 0)), rounds2: [0, 1, 2].map(k => r.lines.reduce((a, l) => a + l.r2[k], 0)) });
   });
@@ -168,7 +174,7 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   const rateOf = (fname: string) => { const r = (fab as any[]).filter(f => fabName(f) === fname && num(f.rate_per_meter) > 0).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]; return r ? num(r.rate_per_meter) : 0; };
   cuts.filter(c => (!c.waits && c.meters > 0) || c.meters2 > 0).forEach(c => {
     const key = c.fabric || tr(`${c.it.model} துணி (எந்தத் துணி என்று பதிவில்லை)`, `${c.it.model} fabric (not recorded)`);
-    const f: FabricNeed = fneed.get(key) || { supplier: '', fabric: key, need: 0, stock: c.fabric ? stockOf(c.fabric) : 0, buy: 0, rate: c.fabric ? rateOf(c.fabric) : (num(sheetOf(c.it)?.clothRate) || 0), cost: 0, items: [], need2: 0, buy2: 0, cost2: 0 };
+    const f: FabricNeed = fneed.get(key) || { supplier: '', fabric: key, need: 0, stock: c.fabric ? stockOf(c.fabric) : 0, buy: 0, rate: c.fabric ? rateOf(c.fabric) : (num(sheetOf(c.it)?.clothRate) || estOf(c.it).rate || 0), cost: 0, items: [], need2: 0, buy2: 0, cost2: 0 };
     if (!c.waits) f.need += c.meters; f.need2 += c.meters2; f.items.push(c.it.name); fneed.set(key, f);
   });
   const roll = (m: number) => (m <= 0 ? 0 : CFG.rollM > 0 ? Math.ceil(m / CFG.rollM) * CFG.rollM : Math.ceil(m));

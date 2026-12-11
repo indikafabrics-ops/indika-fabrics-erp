@@ -84,7 +84,7 @@ export default function OrderReports({ user }: { user?: any }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {error && <ErrorBanner message={error} onRetry={load} />}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{tabBtn('DEMAND', tr('🏭 புரொடக்ஷன் தேவை', '🏭 Production Demand'))}{tabBtn('SALESMAN', tr('🧑‍💼 சேல்ஸ்மேன் வாரி ஆர்டர்', '🧑‍💼 Salesman-wise Orders'))}{tabBtn('OUTSTANDING', tr('💰 நிலுவை (பிசி)', '💰 Outstanding (Busy)'))}<button type="button" onClick={load} style={styles.secondaryBtn}>{tr(`🔄 புதுப்பி`, `🔄 Refresh`)}</button></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{tabBtn('DEMAND', tr('🧾 ஆர்டர் vs ரெடி ஸ்டாக்', '🧾 Orders vs ready stock'))}{tabBtn('SALESMAN', tr('🧑‍💼 சேல்ஸ்மேன் வாரி ஆர்டர்', '🧑‍💼 Salesman-wise Orders'))}{tabBtn('OUTSTANDING', tr('💰 நிலுவை (பிசி)', '💰 Outstanding (Busy)'))}<button type="button" onClick={load} style={styles.secondaryBtn}>{tr(`🔄 புதுப்பி`, `🔄 Refresh`)}</button></div>
 
       {tab === 'OUTSTANDING' ? <OutstandingUpload user={user} /> : tab === 'DEMAND' ? (
         <div style={styles.card}>

@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { buildPlan, nextRounds, discOf, saveLotDisc, LOT_DISC, saveStatus, saveCfg, coreSizes, hasSizes, CFG, DEFAULT_CFG, type PlanCfg, sizeList, sizeTotal, godownTotal, shopTotal, lotPrice, markdownFor, dmy, OLD_DAYS, LOT_PCT, type PlanData, type PlanItem, type Status, type Kind } from '../lib/stockPlan';
 import { NO_SIZE, sortSizes } from '../lib/sizeLedger';
-import { money, pcs } from '../lib/helpers';
+import { pcs } from '../lib/helpers';
+import { buildProdPlan, type ProdPlan } from '../lib/prodPlan';
+const money = (n: number) => pcs(Math.round(n));
 import { errMsg } from '../lib/supabase';
 import { logAction } from '../lib/audit';
 import ShareBar from '../components/ShareBar';
 import ProductionPlanTab from './ProductionPlanTab';
+import MisTab from './MisTab';
 import { TableWrap, EmptyRow, Loading, notify, styles } from '../components/ui';
 import type { Cell } from '../lib/share';
 import { tr } from '../lib/i18n';
 
-type Tab = 'send' | 'today' | 'prod' | 'status' | 'lot' | 'sizes' | 'age' | 'refill' | 'new';
+type Tab = 'send' | 'today' | 'prod' | 'status' | 'lot' | 'sizes' | 'age' | 'refill' | 'new' | 'mis';
 const ST: Record<Status, { t: () => string; c: string; bg: string }> = {
   run: { t: () => tr('🟢 தொடர்வது', '🟢 Running'), c: '#166534', bg: '#dcfce7' },
   new: { t: () => tr('🆕 புதியது', '🆕 New'), c: '#1e40af', bg: '#dbeafe' },
@@ -28,7 +31,8 @@ const badge = (st: Status) => <span style={{ background: ST[st].bg, color: ST[st
 export default function StockPlanner() {
   const [d, setD] = useState<PlanData | null>(null);
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState<Tab>('send');
+  const [tab, setTab] = useState<Tab>('today');
+  const [pp, setPp] = useState<ProdPlan | null>(null); const [ppErr, setPpErr] = useState('');
   const [sender, setSender] = useState('');
   const [more, setMore] = useState(false);
   const [q, setQ] = useState('');
@@ -44,6 +48,7 @@ export default function StockPlanner() {
     try { const x = await buildPlan(); buildTransfers(x.items, x.shops, x.asOn, x.today); setD(x); } catch (e: any) { setErr(errMsg(e)); }
   };
   useEffect(() => { void load(); }, []);
+  useEffect(() => { if (!d) return; let alive = true; setPp(null); setPpErr(''); buildProdPlan(d).then(x => { if (alive) setPp(x); }).catch(e => { if (alive) setPpErr(errMsg(e)); }); return () => { alive = false; }; }, [d]);
 
   const shown = useMemo(() => {
     if (!d) return [] as PlanItem[];
@@ -78,18 +83,20 @@ export default function StockPlanner() {
 
   return (
     <div style={styles.card}>
-      <div style={{ background: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 13, color: '#134e4a' }}>
-        <b>{tr('🧭 ஸ்டாக் திட்டம் — கட்டம் 1', '🧭 Stock Plan — phase 1')}</b> • <b style={{ color: '#4338ca' }}>🚚 {tr(`அடுத்த டெஸ்பாட்ச்: ${nextRounds(3).map(r => `${dmy(r.date)} (${r.pct}%)`).join(', ')}`, `Next dispatches: ${nextRounds(3).map(r => `${dmy(r.date)} (${r.pct}%)`).join(', ')}`)}</b> • {tr(`${pcs(d.items.length)} item • கோடவுன் + ${d.shops.length} ஷோரூம்`, `${pcs(d.items.length)} items • Godown + ${d.shops.length} showrooms`)} • {tr(`பழையது: உற்பத்தி ${OLD_DAYS.prod} நாள், வாங்கியது ${OLD_DAYS.trade} நாள் • Lot: நீங்கள் உறுதி செய்தவை மட்டும், தள்ளுபடி நீங்கள் போட்டது (இயல்பு ${100 - LOT_PCT}%)`, `Old: own ${OLD_DAYS.prod} days, trading ${OLD_DAYS.trade} days • Lot: only what you confirm, at the discount you set (default ${100 - LOT_PCT}%)`)}
+      <div style={{ background: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: 10, padding: '8px 12px', marginBottom: 10, fontSize: 14, color: '#134e4a', display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+        <b>{tr('🧭 ஸ்டாக் திட்டம்', '🧭 Stock Plan')}</b>
+        <span>🚚 {tr('அடுத்த டெஸ்பாட்ச்:', 'Next dispatch:')} <b style={{ color: '#4338ca' }}>{nextRounds(1).map(r => `${dmy(r.date)} (${r.pct}%)`)[0]}</b></span>
+        <span style={{ fontSize: 12, color: '#475569' }}>{tr('ஷோரூம் Busy ஸ்டாக்:', 'Showroom Busy stock:')} {(() => { const ds = Object.values(d.asOn).filter(Boolean).sort(); return ds.length ? dmy(ds[0]) : '-'; })()}{PLAN.stale.length ? <b style={{ color: '#b91c1c' }}> ⚠️ {tr(`${PLAN.stale.length} பழையது`, `${PLAN.stale.length} old`)}</b> : null}</span>
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-        {tabBtn('send', tr('📤 அனுப்ப வேண்டியவை (இடம் வாரி)', '📤 What to send (by place)'))}
-        {tabBtn('today', tr('🎯 இன்றைய வேலைகள்', '🎯 Today\u2019s jobs'))}
-        {tabBtn('prod', tr('🏭 உற்பத்தித் திட்டம்', '🏭 Production plan'))}
-        {tabBtn('status', tr('📋 ஒவ்வொரு item-க்கும் முடிவு', '📋 Decide per item'))}
+        {tabBtn('today', tr('🎯 இன்று என்ன செய்வது', '🎯 What to do today'))}
+        {tabBtn('send', tr('📤 அனுப்ப (இடம் வாரி)', '📤 Send (by place)'))}
+        {tabBtn('prod', tr('🏭 உற்பத்தி', '🏭 Production'))}
         {tabBtn('lot', tr(`📦 Lot விற்பனை (${d.items.filter(it => it.status === 'close' && it.chosen).length})`, `📦 Lot sale (${d.items.filter(it => it.status === 'close' && it.chosen).length})`))}
+        {tabBtn('status', tr('📋 item முடிவு', '📋 Item decisions'))}
+        {tabBtn('mis', tr('📈 மாத அறிக்கை', '📈 Monthly MIS'))}
         <button type="button" onClick={() => setMore(v => !v)} style={{ ...styles.secondaryBtn, background: 'transparent', color: '#475569' }}>{more ? tr('மேலும் ▴', 'More ▴') : tr('மேலும் ▾', 'More ▾')}</button>
-        {(more || ['sizes', 'age', 'refill', 'new'].includes(tab)) && <>
-          {tabBtn('refill', tr('🔁 எல்லா இடமாற்றமும்', '🔁 All transfers'))}
+        {(more || ['sizes', 'age', 'new'].includes(tab)) && <>
           {tabBtn('sizes', tr('🧩 இல்லாத சைஸ்', '🧩 Size gaps'))}
           {tabBtn('age', tr('⏳ பழைய ஸ்டாக்', '⏳ Old stock'))}
           {tabBtn('new', tr(`🆕 புதிய item (${counts('new')})`, `🆕 New items (${counts('new')})`))}
@@ -100,14 +107,15 @@ export default function StockPlanner() {
       <Guide tab={tab} />
       {showCfg && <CfgPanel onSaved={() => { setShowCfg(false); void load(); }} />}
       {tab === 'send' && <SendTab d={d} sender={sender} setSender={setSender} />}
-      {tab === 'prod' && <ProductionPlanTab d={d} />}
-      {tab === 'today' && <TodayTab d={d} openSender={(x: string) => { setSender(x); setTab('send'); }} />}
+      {tab === 'prod' && <ProductionPlanTab d={d} p={pp} err={ppErr} />}
+      {tab === 'today' && <TodayTab d={d} pp={pp} go={setTab} openSender={(x: string) => { setSender(x); setTab('send'); }} />}
       {tab === 'status' && <StatusTab items={shown} shops={d.shops} godowns={d.godowns} asOn={d.asOn} filters={filters} busy={busy} setStatus={setStatus} />}
       {tab === 'lot' && <LotTab busy={busy} setStatus={setStatus} items={d.items} sel={lotSel} setSel={setLotSel} withShops={lotShops} setWithShops={setLotShops} />}
       {tab === 'sizes' && <SizesTab items={shown} filters={filters} />}
       {tab === 'age' && <AgeTab items={shown} filters={filters} />}
       {tab === 'refill' && <RefillTab items={d.items} shops={d.shops} asOn={d.asOn} />}
       {tab === 'new' && <NewTab items={d.items} />}
+      {tab === 'mis' && <MisTab d={d} />}
     </div>
   );
 }
@@ -311,7 +319,8 @@ const GUIDE: Record<Tab, () => [string, string]> = {
   refill: () => [tr('எல்லா இடமாற்றமும் ஒரே பட்டியலில் (எங்கிருந்து → எங்கே).', 'Every transfer in one list (from → to).'), tr('"எங்கிருந்து" / "எங்கே" தேர்ந்து வடிகட்டலாம். வழக்கமாக 📤 பக்கமே போதும்.', 'Filter by From / To. Usually the 📤 page is enough.')],
   sizes: () => [tr('எந்த item-ல் எந்தச் சைஸ் எங்குமே இல்லை / 2-க்குக் குறைவாக உள்ளது.', 'Which item has a size missing everywhere / fewer than 2.'), tr('🟢 item என்றால் வெட்ட / வாங்கத் திட்டமிடுங்கள்; 🔴 item என்றால் நிரப்ப வேண்டாம்.', '🟢 item: plan to cut / buy; 🔴 item: do not refill.')],
   age: () => [tr('நீண்ட நாளாக இருக்கும் ஸ்டாக், தள்ளுபடிப் பரிந்துரையுடன்.', 'Stock that has stayed long, with a markdown suggestion.'), tr('தள்ளுபடி கொடுக்கலாம், அல்லது 📋-ல் 🔴 மூடுவது என்று குறித்து Lot-ஆக விற்கலாம்.', 'Give the markdown, or mark it 🔴 Closing in 📋 and sell as a lot.')],
-  new: () => [tr('புதிதாக வெட்டிய item-கள் எவ்வளவு வேகமாக வெளியே போகின்றன.', 'How fast newly cut items are going out.'), tr('✅ என்றால் மீண்டும் வெட்டுங்கள், 🔴 என்றால் நிறுத்துவதைப் பற்றி யோசியுங்கள்.', '✅: cut again; 🔴: think about stopping.')]
+  new: () => [tr('புதிதாக வெட்டிய item-கள் எவ்வளவு வேகமாக வெளியே போகின்றன.', 'How fast newly cut items are going out.'), tr('✅ என்றால் மீண்டும் வெட்டுங்கள், 🔴 என்றால் நிறுத்துவதைப் பற்றி யோசியுங்கள்.', '✅: cut again; 🔴: think about stopping.')],
+  mis: () => [tr('மாத நிர்வாக அறிக்கைகள் (MIS): உற்பத்தி vs இலக்கு, Sell-through, ABC, ஸ்டாக் வயது, ஷோரூம், துணி வீண், டெஸ்பாட்ச்.', 'Monthly management reports (MIS): production vs target, sell-through, ABC, stock age, showrooms, fabric waste, dispatch.'), tr('ஒவ்வொன்றையும் Print / PDF செய்து மாதக் கூட்டத்தில் பயன்படுத்துங்கள்.', 'Print / PDF each one for the monthly meeting.')]
 };
 function Guide({ tab }: { tab: Tab }) {
   const [what, todo] = GUIDE[tab]();
@@ -436,7 +445,7 @@ function SendTab({ d, sender, setSender }: { d: PlanData; sender: string; setSen
 }
 
 /* ───────────── 🎯 One page: what to do now (all the analysis, final actions only) ───────────── */
-function TodayTab({ d, openSender }: { d: PlanData; openSender: (place: string) => void }) {
+function TodayTab({ d, pp, go, openSender }: { d: PlanData; pp: ProdPlan | null; go: (t: Tab) => void; openSender: (place: string) => void }) {
   const TOP = 10;
   // 1) transfers, grouped FROM → TO (one pick list per sender)
   const pairs = new Map<string, Move[]>();
@@ -446,13 +455,14 @@ function TodayTab({ d, openSender }: { d: PlanData; openSender: (place: string) 
   const backPcs = PLAN.back.reduce((t, m) => t + m.qty, 0), consolPcs = PLAN.consol.reduce((t, m) => t + m.qty, 0);
   // 2) lots
   const lots = d.items.map(it => ({ it, a: actOf(it, '') })).filter(x => x.a.kind === 'lot').sort((x, y) => y.a.value - x.a.value);
-  // 3) cut
-  const cuts = d.items.map(it => ({ it, a: actOf(it, '') })).filter(x => x.a.kind === 'cut').sort((x, y) => y.a.value - x.a.value);
+  // 3) cut — from the production plan: the next dispatch
+  const R0 = pp?.month.rounds[0]; const nextCuts = pp ? pp.cuts.filter(c => c.rounds[0] > 0).sort((a, b) => b.rounds[0] - a.rounds[0]) : [];
+  const cutNow = nextCuts.reduce((a, c) => a + c.rounds[0], 0);
+  const asked = d.items.filter(it => it.status === 'close' && !it.chosen).length;
   // 4) data to fix (else the plan is wrong)
   const noPrice = d.items.reduce((t, it) => t + Object.values(it.sizes).filter(c => !c.price).reduce((a, c) => a + sizeTotal(c), 0), 0);
   const noSize = d.items.reduce((t, it) => t + (it.sizes[NO_SIZE] ? sizeTotal(it.sizes[NO_SIZE]) : 0), 0);
   const noName = d.items.filter(it => it.key.startsWith('M:') && it.godownPcs > 0);
-  const unset = d.items.filter(it => !it.chosen).length;
   const sendPcs = PLAN.moves.reduce((t, m) => t + m.qty, 0), lotVal = lots.reduce((t, x) => t + x.a.value, 0);
 
   const rows: Cell[][] = []; const bold: number[] = [];
@@ -463,15 +473,14 @@ function TodayTab({ d, openSender }: { d: PlanData; openSender: (place: string) 
   if (backPcs) { head(tr(`1அ. கோடவுனுக்குத் திரும்ப (மூடும் item மிச்சம்) — ${pcs(backPcs)} பீஸ்`, `1a. Back to godown (closing leftovers) — ${pcs(backPcs)} pcs`)); PLAN.back.forEach(m => rows.push([`${m.from} → ${m.to}`, `${m.item} ${sz(m.size)}×${m.qty}`, m.qty])); }
   head(tr(`2. Lot-ஆக விற்கவும் — ₹${money(lotVal)}`, `2. Sell as lots — ₹${money(lotVal)}`));
   lots.slice(0, TOP).forEach(x => rows.push([x.it.name, `${pcs(x.a.pcs)} ${tr('பீஸ்', 'pcs')}`, `₹${money(x.a.value)}`]));
-  head(tr(`3. வெட்டவும் (எங்குமே இல்லாத சைஸ்) — ${cuts.length} item`, `3. Cut (sizes missing everywhere) — ${cuts.length} items`));
-  cuts.slice(0, TOP).forEach(x => rows.push([x.it.name, x.a.text.replace(/^✂️ /, ''), `~${pcs(x.a.pcs)} ${tr('பீஸ்', 'pcs')}`]));
+  if (R0) { head(tr(`3. வெட்டவும் — ${dmy(R0.date)} டெஸ்பாட்ச்சுக்கு (${R0.late ? 'இன்றே' : `${dmy(R0.cutBy)}-க்குள்`}) — ${pcs(cutNow)} பீஸ்`, `3. Cut — for the ${dmy(R0.date)} dispatch (${R0.late ? 'today' : `by ${dmy(R0.cutBy)}`}) — ${pcs(cutNow)} pcs`)); nextCuts.slice(0, TOP).forEach(c => rows.push([c.it.name, c.lines.filter(l => l.r[0]).map(l => `${sz(l.size)}×${l.r[0]}`).join('  '), pcs(c.rounds[0])])); }
   head(tr('4. தரவைச் சரிசெய்யவும்', '4. Fix the data'));
-  if (unset) rows.push([tr('நிலை உறுதி செய்யாத item', 'Items with status not confirmed'), tr('📋 நிலை டேபில் "பரிந்துரையை ஏற்று" / மாற்று', 'In 📋 Status: "Accept suggestions" / change'), pcs(unset)]);
+  if (asked) rows.push([tr('மூடலாமா என்று ERP கேட்கும் item', 'Items the ERP asks to close'), tr('📦 Lot பக்கத்தில் ✅ / ❌', '✅ / ❌ in 📦 Lot'), pcs(asked)]);
   if (noPrice) rows.push([tr('விற்பனை விலை இல்லாத பீஸ்', 'Pieces without a selling price'), tr('Ready Stock → ✏️ Edit-ல் ரேட் போடவும் (Lot விலை கணக்கிட)', 'Enter the rate in Ready Stock → ✏️ Edit (for lot prices)'), pcs(noPrice)]);
   if (noSize) rows.push([tr('சைஸ் தெரியாத பீஸ் ("—")', 'Pieces with no size ("—")'), tr('Ready Stock → ✏️ Edit-ல் சைஸ் போடவும்', 'Enter the size in Ready Stock → ✏️ Edit'), pcs(noSize)]);
   if (noName.length) rows.push([tr('Local Name இல்லாத கோடவுன் item', 'Godown items without a Local Name'), noName.slice(0, 6).map(it => it.name).join(', '), pcs(noName.length)]);
 
-  const box = (n: string, t: string, v: string, c: string, bg: string) => <div style={{ background: bg, borderRadius: 12, padding: '12px 16px', flex: '1 1 200px' }}><div style={{ fontSize: 13, color: c, fontWeight: 700 }}>{n} {t}</div><div style={{ fontSize: 24, fontWeight: 800, color: c }}>{v}</div></div>;
+  const box = (n: string, t: string, v: string, c: string, bg: string, to: Tab, sub = '') => <button type="button" onClick={() => go(to)} style={{ background: bg, border: 'none', borderRadius: 12, padding: '12px 16px', flex: '1 1 200px', textAlign: 'left', cursor: 'pointer' }}><div style={{ fontSize: 13, color: c, fontWeight: 700 }}>{n} {t}</div><div style={{ fontSize: 24, fontWeight: 800, color: c }}>{v}</div>{sub && <div style={{ fontSize: 12, color: c }}>{sub}</div>}<div style={{ fontSize: 11, color: '#64748b' }}>{tr('திறக்க அழுத்தவும் ›', 'Press to open ›')}</div></button>;
   const section = (n: string, title: string, c: string, body: ReactNode) => <div style={{ border: `2px solid ${c}`, borderRadius: 12, padding: 12, marginBottom: 12 }}><div style={{ fontWeight: 800, color: c, marginBottom: 6, fontSize: 15 }}>{n} {title}</div>{body}</div>;
   const line = (k: string, a: ReactNode, b: ReactNode) => <div key={k} style={{ display: 'flex', gap: 10, justifyContent: 'space-between', padding: '5px 0', borderTop: '1px dashed #e2e8f0', fontSize: 13 }}><span>{a}</span><b style={{ whiteSpace: 'nowrap' }}>{b}</b></div>;
 
@@ -479,10 +488,10 @@ function TodayTab({ d, openSender }: { d: PlanData; openSender: (place: string) 
     <div>
       {PLAN.stale.length > 0 && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: '8px 12px', marginBottom: 10, fontSize: 13, color: '#991b1b' }}>⚠️ {tr(`இந்த ஷோரூம்களின் Busy ஸ்டாக் ${CFG.staleDays} நாளுக்கு மேல் பழையது — அவற்றிலிருந்து இடமாற்றம் பரிந்துரைக்கப்படவில்லை. இன்றைய Busy ஸ்டாக்கை upload செய்யவும்:`, `Busy stock of these showrooms is older than ${CFG.staleDays} days — no transfers are taken from them. Upload today\u2019s Busy stock:`)} <b>{PLAN.stale.map(x => `${x} (${dmy(d.asOn[x])})`).join(', ')}</b></div>}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-        {box('1', tr('இடமாற்றம்', 'Transfers'), `${pcs(sendPcs)} ${tr('பீஸ்', 'pcs')}`, '#1d4ed8', '#dbeafe')}
-        {box('2', tr('Lot-ஆக விற்க', 'Sell as lots'), `₹${money(lotVal)}`, '#991b1b', '#fee2e2')}
-        {box('3', tr('வெட்ட வேண்டிய item', 'Items to cut'), pcs(cuts.length), '#b45309', '#fef3c7')}
-        {box('4', tr('தரவுச் சரிசெய்தல்', 'Data to fix'), pcs([unset, noPrice, noSize, noName.length].filter(Boolean).length), '#334155', '#e2e8f0')}
+        {box('1', tr('அனுப்ப', 'Send'), `${pcs(sendPcs)} ${tr('பீஸ்', 'pcs')}`, '#1d4ed8', '#dbeafe', 'send', tr(`${senders().length} இடத்திலிருந்து`, `from ${senders().length} places`))}
+        {box('2', tr('Lot-ஆக விற்க', 'Sell as lots'), lots.length ? `₹${money(lotVal)}` : `${pcs(asked)} ${tr('முடிவு?', 'to decide')}`, '#991b1b', '#fee2e2', 'lot', lots.length ? tr(`${lots.length} item`, `${lots.length} items`) : tr('ERP கேட்கிறது — நீங்கள் முடிவு செய்யுங்கள்', 'the ERP asks — you decide'))}
+        {box('3', tr('வெட்ட', 'Cut'), pp ? `${pcs(cutNow)} ${tr('பீஸ்', 'pcs')}` : '…', '#b45309', '#fef3c7', 'prod', R0 ? tr(`${dmy(R0.date)} டெஸ்பாட்ச் • ${R0.late ? 'இன்றே' : `${dmy(R0.cutBy)}-க்குள்`}`, `${dmy(R0.date)} dispatch • ${R0.late ? 'today' : `by ${dmy(R0.cutBy)}`}`) : '')}
+        {box('4', tr('தரவுச் சரிசெய்தல்', 'Data to fix'), pcs([asked, noPrice, noSize, noName.length].filter(Boolean).length), '#334155', '#e2e8f0', 'today')}
       </div>
       <div style={{ marginBottom: 10 }}><ShareBar doc={{ title: tr(`இன்று செய்ய வேண்டியவை — ${dmy(d.today)}`, `To do today — ${dmy(d.today)}`), headers: [tr('என்ன', 'What'), tr('விவரம்', 'Details'), tr('அளவு', 'Qty / ₹')], rows, boldRows: bold }} /></div>
       {section('1.', tr('இடமாற்றம் — எங்கிருந்து எங்கே (முதலில் கோடவுன், இல்லையென்றால் அதிகம் உள்ள ஷோரூமிலிருந்து)', 'Transfers — from where to where (godown first, else from a showroom with surplus)'), '#1d4ed8',
@@ -496,10 +505,10 @@ function TodayTab({ d, openSender }: { d: PlanData; openSender: (place: string) 
         Array.from(new Set(PLAN.back.map(m => m.from))).map(sh => { const ms = PLAN.back.filter(m => m.from === sh); return line('b' + sh, <><b>{sh} → {tr('கோடவுன்', 'Godown')}</b> — {ms.slice(0, 6).map(m => `${m.item} ${sz(m.size)}×${m.qty}`).join(' • ')}{ms.length > 6 ? ` … +${ms.length - 6}` : ''}</>, `${pcs(ms.reduce((t, m) => t + m.qty, 0))} ${tr('பீஸ்', 'pcs')}`); }))}
       {section('2.', tr(`Lot-ஆக விற்கவும் — மூடும் item, மதிப்பு அதிகம் முதலில் (முதல் ${TOP})`, `Sell as lots — closing items, highest value first (top ${TOP})`), '#991b1b',
         lots.length === 0 ? <div style={{ fontSize: 13, color: '#64748b' }}>{tr('மூடும் item இல்லை — 📋 நிலை டேபில் குறிக்கவும்.', 'No closing items — mark them in 📋 Status.')}</div> : lots.slice(0, TOP).map(x => line(x.it.key, <><b>{x.it.name}</b> · {pcs(x.a.pcs)} {tr('பீஸ்', 'pcs')}</>, `₹${money(x.a.value)}`)))}
-      {section('3.', tr(`வெட்டவும் — தொடரும் உற்பத்தி item, எங்குமே இல்லாத சைஸ் (முதல் ${TOP})`, `Cut — running own items, sizes missing everywhere (top ${TOP})`), '#b45309',
-        cuts.length === 0 ? <div style={{ fontSize: 13, color: '#64748b' }}>{tr('வெட்ட வேண்டியது இல்லை.', 'Nothing to cut.')}</div> : cuts.slice(0, TOP).map(x => line(x.it.key, <><b>{x.it.name}</b> — {x.a.text.replace(/^✂️ /, '')}</>, `~${pcs(x.a.pcs)} ${tr('பீஸ்', 'pcs')}`)))}
+      {section('3.', R0 ? tr(`வெட்டவும் — ${dmy(R0.date)} டெஸ்பாட்ச்சுக்கு (${R0.pct}%), ${R0.late ? 'இன்றே' : `${dmy(R0.cutBy)}-க்குள்`} — அதிகம் முதலில் (முதல் ${TOP})`, `Cut — for the ${dmy(R0.date)} dispatch (${R0.pct}%), ${R0.late ? 'today' : `by ${dmy(R0.cutBy)}`} — biggest first (top ${TOP})`) : tr('வெட்டவும்', 'Cut'), '#b45309',
+        !pp ? <Loading /> : nextCuts.length === 0 ? <div style={{ fontSize: 13, color: '#64748b' }}>{tr('வெட்ட வேண்டியது இல்லை.', 'Nothing to cut.')}</div> : <>{nextCuts.slice(0, TOP).map(c => line(c.it.key, <><b>{c.it.name}</b>{c.urgent ? ' ⚡' : ''} — {c.lines.filter(l => l.r[0]).map(l => `${sz(l.size)}×${l.r[0]}`).join('  ')}</>, `${pcs(c.rounds[0])} ${tr('பீஸ்', 'pcs')}`))}<button type="button" onClick={() => go('prod')} style={{ ...styles.secondaryBtn, marginTop: 6, fontSize: 12 }}>{tr('முழு உற்பத்தித் திட்டம் ›', 'Full production plan ›')}</button></>)}
       {section('4.', tr('தரவைச் சரிசெய்யவும் — இல்லையென்றால் மேலே உள்ள திட்டம் தவறாகும்', 'Fix the data — otherwise the plan above goes wrong'), '#334155', <>
-        {unset > 0 && line('u', tr(`${pcs(unset)} item-க்கு நிலை உறுதி செய்யப்படவில்லை → 📋 நிலை டேபில் "✅ பரிந்துரையை ஏற்று" அல்லது மாற்று`, `${pcs(unset)} items have no confirmed status → 📋 Status: "✅ Accept suggestions" or change`), '')}
+        {asked > 0 && line('u', <button type="button" onClick={() => go('lot')} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: '#1d4ed8', textDecoration: 'underline', fontSize: 13 }}>{tr(`${pcs(asked)} item-ஐ மூடலாமா என்று ERP கேட்கிறது → 📦 Lot பக்கத்தில் ✅ / ❌`, `The ERP asks whether to close ${pcs(asked)} items → ✅ / ❌ in 📦 Lot`)}</button>, pcs(asked))}
         {noPrice > 0 && line('p', tr('விற்பனை விலை இல்லாத பீஸ் → Ready Stock → ✏️ Edit-ல் ரேட்', 'Pieces without a selling price → rate in Ready Stock → ✏️ Edit'), pcs(noPrice))}
         {noSize > 0 && line('s', tr('சைஸ் தெரியாத ("—") பீஸ் → Ready Stock → ✏️ Edit-ல் சைஸ்', 'Pieces with no size ("—") → size in Ready Stock → ✏️ Edit'), pcs(noSize))}
         {noName.length > 0 && line('n', <>{tr('Local Name இல்லாத கோடவுன் item → Ready Stock-ல் ✏️', 'Godown items without a Local Name → ✏️ in Ready Stock')}: {noName.slice(0, 6).map(it => it.name).join(', ')}{noName.length > 6 ? ' …' : ''}</>, pcs(noName.length))}

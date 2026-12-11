@@ -54,6 +54,13 @@ export default function DashboardHome({ onNavigate, allowedMenus }: { onNavigate
         </div>
       )}
 
+      {can('stockplan') && (
+        <button type="button" onClick={() => onNavigate('stockplan')} style={{ ...styles.card, borderTop: '4px solid #0f766e', textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
+          <span style={{ fontSize: 28 }}>🧭</span>
+          <span style={{ flex: 1 }}><b style={{ fontSize: 16, color: '#0f766e' }}>{tr('இன்று என்ன செய்வது? → ஸ்டாக் திட்டம்', 'What to do today? → Stock Plan')}</b><br /><span style={{ fontSize: 13, color: '#475569' }}>{tr('அனுப்ப • வெட்ட (டெஸ்பாட்ச் வாரி) • Lot • தரவுச் சரிசெய்தல் — ஒரே பக்கத்தில்', 'Send • Cut (by dispatch) • Lots • Data fixes — on one page')}</span></span>
+        </button>
+      )}
+
       {/* ---------------- REPORT ---------------- */}
       <div style={{ ...styles.card, borderTop: '4px solid #0ea5e9', display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`📊 அறிக்கை`, `📊 Report`)}</h4>

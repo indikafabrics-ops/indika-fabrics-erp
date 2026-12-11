@@ -23,7 +23,7 @@ const sizeOf = (t: any) => { const m = String(t.size_details || '').match(/Size\
 const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', '3XL', '4XL', '5XL', '6XL'];
 const sizeRank = (s: string) => { const i = SIZE_ORDER.indexOf(s.toUpperCase()); return i < 0 ? 99 : i; };
 
-export default function GrowthAnalysis({ data, calcBatch }: Props) {
+export default function GrowthAnalysis({ data, calcBatch, onPlan }: Props & { onPlan?: () => void }) {
   const [days, setDays] = useState('30');
   const [lowMargin, setLowMargin] = useState('25');
   const [stuckDays, setStuckDays] = useState('7');
@@ -185,19 +185,9 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
       const ch = soldPrev > 0 ? ((soldNow - soldPrev) / soldPrev) * 100 : 0;
       plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr(`கடந்த ${D} நாள் விற்பனை ${pc(soldNow)} பீஸ் (முந்தைய ${D} நாளை விட ${soldPrev > 0 ? (ch >= 0 ? '+' : '') + ch.toFixed(0) + '%' : 'ஒப்பிட முடியவில்லை'}).`, `Sales in the last ${D} days: ${pc(soldNow)} pcs (${soldPrev > 0 ? (ch >= 0 ? '+' : '') + ch.toFixed(0) + '% vs the previous ' + D + ' days' : 'no earlier period to compare'}).`) });
     }
-    if (makeMore.length) plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr(`🔥 நன்றாக விற்கும், ஸ்டாக் 20 நாளுக்குள் தீரும்: ${names(makeMore)} — இவற்றை உடனே அதிகம் வெட்டுங்கள்.`, `🔥 Selling well and stock lasts under 20 days: ${names(makeMore)} — cut more of these now.`) });
     if (noSales) plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr('ℹ️ ERP-ல் விற்பனைப் பதிவு எதுவும் இல்லை (விற்பனை Busy-யில் நடக்கிறது). அதனால் விற்பனை, முடங்கிய ஸ்டாக், ஷோரூம், லாப அட்டவணைகள் காலியாகத் தெரியும் — Busy விற்பனை அறிக்கையை ஏற்றினால் இவை இயங்கும்.', 'ℹ️ No sales are recorded in the ERP (sales happen in Busy), so the sales, dead-stock, showroom and profit tables stay empty until a Busy sales report is imported.') });
-    if (dead.length) plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr(`🐌 60 நாளாக விற்காத ஸ்டாக் ${pc(deadPcs)} பீஸ் (காஸ்ட் ≈ ₹${money(deadValue)}) முடங்கியுள்ளது — தள்ளுபடி / வேறு கடைக்கு மாற்றம் / காம்போ செய்யுங்கள்.`, `🐌 ${pc(deadPcs)} pcs (cost ≈ ₹${money(deadValue)}) have not sold for 60 days — discount, move to a better shop, or bundle.`) });
-    const lowSize = sizeRows.filter(s => s.sp >= 8 && s.gap < -8);
-    const overSize = sizeRows.filter(s => s.tp >= 8 && s.gap > 8);
-    if (lowSize.length) plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr(`📏 சைஸ் ${lowSize.map(s => s.s).join(', ')} விற்பனை அதிகம், ஷோரூம் ஸ்டாக் குறைவு — இந்த சைஸ்களை அதிகம் அனுப்பவும் / வெட்டவும்.`, `📏 Sizes ${lowSize.map(s => s.s).join(', ')} sell more than the stock held — send / cut more of these.`) });
-    if (overSize.length) plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr(`📏 சைஸ் ${overSize.map(s => s.s).join(', ')} தேவைக்கு மேல் குவிந்துள்ளது — புதிதாக வெட்டுவதைக் குறையுங்கள்.`, `📏 Sizes ${overSize.map(s => s.s).join(', ')} are piling up beyond demand — cut fewer of these.`) });
     const weak = shops.filter(s => shopAvg > 0 && s.now < shopAvg * 0.5);
     if (weak.length) plan2.push({ area: tr('விற்பனை', 'Sales'), text: tr(`🏬 சராசரியில் பாதிக்கும் குறைவாக விற்கும் கடைகள்: ${weak.slice(0, 4).map(s => s.name).join(', ')} — அங்கே விற்கும் மாடல்களை மாற்றிப் பாருங்கள்.`, `🏬 Shops selling under half of the average: ${weak.slice(0, 4).map(s => s.name).join(', ')} — rotate in the fast-selling models.`) });
-    const over = plan.filter(p => p.cover > 120 && p.sold > 0 && p.cut > 0);
-    if (over.length) plan2.push({ area: tr('புரொடக்ஷன்', 'Production'), text: tr(`⏸️ ஸ்டாக் 120 நாளுக்கு மேல் உள்ள மாடல்கள் (இன்னும் வெட்டப்படுகின்றன): ${over.slice(0, 4).map(p => p.model).join(', ')} — வெட்டுவதை நிறுத்தவும்.`, `⏸️ Models with over 120 days of stock still being cut: ${over.slice(0, 4).map(p => p.model).join(', ')} — pause cutting.`) });
-    const need = plan.filter(p => p.need30 > 0).slice(0, 4);
-    if (need.length) plan2.push({ area: tr('புரொடக்ஷன்', 'Production'), text: tr(`🧵 அடுத்த 30 நாள் தேவைக்கு: ${need.map(p => `${p.model} +${p.need30}`).join(', ')} பீஸ் வெட்ட வேண்டும்.`, `🧵 To cover the next 30 days cut about: ${need.map(p => `${p.model} +${p.need30}`).join(', ')} pcs.`) });
     if (yields.length > 1) { const w = yields[yields.length - 1]; plan2.push({ area: tr('புரொடக்ஷன்', 'Production'), text: tr(`✂️ துணிப் பயன்பாடு: "${w.model}" 100 மீட்டருக்கு ${w.y100.toFixed(0)} பீஸ் மட்டுமே (சிறந்தது "${yields[0].model}" ${bestY.toFixed(0)}). மார்க்கர் / அளவை சீராக்குங்கள்.`, `✂️ Fabric yield: "${w.model}" gives only ${w.y100.toFixed(0)} pcs per 100 m (best: "${yields[0].model}" ${bestY.toFixed(0)}). Tighten the marker / measurements.`) }); }
     if (stuckPcs > 0) plan2.push({ area: tr('புரொடக்ஷன்', 'Production'), text: tr(`⏱️ ${sd} நாளுக்கு மேல் தேங்கிய புரொடக்ஷன் ${pc(stuckPcs)} பீஸ் — அதை முதலில் முடியுங்கள்.`, `⏱️ ${pc(stuckPcs)} pcs have been stuck in production for over ${sd} days — clear these first.`) });
     if (lateTailors.length) plan2.push({ area: tr('புரொடக்ஷன்', 'Production'), text: tr(`🧑‍🏭 ${sd} நாளுக்கு மேல் திரும்பாத வேலை: ${lateTailors.slice(0, 4).map(t => `${t.name} (${pc(t.stuck)})`).join(', ')}.`, `🧑‍🏭 Work out with tailors for over ${sd} days: ${lateTailors.slice(0, 4).map(t => `${t.name} (${pc(t.stuck)})`).join(', ')}.`) });
@@ -245,6 +235,7 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
       </div>
 
       {secTitle(tr('✅ செய்ய வேண்டியவை (தானாகக் கணக்கிடப்பட்டவை)', '✅ What to do (auto-generated)'), '#0f172a')}
+      <div style={{ background: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: 10, padding: '8px 12px', marginBottom: 8, fontSize: 13, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>🧭 <span>{tr('என்ன வெட்டுவது, எதை எங்கே அனுப்புவது, எதை Lot ஆக்குவது — இவை எல்லாம் ஒரே இடத்தில்: ஸ்டாக் திட்டம். இந்தப் பக்கம் விற்பனை / லாபப் போக்கை மட்டும் காட்டும்.', 'What to cut, what to send where, what to lot — all in one place: Stock Plan. This page shows sales / profit trends only.')}</span>{onPlan && <button type="button" onClick={onPlan} style={{ ...styles.secondaryBtn, padding: '4px 10px' }}>{tr('🧭 ஸ்டாக் திட்டம் திற', '🧭 Open Stock Plan')}</button>}</div>
       {R.plan2.length === 0 ? <div style={{ color: '#64748b', fontSize: 13 }}>{tr('பரிந்துரைக்கத் தேவையான தரவு இன்னும் இல்லை (விற்பனை / கட்டிங் பதிவுகள் வேண்டும்).', 'Not enough data yet to recommend anything (sales / cutting records are needed).')}</div> :
         <div style={{ display: 'grid', gap: 6 }}>{R.plan2.map((p, i) => (
           <div key={i} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderLeft: `4px solid ${p.area === tr('லாபம்', 'Profit') ? '#059669' : p.area === tr('புரொடக்ஷன்', 'Production') ? '#7c3aed' : '#2563eb'}`, borderRadius: 8, padding: '8px 10px', fontSize: 13 }}><b>{p.area}</b> — {p.text}</div>
@@ -265,15 +256,9 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
         <tbody>{R.top.length === 0 ? <EmptyRow cols={8} text={tr('இந்தக் காலத்தில் விற்பனை பதிவு இல்லை.', 'No sales recorded in this period.')} /> : R.top.slice(0, 12).map(x => (
           <tr key={x.k} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{x.model}</td><td style={styles.td}>{x.design}</td><td style={styles.td}>{pc(x.sold)}</td><td style={styles.td}>{x.perDay.toFixed(1)}</td><td style={styles.td}>{pc(x.stock)}</td>
             <td style={{ ...styles.td, color: covColor(x.cover), fontWeight: 'bold' }}>{cov(x.cover)}</td><td style={styles.td}>{x.price > 0 ? `₹ ${money(x.margin)}` : '-'}</td>
-            <td style={styles.td}>{x.cover < 20 ? tr('🔥 அதிகம் வெட்டு', '🔥 Cut more') : x.cover > 120 ? tr('⏸️ நிறுத்து', '⏸️ Pause') : tr('✅ சரி', '✅ OK')}</td></tr>))}</tbody>
+            <td style={styles.td}>{x.cover < 20 ? tr('🔥 விரைவில் தீரும்', '🔥 Running out') : x.cover > 120 ? tr('🐢 அதிக ஸ்டாக்', '🐢 Too much stock') : tr('✅ சரி', '✅ OK')}</td></tr>))}</tbody>
       </TableWrap>
 
-      <div style={{ fontWeight: 700, margin: '14px 0 6px' }}>{tr('🐌 60 நாளாக விற்காதவை (முடங்கிய ஸ்டாக்)', '🐌 Not sold for 60 days (dead stock)')}</div>
-      <TableWrap minWidth={560}>
-        <thead><tr style={head('#991b1b')}>{[tr('மாடல்', 'Model'), tr('டிசைன்', 'Design'), tr('ஸ்டாக்', 'Stock'), tr('கடைசி விற்பனை', 'Last sale'), tr('காஸ்ட் மதிப்பு ₹', 'Cost value ₹')].map(th)}</tr></thead>
-        <tbody>{R.dead.length === 0 ? <EmptyRow cols={5} text={R.noSales ? tr('விற்பனைத் தரவு இல்லாததால் கணக்கிட முடியாது.', 'Cannot be worked out without sales data.') : tr('முடங்கிய ஸ்டாக் இல்லை 👍', 'No dead stock 👍')} /> : R.dead.slice(0, 12).map(x => (
-          <tr key={x.k} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{x.model}</td><td style={styles.td}>{x.design}</td><td style={styles.td}>{pc(x.stock)}</td><td style={styles.td}>{x.last || tr('விற்றதே இல்லை', 'never')}</td><td style={styles.td}>{x.cost > 0 ? money(x.stock * x.cost) : '-'}</td></tr>))}</tbody>
-      </TableWrap>
 
       <div style={{ fontWeight: 700, margin: '14px 0 6px' }}>{tr('📏 சைஸ் வாரி: விற்பனை vs ஷோரூம் ஸ்டாக்', '📏 Size-wise: sales vs showroom stock')}</div>
       <TableWrap minWidth={560}>
@@ -291,12 +276,6 @@ export default function GrowthAnalysis({ data, calcBatch }: Props) {
       </TableWrap>
 
       {secTitle(tr('🏭 2. புரொடக்ஷனை மேம்படுத்த', '🏭 2. Improve PRODUCTION'), '#7c3aed')}
-      <div style={{ fontWeight: 700, margin: '4px 0 6px' }}>{tr('🧵 மாடல் வாரி: எவ்வளவு வெட்ட வேண்டும்', '🧵 Model-wise: how much to cut')}</div>
-      <TableWrap minWidth={700}>
-        <thead><tr style={head('#6d28d9')}>{[tr('மாடல்', 'Model'), tr('வெட்டியது', 'Cut'), tr('விற்றது', 'Sold'), tr('ஸ்டாக் + புரொடக்ஷன்', 'Stock + WIP'), tr('போதும்', 'Cover'), tr('அடுத்த 30 நாள் வெட்ட', 'Cut for next 30 days')].map(th)}</tr></thead>
-        <tbody>{R.plan.length === 0 ? <EmptyRow cols={6} text={tr('தரவு இல்லை.', 'No data.')} /> : R.plan.slice(0, 15).map(p => (
-          <tr key={p.model} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{p.model}</td><td style={styles.td}>{pc(p.cut)}</td><td style={styles.td}>{pc(p.sold)}</td><td style={styles.td}>{pc(p.stock + p.wip)}</td><td style={{ ...styles.td, color: covColor(p.cover), fontWeight: 'bold' }}>{cov(p.cover)}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{p.need30 > 0 ? `+${p.need30}` : '0'}</td></tr>))}</tbody>
-      </TableWrap>
 
       <div style={{ fontWeight: 700, margin: '14px 0 6px' }}>{tr('✂️ துணிப் பயன்பாடு: 100 மீட்டருக்கு எத்தனை பீஸ்', '✂️ Fabric yield: pieces per 100 m')}</div>
       <TableWrap minWidth={560}>

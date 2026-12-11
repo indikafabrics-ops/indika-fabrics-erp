@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { buildProdPlan, type ProdPlan } from '../lib/prodPlan';
+import { useState, type ReactNode } from 'react';
+import { type ProdPlan } from '../lib/prodPlan';
 import { CFG, dmy, type PlanData } from '../lib/stockPlan';
 import { NO_SIZE } from '../lib/sizeLedger';
-import { money, pcs } from '../lib/helpers';
-import { errMsg } from '../lib/supabase';
+import { pcs } from '../lib/helpers';
+const money = (n: number) => pcs(Math.round(n));
 import ShareBar from '../components/ShareBar';
 import { TableWrap, EmptyRow, Loading, styles } from '../components/ui';
 import type { Cell } from '../lib/share';
@@ -13,13 +13,10 @@ const sz = (s: string) => (s === NO_SIZE ? '—' : s);
 const m2f = (n: number) => (Math.round(n * 10) / 10).toLocaleString('en-IN');
 
 /** 🏭 Production plan: what to cut, what fabric to buy, fabric to use first, stuck batches, speed, order readiness */
-export default function ProductionPlanTab({ d }: { d: PlanData }) {
-  const [p, setP] = useState<ProdPlan | null>(null);
-  const [err, setErr] = useState('');
+export default function ProductionPlanTab({ d, p, err }: { d: PlanData; p: ProdPlan | null; err: string }) {
   const [part, setPart] = useState<'cut' | 'speed' | 'fabric' | 'trims' | 'budget' | 'idle' | 'stuck' | 'orders'>('cut');
   const [sup, setSup] = useState('');
   const [mon, setMon] = useState<1 | 2>(1);
-  useEffect(() => { let alive = true; setP(null); buildProdPlan(d).then(x => { if (alive) setP(x); }).catch(e => { if (alive) setErr(errMsg(e)); }); return () => { alive = false; }; }, [d]);
   if (err) return <div style={{ color: '#b91c1c' }}>⚠️ {err}</div>;
   if (!p) return <Loading />;
 
@@ -67,7 +64,7 @@ export default function ProductionPlanTab({ d }: { d: PlanData }) {
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12, fontSize: 12, color: '#64748b' }}>
         {tr('மேலும்:', 'More:')} {chip(tr('🔘 டிரிம்ஸ்', '🔘 Trims'), 'trims')} {chip(tr('💰 பட்ஜெட்', '💰 Budget'), 'budget')} {chip(tr(`📦 கையிருப்புத் துணி (${p.idle.length})`, `📦 Fabric in stock (${p.idle.length})`), 'idle')} {chip(tr(`⏱️ நின்றவை (${p.stuck.length})`, `⏱️ Stuck (${p.stuck.length})`), 'stuck')} {chip(tr(`🧾 ஆர்டர் (${ready}/${p.orders.length})`, `🧾 Orders (${ready}/${p.orders.length})`), 'orders')}
       </div>
-      {p.noSheet.length > 0 && <div style={{ fontSize: 12, color: '#b45309', marginBottom: 8 }}>⚠️ {tr('Cost Sheet இல்லாத item — துணி அளவு கணக்கிட முடியவில்லை:', 'No Cost Sheet — fabric not worked out for:')} <b>{p.noSheet.join(', ')}</b> {tr('(காஸ்டிங் & விலை நிர்ணயம்-ல் சேர்க்கவும்)', '(add it in Costing & Rate Fixer)')}</div>}
+      {p.noSheet.length > 0 && <details style={{ fontSize: 12, color: '#b45309', marginBottom: 8 }}><summary style={{ cursor: 'pointer' }}>≈ {tr(`${p.noSheet.length} item-க்கு Cost Sheet இல்லை — அதே மாடலின் சராசரித் துணி அளவு / ரேட் பயன்படுத்தப்பட்டது. துல்லியமாக வேண்டுமென்றால் Cost Sheet சேர்க்கவும் (பார்க்க ▸)`, `${p.noSheet.length} items have no Cost Sheet — the same model’s average fabric / rate is used. Add Cost Sheets for exact figures (see ▸)`)}</summary><b>{p.noSheet.join(', ')}</b></details>}
 
       {part === 'cut' && <>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>{[0, 1, 2].map(i => <div key={i} style={{ flex: '1 1 200px', background: RR[i].late ? '#fee2e2' : '#eef2ff', borderRadius: 10, padding: '8px 12px' }}><div style={{ fontWeight: 800, color: '#3730a3' }}>{rHead(i)}</div><div style={{ fontSize: 20, fontWeight: 800 }}>{pcs(rTot(i))} {tr('பீஸ்', 'pcs')}</div><div style={{ fontSize: 12, fontWeight: 700, color: RR[i].late ? '#b91c1c' : '#475569' }}>✂️ {cutTxt(i)}</div></div>)}</div>
@@ -80,7 +77,7 @@ export default function ProductionPlanTab({ d }: { d: PlanData }) {
               <td style={styles.td} title={c.lines.map(l => tr(`${sz(l.size)}: ஷோரூம் + பாதுகாப்பு ${l.target}${l.orders ? ` + ஆர்டர் ${l.orders}` : ''} • இருப்பு ${l.have}${l.wip ? ` + உற்பத்தியில் ${l.wip}` : ''} • நாளுக்கு ${l.rate.toFixed(1)} விற்கிறது`, `${sz(l.size)}: showrooms + safety ${l.target}${l.orders ? ` + orders ${l.orders}` : ''} • have ${l.have}${l.wip ? ` + in production ${l.wip}` : ''} • ${l.rate.toFixed(1)} sold a day`)).join('\n')}><b>{c.it.name}</b>{c.urgent && <span style={{ color: '#b91c1c', fontWeight: 800 }}> ⚡</span>}<div style={{ fontSize: 11, color: '#64748b' }}>{c.it.model} · {c.it.design}</div></td>
               {[0, 1, 2].map(i => <td key={i} style={{ ...styles.td, fontSize: 12 }}>{rq(c)[i] ? <><b style={{ fontSize: 15 }}>{rq(c)[i]}</b><div style={{ color: '#475569' }}>{c.lines.filter(l => lq(l)[i]).map(l => `${sz(l.size)}×${lq(l)[i]}`).join('  ')}</div></> : <span style={{ color: '#cbd5e1' }}>-</span>}</td>)}
               <td style={{ ...styles.td, textAlign: 'right', fontWeight: 800, fontSize: 16 }}>{pcs(two ? c.m2 : c.total)}</td>
-              <td style={{ ...styles.td, fontSize: 12 }}>{(two ? c.meters2 : c.meters) ? <b>{m2f(two ? c.meters2 : c.meters)}</b> : c.noSheet ? <span style={{ color: '#b45309' }}>{tr('Cost Sheet இல்லை', 'no Cost Sheet')}</span> : '-'}<div style={{ color: '#64748b' }}>{c.fabric || tr('துணி பதிவில்லை', 'fabric not recorded')}</div></td>
+              <td style={{ ...styles.td, fontSize: 12 }}>{(two ? c.meters2 : c.meters) ? <b>{m2f(two ? c.meters2 : c.meters)}</b> : '-'}{c.noSheet && (two ? c.meters2 : c.meters) ? <span title={tr('சராசரி அளவு', 'average')} style={{ color: '#b45309' }}> ≈</span> : null}<div style={{ color: '#64748b' }}>{c.fabric || tr('துணி பதிவில்லை', 'fabric not recorded')}</div></td>
             </tr>))}</tbody>
         </TableWrap>
         {!two && wait.length > 0 && <div style={{ marginTop: 10, fontSize: 13, color: '#475569' }}>⏸️ <b>{tr(`இந்த மாதம் வெட்டவில்லை (${CFG.minBatch} பீஸுக்குக் குறைவு / இலக்கு நிரம்பியது):`, `Not cut this month (under ${CFG.minBatch} pcs / target full):`)}</b> {wait.map(c => `${c.it.name} (${c.needPcs})`).join(' • ')}</div>}

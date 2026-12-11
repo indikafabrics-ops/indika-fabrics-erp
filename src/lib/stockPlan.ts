@@ -267,7 +267,7 @@ export const dmy = (d: string) => (d && d.length >= 10 ? `${d.slice(8, 10)}-${d.
 export let LOT_DISC: Record<string, number> = {};
 const DISC_PATH = 'catalog/plan/lot_disc.json';
 export const discOf = (key?: string) => (key && LOT_DISC[key] !== undefined ? LOT_DISC[key] : 100 - LOT_PCT);
-export const lotPrice = (price: number, key?: string) => Math.round(price * (100 - discOf(key))) / 100;
+export const lotPrice = (price: number, key?: string) => Math.round(price * (100 - discOf(key)) / 100); // whole rupees
 export const loadLotDisc = async () => { LOT_DISC = await readJson<number>(DISC_PATH).catch(() => ({} as Record<string, number>)); return LOT_DISC; };
 export const saveLotDisc = (entries: Record<string, number | null>) => withKvRetry(async () => {
   const all = await readJson<any>(DISC_PATH);

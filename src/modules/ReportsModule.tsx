@@ -326,12 +326,11 @@ export default function ReportsModule() {
     <div style={styles.card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '2px solid #e2e8f0', paddingBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {tabBtn('summary', '📊 Stock Summary')}
-          {tabBtn('godown', '📦 Fabric Godown')}
-          {tabBtn('exceptions', '⚠️ End Bits & Damage')}
-          {tabBtn('batch', '✂️ Cutting Batch-wise')}
-          {tabBtn('insights', '📈 Sales & Re-cut')}
-          {tabBtn('history', '📅 Supplier History')}
+          {tabBtn('summary', tr('📊 ஸ்டாக் சுருக்கம்', '📊 Stock Summary'))}
+          {tabBtn('godown', tr('📦 துணி கோடவுன்', '📦 Fabric Godown'))}
+          {tabBtn('exceptions', tr('⚠️ எண்ட் பிட் & சேதம்', '⚠️ End Bits & Damage'))}
+          {tabBtn('batch', tr('✂️ கட்டிங் பேட்ச் வாரி', '✂️ Cutting Batch-wise'))}
+          {tabBtn('history', tr('📅 சப்ளையர் பில்கள்', '📅 Supplier Bills'))}
         </div>
         <button type="button" onClick={() => { setRefreshKey(k => k + 1); load(tab); }} style={styles.secondaryBtn}>{tr(`↻ புதுப்பி`, `↻ Refresh`)}</button>
       </div>

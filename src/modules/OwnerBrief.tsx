@@ -5,7 +5,7 @@ import { loadSlipsAll, type PackingSlip } from '../lib/packingSlip';
 import { loadAlerts, type AlertCard } from '../lib/alerts';
 import { docToText, openWhatsApp, type Cell } from '../lib/share';
 import ShareBar from '../components/ShareBar';
-import { StatCard, TableWrap, EmptyRow, styles } from '../components/ui';
+import { StatCard, TableWrap, styles } from '../components/ui';
 import { tr } from '../lib/i18n';
 
 /**
@@ -15,7 +15,7 @@ import { tr } from '../lib/i18n';
 const ageDays = (d: string) => (d ? Math.max(0, Math.round((new Date(todayStr() + 'T00:00:00').getTime() - new Date(d + 'T00:00:00').getTime()) / 86400000)) : 0);
 const pc = (n: number) => String(Math.round(n));
 
-export default function OwnerBrief({ data }: { data: any }) {
+export default function OwnerBrief({ data, onPlan }: { data: any; onPlan?: () => void }) {
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [slips, setSlips] = useState<PackingSlip[]>([]);
   const [alerts, setAlerts] = useState<AlertCard[]>([]);
@@ -73,7 +73,6 @@ export default function OwnerBrief({ data }: { data: any }) {
   ];
   const doc = { title: tr('முதலாளி தினசரிச் சுருக்கம்', 'Owner Daily Brief'), headers: [tr('விவரம்', 'Item'), tr('நிலை', 'Status')], rows: lines };
   const th = (h: string, i: number) => <th key={i} style={styles.thSub}>{h}</th>;
-  const lowRows = B.lowCard?.doc.rows || [];
 
   if (orders === null) return <div style={{ color: '#64748b' }}>{tr('ஏற்றுகிறது…', 'Loading…')}</div>;
   return (
@@ -93,18 +92,7 @@ export default function OwnerBrief({ data }: { data: any }) {
         <tbody>{lines.map((l, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{l[0]}</td><td style={styles.td}>{l[1]}</td></tr>)}</tbody>
       </TableWrap>
 
-      <div style={{ fontWeight: 700, margin: '18px 0 6px' }}>{tr('✂️ இந்த வாரம் வெட்ட / தயாரிக்க வேண்டியவை', '✂️ To cut / make this week')}</div>
-      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 6 }}>{tr('1) ஆர்டர் செய்தது ரெடி ஸ்டாக்கை விட அதிகமான டிசைன்கள். 2) முழுத் தொடர் இருந்தும் ஒரு சைஸ் தீரப்போகும் டிசைன்கள்.', '1) Designs ordered above the ready stock. 2) Designs with a full run but one size nearly gone.')}</div>
-      <TableWrap minWidth={520}>
-        <thead><tr style={{ background: '#b45309', color: 'white' }}>{[tr('மாடல்', 'Model'), tr('டிசைன்', 'Design'), tr('ஆர்டர் நிலுவை', 'Open orders'), tr('ரெடி', 'Ready'), tr('வெட்ட வேண்டியது (குறைந்தது)', 'To make (at least)')].map(th)}</tr></thead>
-        <tbody>{B.orderShort.length === 0 ? <EmptyRow cols={5} text={tr('எல்லா திறந்த ஆர்டருக்கும் ரெடி ஸ்டாக் உள்ளது 👍', 'Every open order is covered by ready stock 👍')} /> : B.orderShort.slice(0, 15).map(d => <tr key={`${d.model}|${d.design}`} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={{ ...styles.td, fontWeight: 'bold' }}>{d.model}</td><td style={styles.td}>{d.design}</td><td style={styles.td}>{pc(d.pending)}</td><td style={styles.td}>{pc(d.ready)}</td><td style={{ ...styles.td, fontWeight: 'bold', color: '#b91c1c' }}>{pc(d.short)}</td></tr>)}</tbody>
-      </TableWrap>
-      <div style={{ height: 10 }} />
-      <TableWrap minWidth={520}>
-        <thead><tr style={{ background: '#0e7490', color: 'white' }}>{(B.lowCard?.doc.headers || ['Model', 'Design', 'Low sizes', 'All sizes', 'Total']).map(th)}</tr></thead>
-        <tbody>{lowRows.length === 0 ? <EmptyRow cols={5} text={tr('சைஸ் தீரும் டிசைன் இல்லை 👍', 'No design is running out of a size 👍')} /> : lowRows.slice(0, 20).map((r, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0' }}>{r.map((c, j) => <td key={j} style={j < 2 ? { ...styles.td, fontWeight: 'bold' } : styles.td}>{c}</td>)}</tr>)}</tbody>
-      </TableWrap>
-      {lowRows.length > 20 && <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>{tr(`மேலும் ${lowRows.length - 20} உள்ளன (🚨 எச்சரிக்கை tab-ல் முழுப் பட்டியல்).`, `${lowRows.length - 20} more (full list in the 🚨 Alerts tab).`)}</div>}
+      <div style={{ background: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: 10, padding: '10px 12px', marginTop: 16, fontSize: 13, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>✂️ <span>{tr('என்ன வெட்டுவது (டெஸ்பாட்ச் வாரி), எதை அனுப்புவது, Lot — ஸ்டாக் திட்டத்தில் மட்டும் (எண்கள் ஒரே கணக்கில் வர).', 'What to cut (by dispatch), what to send, lots — only in the Stock Plan (so the numbers come from one calculation).')}</span>{onPlan && <button type="button" onClick={onPlan} style={{ ...styles.secondaryBtn, padding: '4px 10px' }}>{tr('🧭 ஸ்டாக் திட்டம் திற', '🧭 Open Stock Plan')}</button>}</div>
     </div>
   );
 }
