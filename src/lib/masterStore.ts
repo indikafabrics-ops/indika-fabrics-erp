@@ -37,7 +37,16 @@ export async function withKvRetry<T>(fn: () => Promise<T>, tries = 4): Promise<T
   }
 }
 
+const jsonInflight = new Map<string, { p: Promise<any>; n: number }>();
+/** several parts of a page reading the same file at the same moment share one network trip; when shared, every caller gets its own copy (safe to change) */
 export async function readJson<T>(path: string): Promise<Record<string, T>> {
+  const running = jsonInflight.get(path);
+  if (running) { running.n++; return JSON.parse(JSON.stringify(await running.p)); }
+  const job = { p: readJsonNow<T>(path), n: 1 };
+  jsonInflight.set(path, job);
+  try { const o = await job.p; return job.n > 1 ? JSON.parse(JSON.stringify(o)) : o; } finally { jsonInflight.delete(path); }
+}
+async function readJsonNow<T>(path: string): Promise<Record<string, T>> {
   try {
     const kv = await kvRead(path);
     if (kv) {

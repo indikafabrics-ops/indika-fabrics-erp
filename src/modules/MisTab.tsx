@@ -54,7 +54,7 @@ export default function MisTab({ d }: { d: PlanData }) {
     outWin(win).forEach((v, k) => outBy.set(k, v));
 
     // 2) sell-through + weeks of cover
-    const sell = d.items.map(it => { const out = outBy.get(it.key) || 0; const st = it.total + out > 0 ? (out / (it.total + out)) * 100 : 0; const perWeek = (out / win) * 7; return { it, out, stock: it.total, st, weeks: perWeek > 0 ? it.total / perWeek : Infinity }; }).filter(x => x.out > 0 || x.stock > 0);
+    const sell = d.items.map(it => { const out = outBy.get(it.key) || 0; const g = it.godownPcs; const st = g + out > 0 ? (out / (g + out)) * 100 : 0; const perWeek = (out / win) * 7; return { it, out, stock: g, st, weeks: perWeek > 0 ? g / perWeek : Infinity }; }).filter(x => x.out > 0 || x.stock > 0);
 
     // 3) ABC on the value that left the godown (last 90 days)
     const out90 = outWin(90);
@@ -67,15 +67,16 @@ export default function MisTab({ d }: { d: PlanData }) {
     // 4) stock age buckets (pieces whose cutting date is known; showroom / opening stock age unknown)
     const B = [{ t: '0-30', lo: 0, hi: 30 }, { t: '31-60', lo: 31, hi: 60 }, { t: '61-90', lo: 61, hi: 90 }, { t: '91-180', lo: 91, hi: 180 }, { t: '180+', lo: 181, hi: 99999 }];
     const age = B.map(b => ({ ...b, pcs: 0, v: 0 })); const unknown = { pcs: 0, v: 0 };
-    d.items.forEach(it => { const p = priceOf(it); it.parts.forEach(x => { if (x.age === null) { unknown.pcs += x.pcs; unknown.v += x.pcs * p; return; } const b = age.find(a => x.age! >= a.lo && x.age! <= a.hi)!; b.pcs += x.pcs; b.v += x.pcs * p; }); });
+    d.items.forEach(it => { const p = priceOf(it); it.parts.forEach(x => { if (x.age === null || !x.known) { unknown.pcs += x.pcs; unknown.v += x.pcs * p; return; } const b = age.find(a => x.age! >= a.lo && x.age! <= a.hi)!; b.pcs += x.pcs; b.v += x.pcs * p; }); });
 
     // 5) showrooms: stock held vs pieces sent to them
-    const sentTo = new Map<string, number>(); raw.slips.filter(s => s.kind === 'Showroom' && daysAgo(s.date) < win).forEach(s => sentTo.set(norm(s.party), (sentTo.get(norm(s.party)) || 0) + s.lines.reduce((a, l) => a + num(l.qty), 0)));
+    const sentTo = new Map<string, number>(); raw.slips.filter(s => s.kind === 'Showroom' && daysAgo(s.date) < win).forEach(s => { const p = norm(s.party); const sh = d.shops.find(x => { const n = norm(x); return n === p || p.includes(n) || n.includes(p); }) || s.party; sentTo.set(norm(sh), (sentTo.get(norm(sh)) || 0) + s.lines.reduce((a, l) => a + num(l.qty), 0)); });
+    const showSlips = raw.slips.filter(s => s.kind === 'Showroom').length;
     const shops = d.shops.map(sh => { const stock = d.items.reduce((a, it) => a + Object.values(it.sizes).reduce((x, c) => x + (c.shops[sh] || 0), 0), 0); const value = d.items.reduce((a, it) => a + Object.values(it.sizes).reduce((x, c) => x + (c.shops[sh] || 0) * c.price, 0), 0); const sent = sentTo.get(norm(sh)) || 0; return { sh, stock, value, sent, weeks: sent > 0 ? stock / ((sent / win) * 7) : Infinity, asOn: d.asOn[sh] || '' }; }).sort((a, b) => b.value - a.value);
 
     // 6) fabric: actual meters per piece (cutting) vs the Cost Sheet
     const S = raw.sheets; const fy = new Map<string, { name: string; m: number; p: number; sheet: number; rate: number }>();
-    raw.cut.forEach(c => { const fabs: any[] = Array.isArray(c.selected_fabrics_json) ? c.selected_fabrics_json : []; const m = fabs.reduce((a, f) => a + num(f.issueMeters), 0); const p = num(c.total_pieces); if (m <= 0 || p <= 0) return; const name = nameFor(raw.names, String(c.batch_code)) || String(c.product_model || '-'); const sh = S[modelKey(name)] || S[modelKey(String(c.product_model || ''))]; const v = fy.get(name) || { name, m: 0, p: 0, sheet: num(sh?.consumption), rate: num(sh?.clothRate) }; v.m += m; v.p += p; fy.set(name, v); });
+    raw.cut.forEach(c => { const fabs: any[] = Array.isArray(c.selected_fabrics_json) ? c.selected_fabrics_json : []; const m = fabs.reduce((a, f) => a + num(f.issueMeters), 0); const p = num(c.total_pieces); if (m <= 0 || p <= 0) return; const it = itemOfBatch(String(c.batch_code)); const name = it?.name || nameFor(raw.names, String(c.batch_code)) || String(c.product_model || '-'); const sh = S[modelKey(name)] || (it ? S[modelKey(`${it.design} ${it.model}`)] || S[modelKey(it.model)] : undefined) || S[modelKey(String(c.product_model || ''))]; const v = fy.get(name) || { name, m: 0, p: 0, sheet: num(sh?.consumption), rate: num(sh?.clothRate) }; v.m += m; v.p += p; fy.set(name, v); });
     const fabric = Array.from(fy.values()).map(v => { const act = v.m / v.p; const extra = v.sheet > 0 ? (act - v.sheet) * v.p : 0; return { ...v, act, varPct: v.sheet > 0 ? ((act - v.sheet) / v.sheet) * 100 : null, extra, loss: extra * v.rate }; }).sort((a, b) => b.loss - a.loss);
 
     // 7) dispatch: pieces sent to showrooms in each window ending on a dispatch day (this and last month)
@@ -86,7 +87,7 @@ export default function MisTab({ d }: { d: PlanData }) {
     disp.forEach(x => { const mt = disp.filter(y => y.e.slice(0, 7) === x.e.slice(0, 7)).reduce((a, y) => a + y.q, 0); x.share = mt ? (x.q / mt) * 100 : 0; });
     const dispTot = disp.reduce((a, x) => a + x.q, 0);
 
-    return { cutPcs, workedDays, leftDays, daily: Array.from(daily.entries()).sort(), byModel: Array.from(byModel.entries()).sort((a, b) => b[1] - a[1]), sell, abc, abcSum, totV, noMove, age, unknown, shops, fabric, disp, dispTot };
+    return { showSlips, cutPcs, workedDays, leftDays, daily: Array.from(daily.entries()).sort(), byModel: Array.from(byModel.entries()).sort((a, b) => b[1] - a[1]), sell, abc, abcSum, totV, noMove, age, unknown, shops, fabric, disp, dispTot };
   }, [raw, d, win]);
 
   if (err) return <div style={{ color: '#b91c1c' }}>⚠️ {err}</div>;
@@ -119,7 +120,7 @@ export default function MisTab({ d }: { d: PlanData }) {
 
       {part === 'sell' && <>
         {note(<>{winSel} — {tr('Sell-through % = போன பீஸ் ÷ (போனது + இருப்பது). "போதும் வாரம்" = இப்போதைய ஸ்டாக் இந்த வேகத்தில் எத்தனை வாரம் தாங்கும். "போனது" = கோடவுனிலிருந்து Packing Slip-ல் வெளியேறியது (பில் + ஷோரூம்); ஷோரூம் கடை விற்பனை ERP-ல் இல்லை.', 'Sell-through % = pieces out ÷ (out + on hand). "Weeks of cover" = how long today’s stock lasts at this pace. "Out" = left the godown on Packing Slips (bills + showroom); showroom till sales are not in the ERP.')}</>)}
-        {(['fast', 'slow'] as const).map(kind => { const xs = kind === 'fast' ? R.sell.filter(x => x.out > 0).sort((a, b) => a.weeks - b.weeks).slice(0, 25) : R.sell.filter(x => x.stock > 20).sort((a, b) => b.weeks - a.weeks || b.stock - a.stock).slice(0, 25); const H = [tr('Item', 'Item'), tr('போனது', 'Out'), tr('இருப்பு', 'On hand'), 'Sell-through %', tr('போதும் வாரம்', 'Weeks of cover')]; return <div key={kind} style={{ marginBottom: 12 }}>
+        {(['fast', 'slow'] as const).map(kind => { const xs = kind === 'fast' ? R.sell.filter(x => x.out > 0).sort((a, b) => a.weeks - b.weeks).slice(0, 25) : R.sell.filter(x => x.stock > 20).sort((a, b) => b.weeks - a.weeks || b.stock - a.stock).slice(0, 25); const H = [tr('Item', 'Item'), tr('போனது', 'Out'), tr('கோடவுன் இருப்பு', 'Godown stock'), 'Sell-through %', tr('போதும் வாரம்', 'Weeks of cover')]; return <div key={kind} style={{ marginBottom: 12 }}>
           <div style={{ fontWeight: 800, margin: '8px 0 4px', color: kind === 'fast' ? '#b91c1c' : '#475569' }}>{kind === 'fast' ? tr('🔥 வேகமாகப் போகிறவை — விரைவில் தீரும் (முதல் 25)', '🔥 Moving fast — running out soon (top 25)') : tr('🐢 மெதுவாகப் போகிறவை — ஸ்டாக் அதிகம் (முதல் 25)', '🐢 Moving slowly — too much stock (top 25)')}</div>
           <ShareBar doc={{ title: kind === 'fast' ? tr('வேகமாகப் போகிறவை', 'Fast movers') : tr('மெதுவாகப் போகிறவை', 'Slow movers'), headers: H, rows: xs.map(x => [x.it.name, x.out, x.stock, `${x.st.toFixed(0)}%`, wk(x.weeks)]) }} />
           <TableWrap minWidth={620}>{head(H, kind === 'fast' ? '#991b1b' : '#334155')}<tbody>{xs.length === 0 ? <EmptyRow cols={5} text="-" /> : xs.map(x => <tr key={x.it.key} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><b>{x.it.name}</b></td><td style={{ ...styles.td, textAlign: 'right' }}>{pcs(x.out)}</td><td style={{ ...styles.td, textAlign: 'right' }}>{pcs(x.stock)}</td><td style={{ ...styles.td, textAlign: 'right' }}>{x.st.toFixed(0)}%</td><td style={{ ...styles.td, textAlign: 'right', fontWeight: 800, color: x.weeks < 2 ? '#b91c1c' : x.weeks > 26 ? '#475569' : '#166534' }}>{wk(x.weeks)}</td></tr>)}</tbody></TableWrap>
@@ -142,6 +143,7 @@ export default function MisTab({ d }: { d: PlanData }) {
       </>}
 
       {part === 'shops' && <>
+        {R.showSlips === 0 && <div style={{ background: '#fef3c7', borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 8 }}>⚠️ {tr('ஷோரூமுக்கு அனுப்பியது ERP-ல் இன்னும் பதிவாகவில்லை (Packing Slip → "ஷோரூம்" வகையில் ஒன்றும் இல்லை). ஷோரூமுக்கு அனுப்பும்போது Packing Slip போட்டால்தான் இந்த அறிக்கை எண் காட்டும்.', 'Showroom dispatches are not recorded in the ERP yet (no Packing Slip of kind "Showroom"). This report shows numbers once dispatches go out on Packing Slips.')}</div>}
         {note(<>{winSel} — {tr('ஒவ்வொரு ஷோரூமும் வைத்திருக்கும் ஸ்டாக் (Busy) vs அதற்கு நாம் அனுப்பியது. "எத்தனை வாரத்துக்கு" = இப்போதைய ஸ்டாக் ÷ வாரத்துக்கு அனுப்பியது — பெரிய எண் = அங்கே ஸ்டாக் தேங்குகிறது.', 'Stock each showroom holds (Busy) vs what we sent it. "Weeks held" = stock ÷ pieces sent a week — a big number = stock piling up there.')}</>)}
         {(() => { const H = [tr('ஷோரூம்', 'Showroom'), tr('ஸ்டாக் (பீஸ்)', 'Stock (pcs)'), tr('மதிப்பு ₹', 'Value ₹'), tr(`அனுப்பியது (${win} நாள்)`, `Sent (${win} d)`), tr('எத்தனை வாரத்துக்கு', 'Weeks held'), tr('Busy தேதி', 'Busy date')]; return <>
           <ShareBar doc={{ title: tr('ஷோரூம் செயல்திறன்', 'Showroom performance'), headers: H, rows: R.shops.map(s => [s.sh, s.stock, rs(s.value), s.sent, wk(s.weeks), dmy(s.asOn)]) }} />
@@ -158,6 +160,7 @@ export default function MisTab({ d }: { d: PlanData }) {
       </>}
 
       {part === 'dispatch' && <>
+        {R.showSlips === 0 && <div style={{ background: '#fef3c7', borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 8 }}>⚠️ {tr('ஷோரூமுக்கு அனுப்பியது ERP-ல் இன்னும் பதிவாகவில்லை (Packing Slip → "ஷோரூம்" வகையில் ஒன்றும் இல்லை). ஷோரூமுக்கு அனுப்பும்போது Packing Slip போட்டால்தான் இந்த அறிக்கை எண் காட்டும்.', 'Showroom dispatches are not recorded in the ERP yet (no Packing Slip of kind "Showroom"). This report shows numbers once dispatches go out on Packing Slips.')}</div>}
         {note(tr(`ஒவ்வொரு டெஸ்பாட்ச் தேதி (${CFG.r1Day} / ${CFG.r2Day} / ${CFG.r3Day}) வரை ஷோரூம்களுக்கு Packing Slip-ல் போன பீஸ், அதன் பங்கு % vs திட்டமிட்ட %. அடுத்த டெஸ்பாட்ச்: ${dmy(nextRounds(1)[0].date)}.`, `Pieces sent to showrooms on Packing Slips up to each dispatch day (${CFG.r1Day} / ${CFG.r2Day} / ${CFG.r3Day}), their share % vs the planned %. Next dispatch: ${dmy(nextRounds(1)[0].date)}.`))}
         {(() => { const H = [tr('டெஸ்பாட்ச் தேதி வரை', 'Up to dispatch day'), tr('அனுப்பிய பீஸ்', 'Pcs sent'), tr('அந்த மாதத்தில் பங்கு %', 'Share of that month %'), tr('திட்டம் %', 'Plan %')]; return <>
           <ShareBar doc={{ title: tr('டெஸ்பாட்ச் — திட்டம் vs உண்மை', 'Dispatch — plan vs actual'), headers: H, rows: R.disp.map(x => [dmy(x.e), x.q, R.dispTot ? `${x.share.toFixed(0)}%` : '-', `${x.pct}%`]) }} />

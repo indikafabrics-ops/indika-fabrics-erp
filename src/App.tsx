@@ -2,42 +2,43 @@ import ErrorBoundary from './components/ErrorBoundary';
 import OfflineBanner from './components/OfflineBanner';
 import { lockLeftMs, recordFail, recordOk } from './lib/loginGuard';
 import { cacheClearKeepOutbox } from './lib/offlineCache';
-import HelpModule from './modules/HelpModule';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+const HelpModule = lazy(() => import('./modules/HelpModule'));
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { verifyPassword, hashPassword, isHashed } from './lib/password';
 import { getSettings, loadSettings } from './lib/settings';
-import SettingsModule from './modules/SettingsModule';
+const SettingsModule = lazy(() => import('./modules/SettingsModule'));
 import { supabase, POMMYS_LOGO_URL, errMsg } from './lib/supabase';
 import { authSignIn, authSignOut } from './lib/authBridge';
 import { LOGIN_TABS, MENU_ITEMS, ADMIN_ONLY_MENUS, MENU_GROUP, GROUP_TITLE, type MenuGroup, type MenuKey, type UserRole } from './lib/constants';
 import { getEffectiveMenus, normalizeRole } from './lib/helpers';
 import { ToastHost, LangSwitch, notify, styles } from './components/ui';
 import DashboardHome from './modules/DashboardHome';
-import GRNModule from './modules/GRNModule';
-import CuttingModule from './modules/CuttingModule';
-import ProductionModule from './modules/ProductionModule';
-import TradingModule from './modules/TradingModule';
-import StoreRoomModule from './modules/StoreRoomModule';
-import ReadyStockModule from './modules/ReadyStockModule';
-import CatalogModule from './modules/CatalogModule';
+const GRNModule = lazy(() => import('./modules/GRNModule'));
+const CuttingModule = lazy(() => import('./modules/CuttingModule'));
+const ProductionModule = lazy(() => import('./modules/ProductionModule'));
+const TradingModule = lazy(() => import('./modules/TradingModule'));
+const StoreRoomModule = lazy(() => import('./modules/StoreRoomModule'));
+const ReadyStockModule = lazy(() => import('./modules/ReadyStockModule'));
+const CatalogModule = lazy(() => import('./modules/CatalogModule'));
 import { useLang, setLang, tr } from './lib/i18n';
-import CatalogPhotosModule from './modules/CatalogPhotosModule';
-import NetPositionModule from './modules/NetPositionModule';
-import CostingModule from './modules/CostingModule';
-import TailorModule from './modules/TailorModule';
-import ReportsModule from './modules/ReportsModule';
-import SecurityModule from './modules/SecurityModule';
-import RecordsModule from './modules/RecordsModule';
-import ApprovalsModule from './modules/ApprovalsModule';
+const CatalogPhotosModule = lazy(() => import('./modules/CatalogPhotosModule'));
+const NetPositionModule = lazy(() => import('./modules/NetPositionModule'));
+const CostingModule = lazy(() => import('./modules/CostingModule'));
+const TailorModule = lazy(() => import('./modules/TailorModule'));
+const ReportsModule = lazy(() => import('./modules/ReportsModule'));
+const SecurityModule = lazy(() => import('./modules/SecurityModule'));
+const RecordsModule = lazy(() => import('./modules/RecordsModule'));
+const ApprovalsModule = lazy(() => import('./modules/ApprovalsModule'));
 import { setAuditUser, logAction } from './lib/audit';
-import AnalysisModule from './modules/AnalysisModule';
+const AnalysisModule = lazy(() => import('./modules/AnalysisModule'));
 import { pendingCount } from './lib/approvals';
-import YearClosingModule from './modules/YearClosingModule';
-import OrdersModule from './modules/OrdersModule';
-import OrderReports from './modules/OrderReports';
-import StockPlanner from './modules/StockPlanner';
-import MastersModule from './modules/MastersModule';
-import OrderEntryModule from './modules/OrderEntryModule';
+const YearClosingModule = lazy(() => import('./modules/YearClosingModule'));
+const OrdersModule = lazy(() => import('./modules/OrdersModule'));
+const OrderReports = lazy(() => import('./modules/OrderReports'));
+const StockPlanner = lazy(() => import('./modules/StockPlanner'));
+const MastersModule = lazy(() => import('./modules/MastersModule'));
+const DataFixModule = lazy(() => import('./modules/DataFixModule'));
+const OrderEntryModule = lazy(() => import('./modules/OrderEntryModule'));
 import { withShowroom } from './lib/showroomUsers';
 import PublicCatalog, { isPublicCatalogUrl } from './modules/PublicCatalog';
 
@@ -359,6 +360,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'yearclosing': return <YearClosingModule />;
       case 'masters': return <MastersModule user={user} />;
       case 'orderreports': return <OrderReports user={user} />;
+      case 'datafix': return <DataFixModule onNavigate={select} />;
       case 'stockplan': return role === 'ADMIN' ? <StockPlanner /> : null;
       case 'orderform': return <OrderEntryModule user={user} onNavigate={select} />;
     case 'orders': return <OrdersModule user={user} onNavigate={select} />;
@@ -436,7 +438,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
           )}
           {/* key = remount on menu change so every module loads fresh data */}
           {!showHelp && hubKeys(activeMenu).length > 1 && <div className="no-print" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12, borderBottom: '2px solid #e2e8f0', paddingBottom: 8 }}>{hubKeys(activeMenu).map(k => <button key={k} type="button" onClick={() => select(k)} style={{ ...styles.secondaryBtn, fontWeight: 800, background: activeMenu === k ? '#0f172a' : '#f1f5f9', color: activeMenu === k ? 'white' : '#334155' }}>{hubOf(k)?.tabs[k]?.() || k}{k === 'approvals' && pending > 0 ? ` (${pending})` : ''}</button>)}</div>}
-          <div key={showHelp ? 'help' : activeMenu}><ErrorBoundary>{showHelp ? <HelpModule allowed={effectiveKeys} /> : page(activeMenu)}</ErrorBoundary></div>
+          <div key={showHelp ? 'help' : activeMenu}><ErrorBoundary><Suspense fallback={<div style={{ ...styles.card, color: '#64748b' }}>⏳ {tr('திறக்கிறது...', 'Opening...')}</div>}>{showHelp ? <HelpModule allowed={effectiveKeys} /> : page(activeMenu)}</Suspense></ErrorBoundary></div>
         </div>
       </div>
     </div>

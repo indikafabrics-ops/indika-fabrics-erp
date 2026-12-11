@@ -32,6 +32,8 @@ export interface PlanCfg {
   cutLot: number;       // production: cut quantities are rounded up to this (bundle size)
   minBatch: number;     // production: an item needing fewer pieces than this waits (not worth a cutting)
   stuckDays: number;    // production: a batch in one stage longer than this is "stuck"
+  joinSets: boolean;    // pull scattered pieces of a broken size set to one showroom (off: too many tiny moves)
+  tradeShopMoves: boolean; // showroom → showroom moves for trading (bought) items too (off: only own production)
   minShopMove: number;  // showroom → showroom: a pair moving fewer pieces than this is dropped (not worth the courier)
   workDays: number;     // working days in a month (plans are made for month 1 and month 2)
   leadDays: number;     // fabric: days from order to delivery
@@ -42,12 +44,12 @@ export interface PlanCfg {
   prodLead: number;     // days from cutting to Ready Stock (cut this many days before a dispatch day)
   cfgVer?: number;
 }
-export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: true, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10, workDays: 26, leadDays: 7, rollM: 0, salesWindow: 60, r1Day: 5, r1Pct: 30, r2Day: 15, r2Pct: 20, r3Day: 25, r3Pct: 50, prodLead: 10, monthMin: 15000, monthMax: 25000, cfgVer: 2 };
+export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: true, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10, workDays: 26, leadDays: 7, rollM: 0, salesWindow: 60, r1Day: 5, r1Pct: 30, r2Day: 15, r2Pct: 20, r3Day: 25, r3Pct: 50, prodLead: 10, joinSets: true, tradeShopMoves: true, monthMin: 15000, monthMax: 25000, cfgVer: 3 };
 export const CFG: PlanCfg = { ...DEFAULT_CFG };
 const CFG_PATH = 'catalog/plan/settings.json';
 export let LOT_PCT = CFG.lotPct;          // lot price = this % of the selling price
 export const OLD_DAYS: Record<Kind, number> = { prod: CFG.oldProd, trade: CFG.oldTrade };
-const applyCfg = (c: Partial<PlanCfg>) => { Object.assign(CFG, DEFAULT_CFG, c); if ((c.cfgVer || 0) < 2) { CFG.useOnline = true; CFG.cfgVer = 2; } /* v2: Online Stock also feeds the showrooms */ LOT_PCT = CFG.lotPct; OLD_DAYS.prod = CFG.oldProd; OLD_DAYS.trade = CFG.oldTrade; };
+const applyCfg = (c: Partial<PlanCfg>) => { Object.assign(CFG, DEFAULT_CFG, c); if ((c.cfgVer || 0) < 2) CFG.useOnline = true; if ((c.cfgVer || 0) < 3) { CFG.joinSets = true; CFG.tradeShopMoves = true; CFG.cfgVer = 3; } /* v2: Online Stock also feeds the showrooms */ LOT_PCT = CFG.lotPct; OLD_DAYS.prod = CFG.oldProd; OLD_DAYS.trade = CFG.oldTrade; };
 export async function loadCfg(): Promise<PlanCfg> { try { applyCfg((await readJson<any>(CFG_PATH)) as Partial<PlanCfg>); } catch { applyCfg({}); } return { ...CFG }; }
 export const saveCfg = (c: PlanCfg) => withKvRetry(async () => { await readJson<any>(CFG_PATH); await writeJson(CFG_PATH, c); applyCfg(c); });
 
@@ -76,7 +78,7 @@ export const normSize = (s: string) => {
 const daysSince = (d: string) => (d ? Math.max(0, Math.round((new Date(todayStr() + 'T00:00:00').getTime() - new Date(d.slice(0, 10) + 'T00:00:00').getTime()) / 86400000)) : 0);
 
 export interface SizeCell { godown: Record<string, number>; shops: Record<string, number>; price: number; mrp: number; /** godown pieces already promised to open Sales Orders / Showroom Indents (by godown section) */ reserved?: Record<string, number> }
-export interface StockPart { pcs: number; age: number | null; where: string }
+export interface StockPart { pcs: number; age: number | null; where: string; /** true = age is from the cutting date; false = only days since the ERP first saw it */ known?: boolean }
 export interface PlanItem {
   key: string; kind: Kind; name: string; model: string; design: string;
   sizes: Record<string, SizeCell>;
@@ -159,13 +161,14 @@ export async function buildPlan(): Promise<PlanData> {
       if (ct) { it.cutPcs += ct.pcs; if (!it.firstCut || ct.date < it.firstCut) it.firstCut = ct.date; if (ct.date > it.lastCut) it.lastCut = ct.date; }
     }
     if (/^OPN/i.test(code)) it.opening = true;
-    it.parts.push({ pcs, age: ct?.date ? daysSince(ct.date) : null, where });
+    it.parts.push({ pcs, age: ct?.date ? daysSince(ct.date) : null, where, known: !!ct?.date });
   });
 
   // 2) Showrooms – Busy stock (own production joined by Local Name, everything else = trading) + ERP-sent lines
   const lnList = Array.from(lnKey.keys()).sort((a, b) => b.length - a.length);
   const ctx = await loadCtx();
   const built = await loadAllShowrooms(ctx);
+  const lnMemo = new Map<string, string>();
   const asOn: Record<string, string> = {};
   built.forEach(b => {
     asOn[b.shop] = b.asOn;
@@ -179,7 +182,7 @@ export async function buildPlan(): Promise<PlanData> {
         it = items.get(key) || get(key, 'prod', `${l.item} ${l.design !== '-' ? l.design : ''}`.trim(), l.item, l.design);
       } else {
         const base = busyBase(l.item, l.size), nb = norm(base);
-        const ln = lnList.find(n => nb.startsWith(n));
+        let ln = lnMemo.get(nb); if (ln === undefined) { ln = lnList.find(n => nb.startsWith(n)) || ''; lnMemo.set(nb, ln); } // the same Busy name repeats in every showroom: look it up once
         it = ln ? items.get(lnKey.get(ln)!)! : get(`T:${nb}`, 'trade', base, base, l.design || '-');
       }
       const c = cell(it, normSize(l.size));

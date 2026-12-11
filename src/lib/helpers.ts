@@ -19,7 +19,9 @@ export function getEffectiveMenus(userObj: any): MenuKey[] {
   const role = normalizeRole(userObj?.role);
   if (role === 'ADMIN') return ALL_MENU_KEYS;
   if (Array.isArray(userObj?.allowed_menus) && userObj.allowed_menus.length > 0) {
-    return userObj.allowed_menus.filter((k: any) => ALL_MENU_KEYS.includes(k));
+    const keys: MenuKey[] = userObj.allowed_menus.filter((k: any) => ALL_MENU_KEYS.includes(k));
+    if (role === 'OFFICE' && !keys.includes('datafix')) keys.push('datafix'); // new page: office staff always see what to fix
+    return keys;
   }
   return getDefaultMenusForRole(role);
 }

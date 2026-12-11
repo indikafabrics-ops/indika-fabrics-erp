@@ -30,6 +30,8 @@ function filterSig(apply?: (q: any) => any): string {
  * Supabase returns max 1000 rows per request. This helper pages through
  * ALL rows so totals / reports are never silently cut off.
  */
+const inflight = new Map<string, { p: Promise<any[]>; n: number }>();
+const copyRows = (rows: any[]) => rows.map(r => (r && typeof r === 'object' ? { ...r } : r));
 export async function fetchAll(
   table: string,
   columns: string = '*',
@@ -37,18 +39,32 @@ export async function fetchAll(
   orderBy: string | null = 'id'
 ): Promise<any[]> {
   const ckey = `t:${table}|${columns}|${filterSig(apply)}|${orderBy}`;
+  // the same query asked by two parts of a page at the same moment → one network trip; when shared, every caller gets its own copy
+  const running = inflight.get(ckey);
+  if (running) { running.n++; return copyRows(await running.p); }
+  const job = { p: fetchAllNow(table, columns, apply, orderBy, ckey), n: 1 };
+  inflight.set(ckey, job);
+  try { const rows = await job.p; return job.n > 1 ? copyRows(rows) : rows; } finally { inflight.delete(ckey); }
+}
+async function fetchAllNow(table: string, columns: string, apply: ((q: any) => any) | undefined, orderBy: string | null, ckey: string): Promise<any[]> {
   const pageSize = 1000;
+  const page = async (from: number): Promise<any[]> => {
+    let q: any = supabase.from(table).select(columns);
+    if (apply) q = apply(q);
+    if (orderBy) q = q.order(orderBy, { ascending: true });
+    const { data, error } = await q.range(from, from + pageSize - 1);
+    if (error) throw error;
+    return data || [];
+  };
   const out: any[] = [];
   try {
-    for (let from = 0; ; from += pageSize) {
-      let q: any = supabase.from(table).select(columns);
-      if (apply) q = apply(q);
-      if (orderBy) q = q.order(orderBy, { ascending: true });
-      const { data, error } = await q.range(from, from + pageSize - 1);
-      if (error) throw error;
-      const rows: any[] = data || [];
-      out.push(...rows);
-      if (rows.length < pageSize) break;
+    // first page, then the rest 4 pages at a time (in parallel) – a 6,000-row table loads in 2 trips instead of 6
+    const first = await page(0); out.push(...first);
+    for (let from = pageSize; first.length === pageSize; from += pageSize * 4) {
+      const batch = await Promise.all([0, 1, 2, 3].map(i => page(from + i * pageSize)));
+      let short = false;
+      for (const rows of batch) { if (short) break; out.push(...rows); if (rows.length < pageSize) short = true; }
+      if (short) break;
     }
   } catch (err: any) {
     // no connection → show the last saved copy instead of an error page

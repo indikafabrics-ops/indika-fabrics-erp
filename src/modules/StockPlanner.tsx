@@ -162,7 +162,7 @@ function buildTransfers(items: PlanItem[], shops: string[], asOn: Record<string,
       const have = [...core].filter(z => (it.sizes[z].shops[sh] || 0) > 0);
       const shopPcs = Object.values(it.sizes).reduce((a, c) => a + (c.shops[sh] || 0), 0);
       // a badly broken set (≤ ⅓ of the core sizes, ≤ 4 pcs): do not feed it — pull the fragments to the showroom that holds most of this item
-      if (!unsure && core.size >= 3 && have.length * 3 <= core.size && shopPcs <= 4) {
+      if (CFG.joinSets && !unsure && core.size >= 3 && have.length * 3 <= core.size && shopPcs <= 4) {
         const best = carried.filter(x => x !== sh).sort((a, b) => Object.values(it.sizes).reduce((t, c) => t + (c.shops[b] || 0), 0) - Object.values(it.sizes).reduce((t, c) => t + (c.shops[a] || 0), 0))[0];
         sizeList(it).forEach(z => { const n = it.sizes[z].shops[sh] || 0; if (n > 0) consol.push({ itemKey: it.key, item: it.name, size: z, qty: n, from: sh, to: best || tr('கோடவுன்', 'Godown'), price: it.sizes[z].price }); });
         return;
@@ -179,23 +179,33 @@ function buildTransfers(items: PlanItem[], shops: string[], asOn: Record<string,
   need.forEach(n => {
     let left = n.qty; const c = n.it.sizes[n.size];
     for (const g of src) { if (left <= 0) break; const k = free(n.it, n.size, 'G:' + g, Math.max(0, (c.godown[g] || 0) - (c.reserved?.[g] || 0))); /* pieces promised to open orders stay in the godown */ const take = Math.min(left, pool.get(k)!); if (take > 0) { pool.set(k, pool.get(k)! - take); left -= take; moves.push({ itemKey: n.it.key, item: n.it.name, size: n.size, qty: take, from: g, to: n.shop, price: n.price }); } }
-    if (left > 0 && !n.godownOnly) { // a showroom's surplus – the giver keeps its usual qty (at least donorKeep); a showroom with an old Busy upload never gives
+    if (left > 0 && !n.godownOnly && (CFG.tradeShopMoves || n.it.kind === 'prod')) { // a showroom's surplus – the giver keeps its usual qty (at least donorKeep); a showroom with an old Busy upload never gives
       const donors = shops.filter(sh => sh !== n.shop && !stale.includes(sh)).map(sh => { const keep = Math.max(CFG.donorKeep, usualQty(n.it, sh)); const k = free(n.it, n.size, 'S:' + sh, Math.max(0, (c.shops[sh] || 0) - keep)); return { sh, k }; }).filter(x => pool.get(x.k)! > 0).sort((a, b) => pool.get(b.k)! - pool.get(a.k)!);
       for (const d of donors) { if (left <= 0) break; const take = Math.min(left, pool.get(d.k)!); pool.set(d.k, pool.get(d.k)! - take); left -= take; moves.push({ itemKey: n.it.key, item: n.it.name, size: n.size, qty: take, from: d.sh, to: n.shop, price: n.price }); }
     }
   });
+  // broken-set fragments: a showroom → showroom parcel under minShopMove pcs is not worth the courier → send it to the godown instead (one parcel)
+  const cPair = new Map<string, number>(); consol.forEach(m => cPair.set(`${m.from}→${m.to}`, (cPair.get(`${m.from}→${m.to}`) || 0) + m.qty));
+  const GD = tr('கோடவுன்', 'Godown');
+  consol.forEach(m => { if (m.to !== GD && (cPair.get(`${m.from}→${m.to}`) || 0) < CFG.minShopMove) m.to = GD; });
   // showroom → showroom: a pair moving only a few pieces is not worth the courier
   const pairPcs = new Map<string, number>(); moves.forEach(m => { if (!isGodownSrc(m.from)) pairPcs.set(`${m.from}→${m.to}`, (pairPcs.get(`${m.from}→${m.to}`) || 0) + m.qty); });
   for (let i = moves.length - 1; i >= 0; i--) { const m = moves[i]; if (!isGodownSrc(m.from) && (pairPcs.get(`${m.from}→${m.to}`) || 0) < CFG.minShopMove) moves.splice(i, 1); }
   const byTo = new Map<string, Move[]>();
   moves.forEach(m => { const k = `${m.itemKey}|${m.to}`; byTo.set(k, [...(byTo.get(k) || []), m]); });
-  PLAN = { byTo, moves, back, consol, stale };
+  PLAN = { byTo, moves, back, consol, stale }; ACT.clear();
 }
 const fromTxt = (ms: Move[]) => ms.map(m => `${sz(m.size)}×${m.qty} ← ${m.from}`).join(', ');
 
 export interface Act { kind: 'lot' | 'send' | 'cut' | 'info' | 'none'; text: string; value: number; pcs: number; sends?: { size: string; qty: number; godown: number }[] }
 /** what to do with one item at one place, in plain words, with its ₹ importance (used to sort "most important first") */
+/** actOf is asked thousands of times while sorting — work each item × place out once per plan */
+const ACT = new Map<string, Act>();
 function actOf(it: PlanItem, loc: string): Act {
+  const k = `${it.key}|${it.status}|${it.chosen ? 1 : 0}|${loc}`; const hit = ACT.get(k); if (hit) return hit;
+  const a = actNow(it, loc); ACT.set(k, a); return a;
+}
+function actNow(it: PlanItem, loc: string): Act {
   const here = (c: PlanItem['sizes'][string]) => qtyAt(c, loc);
   if (it.status === 'close' && !it.chosen && !(isShop(loc) && PLAN.byTo.has(`${it.key}|${loc.slice(2)}`))) return { kind: 'info', value: 0, pcs: 0, text: tr('🔴 மூடலாமா? (ERP பரிந்துரை) — 📋 பக்கத்தில் உறுதி செய்தால்தான் Lot / திரும்பப் பெறுதல் தொடங்கும்', '🔴 Close it? (ERP suggestion) — lots / take-backs start only once you confirm it in 📋') };
   if (it.status === 'close') {
@@ -372,6 +382,8 @@ function CfgPanel({ onSaved }: { onSaved: () => void }) {
         {numF('minShopMove', tr('ஷோரூம் → ஷோரூம் குறைந்தபட்சம்', 'Showroom → showroom minimum'), tr('இதற்குக் குறைவான பீஸ் என்றால் அனுப்ப வேண்டாம் (கூரியர் செலவு)', 'fewer pieces than this are not sent (courier cost)'), 1, 200)}
         {numF('stuckDays', tr('உற்பத்தியில் நின்றது (நாள்)', 'Stuck in production (days)'), tr('இதற்கு மேல் ஒரே நிலையில் இருந்தால்', 'longer than this in one stage'), 1, 90)}
         {boolF('fifo', tr('பழைய ஸ்டாக் முதலில் (FIFO)', 'Old stock first (FIFO)'), tr('Stock Godown-2 (பழையது) முதலில் அனுப்பு, பிறகு Godown-1', 'send Stock Godown-2 (old) first, then Godown-1'))}
+        {boolF('tradeShopMoves', tr('வாங்கிய (டிரேடிங்) item-களையும் ஷோரூம் → ஷோரூம் மாற்று', 'Move trading items showroom → showroom too'), tr('இல்லையென்றால் சொந்த உற்பத்தி item மட்டும் ஷோரூம்களுக்கு இடையே நகரும்', 'otherwise only own-production items move between showrooms'))}
+        {boolF('joinSets', tr('உடைந்த சைஸ் செட்டை ஒரு ஷோரூமில் சேர்', 'Join broken size sets in one showroom'), tr('சிதறிய 1-2 பீஸை அதிகம் உள்ள ஷோரூமுக்கு — பல சிறு நகர்த்தல்', 'scattered 1-2 pcs to the showroom holding most — many tiny moves'))}
         {boolF('useOnline', tr('Online Stock-ஐயும் பயன்படுத்து', 'Use Online Stock too'), tr('ஷோரூம் இடமாற்றத்துக்கு Online Stock-லிருந்தும் எடு', 'take showroom transfers from Online Stock too'))}
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
@@ -499,8 +511,8 @@ function TodayTab({ d, pp, go, openSender }: { d: PlanData; pp: ProdPlan | null;
           <div style={{ fontSize: 12, color: '#475569', marginBottom: 4 }}>{tr('அனுப்ப வேண்டிய ஒவ்வொரு இடத்துக்கும் ஒரு பட்டியல் — பெயரை அழுத்தினால் அந்த இடத்தின் பொறுப்பாளருக்கான பட்டியல் திறக்கும்.', 'One list per place that has to send — press a name to open the list for that place\u2019s in-charge.')}</div>
           {senders().map(x => line('s' + x.place, <button type="button" onClick={() => openSender(x.place)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: '#1d4ed8', fontWeight: 800, fontSize: 14, textDecoration: 'underline' }}>📤 {x.place}</button>, <span>{tr(`${x.to} இடங்களுக்கு`, `to ${x.to} places`)} • {pcs(x.pcs)} {tr('பீஸ்', 'pcs')}</span>))}
         </>)}
-      {consolPcs > 0 && section('1ஆ.', tr('உடைந்த செட்டுகளை ஒன்று சேர்க்கவும் — ஒரு ஷோரூமில் சில சைஸ் மட்டும் சிதறி உள்ளவை, அதே item அதிகம் உள்ள ஷோரூமுக்கு', 'Join broken sets — a few scattered sizes in a showroom, to the showroom holding most of that item'), '#0f766e',
-        Array.from(new Set(PLAN.consol.map(m => `${m.from}→${m.to}`))).map(k => { const ms = PLAN.consol.filter(m => `${m.from}→${m.to}` === k); return line('c' + k, <><b>{ms[0].from} → {ms[0].to}</b> — {ms.slice(0, 6).map(m => `${m.item} ${sz(m.size)}×${m.qty}`).join(' • ')}{ms.length > 6 ? ` … +${ms.length - 6}` : ''}</>, `${pcs(ms.reduce((t, m) => t + m.qty, 0))} ${tr('பீஸ்', 'pcs')}`); }))}
+      {consolPcs > 0 && section('1ஆ.', tr('உடைந்த செட்டுகளை ஒன்று சேர்க்கவும் — ஒரு ஷோரூமில் 1-2 சைஸ் மட்டும் சிதறி உள்ள item-களை, அதே item அதிகம் உள்ள ஷோரூமுக்கு ஒரே பார்சலாக (சிறு பார்சல் கோடவுனுக்கு). பார்சலை அழுத்தினால் பட்டியல்.', 'Join broken sets — items with only 1-2 sizes scattered in a showroom, as one parcel to the showroom holding most of that item (small parcels to the godown). Press a parcel for its list.'), '#0f766e',
+        Array.from(new Set(PLAN.consol.map(m => `${m.from}→${m.to}`))).map(k => { const ms = PLAN.consol.filter(m => `${m.from}→${m.to}` === k).sort((a, b) => a.item.localeCompare(b.item)); const n = ms.reduce((t, m) => t + m.qty, 0); return <details key={'c' + k} style={{ borderTop: '1px dashed #e2e8f0', padding: '5px 0' }}><summary style={{ cursor: 'pointer', fontSize: 14, display: 'flex', justifyContent: 'space-between', gap: 10 }}><span>📦 <b>{ms[0].from} → {ms[0].to}</b> <span style={{ color: '#64748b', fontSize: 12 }}>({tr(`${new Set(ms.map(m => m.item)).size} item`, `${new Set(ms.map(m => m.item)).size} items`)})</span></span><b>{pcs(n)} {tr('பீஸ்', 'pcs')}</b></summary><div style={{ margin: '6px 0 4px' }}><ShareBar doc={{ title: tr(`பார்சல்: ${ms[0].from} → ${ms[0].to}`, `Parcel: ${ms[0].from} → ${ms[0].to}`), headers: ['☐', tr('Item', 'Item'), tr('சைஸ்', 'Size'), tr('பீஸ்', 'Pcs')], rows: ms.map(m => ['☐', m.item, sz(m.size), m.qty]), summary: tr(`மொத்தம் ${pcs(n)} பீஸ்`, `Total ${pcs(n)} pcs`) }} /></div><TableWrap minWidth={420}><tbody>{ms.map((m, i) => <tr key={i} style={{ borderBottom: '1px solid #f1f5f9' }}><td style={{ ...styles.td, padding: '3px 6px' }}>{m.item}</td><td style={{ ...styles.td, padding: '3px 6px', fontWeight: 700 }}>{sz(m.size)}</td><td style={{ ...styles.td, padding: '3px 6px', textAlign: 'right' }}>{m.qty}</td></tr>)}</tbody></TableWrap></details>; }))}
       {backPcs > 0 && section('1அ.', tr('கோடவுனுக்குத் திரும்பப் பெறவும் — மூடும் item-ன் சிதறிய மிச்சம் (சைஸுக்கு ≤ 2 பீஸ்), Lot ஆக்க', 'Take back to the godown — scattered leftovers of closing items (≤ 2 pcs a size), to make lots'), '#86198f',
         Array.from(new Set(PLAN.back.map(m => m.from))).map(sh => { const ms = PLAN.back.filter(m => m.from === sh); return line('b' + sh, <><b>{sh} → {tr('கோடவுன்', 'Godown')}</b> — {ms.slice(0, 6).map(m => `${m.item} ${sz(m.size)}×${m.qty}`).join(' • ')}{ms.length > 6 ? ` … +${ms.length - 6}` : ''}</>, `${pcs(ms.reduce((t, m) => t + m.qty, 0))} ${tr('பீஸ்', 'pcs')}`); }))}
       {section('2.', tr(`Lot-ஆக விற்கவும் — மூடும் item, மதிப்பு அதிகம் முதலில் (முதல் ${TOP})`, `Sell as lots — closing items, highest value first (top ${TOP})`), '#991b1b',
