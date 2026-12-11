@@ -347,7 +347,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'readystock': return <ReadyStockModule user={user} canDelete={role === 'ADMIN' || role === 'OFFICE'} />;
       case 'catalog': return <CatalogModule hideCostRate={role === 'CUSTOMER' || role === 'SHOWROOM'} hideStockQty={role === 'CUSTOMER'} canEdit={role !== 'CUSTOMER' && role !== 'SHOWROOM'} mrpOnly={role === 'SHOWROOM'} hideMrp={role === 'CUSTOMER'} />;
       case 'catphotos': return <CatalogPhotosModule />;
-      case 'costing': return <CostingModule />;
+      case 'costing': return <CostingModule admin={role === 'ADMIN'} />;
       case 'networth': return <NetPositionModule />;
       case 'tailor': return <TailorModule user={user} />;
       case 'reports': return <ReportsModule />;

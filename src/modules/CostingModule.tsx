@@ -6,10 +6,11 @@ import { logAction } from '../lib/audit';
 import { errMsg } from '../lib/supabase';
 import { Field, notify, styles } from '../components/ui';
 import CostSheetEditor from '../components/CostSheetEditor';
+import FabricCostTab from '../components/FabricCostTab';
 import { tr } from '../lib/i18n';
 
-export default function CostingModule() {
-  const [ctab, setCtab] = useState<'sheet' | 'fixer'>('sheet');
+export default function CostingModule({ admin = false }: { admin?: boolean }) {
+  const [ctab, setCtab] = useState<'sheet' | 'fixer' | 'fabric'>('sheet');
   const [stock, setStock] = useState<any[]>([]);
   const [stockId, setStockId] = useState('');
   const [fabricRate, setFabricRate] = useState('');
@@ -80,12 +81,13 @@ Save in Design Master?`))) return;
 
   const tabs = (
     <div style={{ display: 'flex', gap: '6px', marginBottom: '14px', flexWrap: 'wrap' }}>
-      {([['sheet', tr('📋 காஸ்ட் ஷீட் (மாடல் வாரியாக)', '📋 Cost Sheet (by model)')], ['fixer', tr('🧮 ரேட் ஃபிக்ஸர்', '🧮 Rate Fixer')]] as const).map(([k, l]) => (
+      {([['sheet', tr('📋 காஸ்ட் ஷீட் (மாடல் வாரியாக)', '📋 Cost Sheet (by model)')], ['fixer', tr('🧮 ரேட் ஃபிக்ஸர்', '🧮 Rate Fixer')], ...(admin ? [['fabric', tr('🧵 துணி செலவு (பஞ்சு → ஆடை)', '🧵 Fabric cost (cotton → garment)')]] as const : [])] as const).map(([k, l]) => (
         <button key={k} type="button" onClick={() => setCtab(k)} style={{ ...styles.secondaryBtn, background: ctab === k ? '#1e293b' : 'transparent', color: ctab === k ? 'white' : '#475569' }}>{l}</button>
       ))}
     </div>
   );
   if (ctab === 'sheet') return <div style={styles.card}>{tabs}<CostSheetEditor /></div>;
+  if (ctab === 'fabric' && admin) return <div style={styles.card}>{tabs}<FabricCostTab /></div>;
   return (
     <div style={styles.card}>
       {tabs}
