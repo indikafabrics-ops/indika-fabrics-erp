@@ -164,12 +164,14 @@ export interface FabResult {
   ok: boolean; reedWidth: number; ends: number; warpKg: number; weftKg: number; gsm: number; glm: number;
   warpRate: number; weftRate: number; yarnCost: number; sizing: number; weaving: number; grey: number; process: number; finished: number;
   warpHow: string; weftHow: string;
+  /** shrinkage working: length / width shrink %, grey metres for 1 finished metre, grey width on the loom, process ₹ per grey metre */
+  lenShrink: number; widthShrink: number; greyPerFinished: number; greyWidth: number; processRate: number; shrinkLoss: number;
 }
 /** cost of ONE finished metre at a finished width (inches) */
-export function costFabric(m: FabMasters, rates: FabRates, cons: string, qid: string, weaveId: string, loomId: string, finishId: string, width: number, print?: PrintRate | null): FabResult | null {
+export function costFabric(m: FabMasters, rates: FabRates, cons: string, qid: string, weaveId: string, loomId: string, finishId: string, width: number, print?: PrintRate | null, shrink?: { len?: number; wid?: number }): FabResult | null {
   const c = parseConstruction(cons); if (!c || !width) return null;
   const wv = m.weaves.find(x => x.id === weaveId) || m.weaves[0]; const lm = m.looms.find(x => x.id === loomId) || m.looms[0]; const fn = m.finishes.find(x => x.id === finishId) || m.finishes[0];
-  const ls = (print && print.shrink > 0 ? print.shrink : fn.lenShrink) / 100, ws = fn.widthShrink / 100, cw = wv.warpCrimp / 100, cf = wv.weftCrimp / 100;
+  const ls = (shrink?.len != null ? shrink.len : print && print.shrink > 0 ? print.shrink : fn.lenShrink) / 100, ws = (shrink?.wid != null ? shrink.wid : fn.widthShrink) / 100, cw = wv.warpCrimp / 100, cf = wv.weftCrimp / 100;
   const reedWidth = width / (1 - ws) * (1 + cf);              // inches on the loom
   const greyPerFinished = 1 / (1 - ls);                        // grey metres for one finished metre
   const ends = c.epi * (width / (1 - ws)) + m.selvedgeEnds;
@@ -180,7 +182,9 @@ export function costFabric(m: FabMasters, rates: FabRates, cons: string, qid: st
   const sizing = warpKg * m.sizingPerKg;
   const weaving = c.ppi * lm.perPick * greyPerFinished;
   const grey = yarnCost + sizing + weaving;
-  const process = (print ? landed(print) : fn.rate) * greyPerFinished; // a printing quote replaces the master process rate
+  const processRate = print ? landed(print) : fn.rate;
+  const process = processRate * greyPerFinished; // charged on GREY metres: a printing quote replaces the master process rate
   const glm = (warpKg + weftKg) * 1000;
-  return { ok: wr.rate > 0 && fr.rate > 0, reedWidth, ends: Math.round(ends), warpKg, weftKg, glm, gsm: glm / (width * 0.0254), warpRate: wr.rate, weftRate: fr.rate, yarnCost, sizing, weaving, grey, process, finished: grey + process, warpHow: wr.how, weftHow: fr.how };
+  return { ok: wr.rate > 0 && fr.rate > 0, reedWidth, ends: Math.round(ends), warpKg, weftKg, glm, gsm: glm / (width * 0.0254), warpRate: wr.rate, weftRate: fr.rate, yarnCost, sizing, weaving, grey, process, finished: grey + process, warpHow: wr.how, weftHow: fr.how,
+    lenShrink: ls * 100, widthShrink: ws * 100, greyPerFinished, greyWidth: width / (1 - ws), processRate, shrinkLoss: (grey / greyPerFinished + processRate) * (greyPerFinished - 1) };
 }
