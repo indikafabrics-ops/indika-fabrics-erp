@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { buildPlan, nextRounds, saveStatus, saveCfg, coreSizes, hasSizes, CFG, DEFAULT_CFG, type PlanCfg, sizeList, sizeTotal, godownTotal, shopTotal, lotPrice, markdownFor, dmy, OLD_DAYS, LOT_PCT, type PlanData, type PlanItem, type Status, type Kind } from '../lib/stockPlan';
+import { buildPlan, nextRounds, discOf, saveLotDisc, LOT_DISC, saveStatus, saveCfg, coreSizes, hasSizes, CFG, DEFAULT_CFG, type PlanCfg, sizeList, sizeTotal, godownTotal, shopTotal, lotPrice, markdownFor, dmy, OLD_DAYS, LOT_PCT, type PlanData, type PlanItem, type Status, type Kind } from '../lib/stockPlan';
 import { NO_SIZE, sortSizes } from '../lib/sizeLedger';
 import { money, pcs } from '../lib/helpers';
 import { errMsg } from '../lib/supabase';
@@ -79,14 +79,14 @@ export default function StockPlanner() {
   return (
     <div style={styles.card}>
       <div style={{ background: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: 10, padding: '10px 12px', marginBottom: 12, fontSize: 13, color: '#134e4a' }}>
-        <b>{tr('🧭 ஸ்டாக் திட்டம் — கட்டம் 1', '🧭 Stock Plan — phase 1')}</b> • <b style={{ color: '#4338ca' }}>🚚 {tr(`அடுத்த டெஸ்பாட்ச்: ${nextRounds(3).map(r => `${dmy(r.date)} (${r.pct}%)`).join(', ')}`, `Next dispatches: ${nextRounds(3).map(r => `${dmy(r.date)} (${r.pct}%)`).join(', ')}`)}</b> • {tr(`${pcs(d.items.length)} item • கோடவுன் + ${d.shops.length} ஷோரூம்`, `${pcs(d.items.length)} items • Godown + ${d.shops.length} showrooms`)} • {tr(`பழையது: உற்பத்தி ${OLD_DAYS.prod} நாள், வாங்கியது ${OLD_DAYS.trade} நாள் • Lot விலை = விற்பனை விலையின் ${LOT_PCT}%`, `Old: own ${OLD_DAYS.prod} days, trading ${OLD_DAYS.trade} days • Lot price = ${LOT_PCT}% of selling price`)}
+        <b>{tr('🧭 ஸ்டாக் திட்டம் — கட்டம் 1', '🧭 Stock Plan — phase 1')}</b> • <b style={{ color: '#4338ca' }}>🚚 {tr(`அடுத்த டெஸ்பாட்ச்: ${nextRounds(3).map(r => `${dmy(r.date)} (${r.pct}%)`).join(', ')}`, `Next dispatches: ${nextRounds(3).map(r => `${dmy(r.date)} (${r.pct}%)`).join(', ')}`)}</b> • {tr(`${pcs(d.items.length)} item • கோடவுன் + ${d.shops.length} ஷோரூம்`, `${pcs(d.items.length)} items • Godown + ${d.shops.length} showrooms`)} • {tr(`பழையது: உற்பத்தி ${OLD_DAYS.prod} நாள், வாங்கியது ${OLD_DAYS.trade} நாள் • Lot: நீங்கள் உறுதி செய்தவை மட்டும், தள்ளுபடி நீங்கள் போட்டது (இயல்பு ${100 - LOT_PCT}%)`, `Old: own ${OLD_DAYS.prod} days, trading ${OLD_DAYS.trade} days • Lot: only what you confirm, at the discount you set (default ${100 - LOT_PCT}%)`)}
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
         {tabBtn('send', tr('📤 அனுப்ப வேண்டியவை (இடம் வாரி)', '📤 What to send (by place)'))}
         {tabBtn('today', tr('🎯 இன்றைய வேலைகள்', '🎯 Today\u2019s jobs'))}
         {tabBtn('prod', tr('🏭 உற்பத்தித் திட்டம்', '🏭 Production plan'))}
         {tabBtn('status', tr('📋 ஒவ்வொரு item-க்கும் முடிவு', '📋 Decide per item'))}
-        {tabBtn('lot', tr(`📦 Lot விற்பனை (${counts('close')})`, `📦 Lot sale (${counts('close')})`))}
+        {tabBtn('lot', tr(`📦 Lot விற்பனை (${d.items.filter(it => it.status === 'close' && it.chosen).length})`, `📦 Lot sale (${d.items.filter(it => it.status === 'close' && it.chosen).length})`))}
         <button type="button" onClick={() => setMore(v => !v)} style={{ ...styles.secondaryBtn, background: 'transparent', color: '#475569' }}>{more ? tr('மேலும் ▴', 'More ▴') : tr('மேலும் ▾', 'More ▾')}</button>
         {(more || ['sizes', 'age', 'refill', 'new'].includes(tab)) && <>
           {tabBtn('refill', tr('🔁 எல்லா இடமாற்றமும்', '🔁 All transfers'))}
@@ -103,7 +103,7 @@ export default function StockPlanner() {
       {tab === 'prod' && <ProductionPlanTab d={d} />}
       {tab === 'today' && <TodayTab d={d} openSender={(x: string) => { setSender(x); setTab('send'); }} />}
       {tab === 'status' && <StatusTab items={shown} shops={d.shops} godowns={d.godowns} asOn={d.asOn} filters={filters} busy={busy} setStatus={setStatus} />}
-      {tab === 'lot' && <LotTab items={d.items} sel={lotSel} setSel={setLotSel} withShops={lotShops} setWithShops={setLotShops} />}
+      {tab === 'lot' && <LotTab busy={busy} setStatus={setStatus} items={d.items} sel={lotSel} setSel={setLotSel} withShops={lotShops} setWithShops={setLotShops} />}
       {tab === 'sizes' && <SizesTab items={shown} filters={filters} />}
       {tab === 'age' && <AgeTab items={shown} filters={filters} />}
       {tab === 'refill' && <RefillTab items={d.items} shops={d.shops} asOn={d.asOn} />}
@@ -192,7 +192,7 @@ function actOf(it: PlanItem, loc: string): Act {
   if (it.status === 'close' && !it.chosen && !(isShop(loc) && PLAN.byTo.has(`${it.key}|${loc.slice(2)}`))) return { kind: 'info', value: 0, pcs: 0, text: tr('🔴 மூடலாமா? (ERP பரிந்துரை) — 📋 பக்கத்தில் உறுதி செய்தால்தான் Lot / திரும்பப் பெறுதல் தொடங்கும்', '🔴 Close it? (ERP suggestion) — lots / take-backs start only once you confirm it in 📋') };
   if (it.status === 'close') {
     const pcsHere = Object.values(it.sizes).reduce((a, c) => a + here(c), 0);
-    const v = Object.values(it.sizes).reduce((a, c) => a + here(c) * (c.price ? lotPrice(c.price) : 0), 0);
+    const v = Object.values(it.sizes).reduce((a, c) => a + here(c) * (c.price ? lotPrice(c.price, it.key) : 0), 0);
     return { kind: 'lot', value: v, pcs: pcsHere, text: tr(`📦 Lot-ஆக விற்கவும்${v ? ` (Lot மதிப்பு ₹${money(v)})` : ''} — சைஸ் நிரப்ப வேண்டாம்`, `📦 Sell as a lot${v ? ` (lot value ₹${money(v)})` : ''} — no refill`) };
   }
   if (it.status === 'new') return { kind: 'info', value: 0, pcs: 0, text: tr('👀 விற்பனையைக் கவனிக்கவும் (🆕 புதிய item டேப்)', '👀 Watch the sales (🆕 New items tab)') };
@@ -337,7 +337,7 @@ function CfgPanel({ onSaved }: { onSaved: () => void }) {
     <div style={{ border: '2px solid #0f766e', borderRadius: 12, padding: 14, marginBottom: 14, background: '#f0fdfa' }}>
       <b style={{ color: '#0f766e' }}>{tr('⚙️ ஸ்டாக் திட்ட விதிகள்', '⚙️ Stock Plan rules')}</b>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14, marginTop: 10 }}>
-        {numF('lotPct', tr('Lot விலை %', 'Lot price %'), tr('விற்பனை விலையில் எத்தனை %', '% of the selling price'), 10, 100)}
+        {numF('lotPct', tr('Lot விலை % (இயல்பு)', 'Lot price % (default)'), tr('தள்ளுபடி போடாத item-க்கு விற்பனை விலையில் எத்தனை % — ஒவ்வொரு item-க்கும் 📦 Lot பக்கத்தில் தனியாகப் போடலாம்', '% of the selling price for items without their own discount — set each item\u2019s in 📦 Lot'), 10, 100)}
         {numF('oldProd', tr('உற்பத்தி — பழையது (நாள்)', 'Own — old after (days)'), tr('இதற்கு மேல் பழைய ஸ்டாக்', 'older than this = old stock'), 15, 720)}
         {numF('oldTrade', tr('வாங்கியது — பழையது (நாள்)', 'Trading — old after (days)'), tr('இதற்கு மேல் பழைய ஸ்டாக்', 'older than this = old stock'), 15, 720)}
         {numF('maxSend', tr('ஒரு சைஸ் அதிகபட்சம் அனுப்ப', 'Max to send of one size'), tr('ஒரு ஷோரூமுக்கு ஒரு முறை', 'to one showroom at a time'), 1, 50)}
@@ -350,6 +350,8 @@ function CfgPanel({ onSaved }: { onSaved: () => void }) {
         {numF('r2Pct', tr('டெஸ்பாட்ச் 2 — %', 'Dispatch 2 — %'), tr('மாதச் சரக்கில் எத்தனை %', '% of the month\u2019s goods'), 0, 100)}
         {numF('r3Day', tr('டெஸ்பாட்ச் 3 — தேதி', 'Dispatch 3 — day'), tr('மாதத்தின் எந்தத் தேதி', 'day of the month'), 1, 31)}
         {numF('r3Pct', tr('டெஸ்பாட்ச் 3 — %', 'Dispatch 3 — %'), tr('மாதச் சரக்கில் எத்தனை %', '% of the month\u2019s goods'), 0, 100)}
+        {numF('monthMin', tr('மாத உற்பத்தி — குறைந்தது (பீஸ்)', 'Monthly production — minimum (pcs)'), tr('ஒரு மாதத்தில் இதற்குக் குறையாமல் வெட்டு', 'cut at least this many a month'), 0, 200000)}
+        {numF('monthMax', tr('மாத உற்பத்தி — அதிகபட்சம் (பீஸ்)', 'Monthly production — maximum (pcs)'), tr('இதற்கு மேல் வெட்ட வேண்டாம் (ஆர்டர் தவிர)', 'never more than this (except orders)'), 0, 200000)}
         {numF('prodLead', tr('கட்டிங் → Ready (நாள்)', 'Cutting → Ready (days)'), tr('டெஸ்பாட்ச் தேதிக்கு இத்தனை நாள் முன் வெட்ட வேண்டும்', 'cut this many days before a dispatch day'), 1, 60)}
         {numF('safetyPcs', tr('கோடவுன் பாதுகாப்பு இருப்பு', 'Godown safety stock'), tr('ஒவ்வொரு முக்கிய சைஸுக்கும் கோடவுனில் எப்போதும் இத்தனை', 'always this many of each core size in the godown'), 0, 500)}
         {numF('cutLot', tr('வெட்டும் கட்டு', 'Cutting bundle'), tr('வெட்டும் எண்ணிக்கை இதன் மடங்காக', 'cut quantities in multiples of this'), 1, 100)}
@@ -508,53 +510,73 @@ function TodayTab({ d, openSender }: { d: PlanData; openSender: (place: string) 
 }
 
 /* ───────────── 📦 Lot maker ───────────── */
-function LotTab({ items, sel, setSel, withShops, setWithShops }: { items: PlanItem[]; sel: Set<string>; setSel: (s: Set<string>) => void; withShops: boolean; setWithShops: (b: boolean) => void }) {
-  const closing = items.filter(it => it.status === 'close');
-  const [q, setQ] = useState('');
-  const pick = items.filter(it => (sel.has(it.key) || it.status === 'close') && (!q.trim() || it.name.toLowerCase().includes(q.trim().toLowerCase())));
-  const chosen = items.filter(it => sel.has(it.key));
+/** Lot sale is the Admin's decision: only items the Admin confirmed 🔴 are listed; the discount % is fixed by the Admin per item */
+function LotTab({ items, sel, setSel, withShops, setWithShops, busy, setStatus }: { items: PlanItem[]; sel: Set<string>; setSel: (s: Set<string>) => void; withShops: boolean; setWithShops: (b: boolean) => void; busy: boolean; setStatus: (k: string[], s: Status) => Promise<void> }) {
+  const closing = items.filter(it => it.status === 'close' && it.chosen);
+  const asked = items.filter(it => it.status === 'close' && !it.chosen);
+  const [q, setQ] = useState(''); const [showAsk, setShowAsk] = useState(false);
+  const [disc, setDisc] = useState<Record<string, string>>({}); const [all, setAll] = useState(''); const [, bump] = useState(0);
+  const match = (it: PlanItem) => !q.trim() || it.name.toLowerCase().includes(q.trim().toLowerCase());
+  const pick = closing.filter(match);
+  const chosen = closing.filter(it => sel.has(it.key));
   const lines: { it: PlanItem; size: string; qty: number; price: number; lot: number }[] = [];
-  chosen.forEach(it => sizeList(it).forEach(s => { const c = it.sizes[s]; const qty = godownTotal(c) + (withShops ? shopTotal(c) : 0); if (qty > 0) lines.push({ it, size: s, qty, price: c.price, lot: c.price ? lotPrice(c.price) : 0 }); }));
+  chosen.forEach(it => sizeList(it).forEach(s => { const c = it.sizes[s]; const qty = godownTotal(c) + (withShops ? shopTotal(c) : 0); if (qty > 0) lines.push({ it, size: s, qty, price: c.price, lot: c.price ? lotPrice(c.price, it.key) : 0 }); }));
   const totQ = lines.reduce((a, l) => a + l.qty, 0), totV = lines.reduce((a, l) => a + l.qty * l.lot, 0), noPrice = lines.filter(l => !l.price).reduce((a, l) => a + l.qty, 0);
   const rows: Cell[][] = []; const bold: number[] = [];
   chosen.forEach(it => {
     const ls = lines.filter(l => l.it === it); if (!ls.length) return;
-    ls.forEach(l => rows.push([it.name, sz(l.size), l.qty, l.price ? money(l.price) : '-', l.lot ? money(l.lot) : '-', l.lot ? money(l.qty * l.lot) : '-']));
-    bold.push(rows.length); rows.push([`${it.name} — ${tr('மொத்தம்', 'Total')}`, '', ls.reduce((a, l) => a + l.qty, 0), '', '', money(ls.reduce((a, l) => a + l.qty * l.lot, 0))]);
+    ls.forEach(l => rows.push([it.name, sz(l.size), l.qty, l.price ? money(l.price) : '-', `${discOf(it.key)}%`, l.lot ? money(l.lot) : '-', l.lot ? money(l.qty * l.lot) : '-']));
+    bold.push(rows.length); rows.push([`${it.name} — ${tr('மொத்தம்', 'Total')}`, '', ls.reduce((a, l) => a + l.qty, 0), '', '', '', money(ls.reduce((a, l) => a + l.qty * l.lot, 0))]);
   });
   const toggle = (k: string) => { const n = new Set(sel); if (n.has(k)) n.delete(k); else n.add(k); setSel(n); };
+  const saveDisc = async (entries: Record<string, number | null>) => { try { await saveLotDisc(entries); setDisc({}); bump(x => x + 1); notify(tr('தள்ளுபடி சேமிக்கப்பட்டது', 'Discount saved'), 'ok'); } catch (e: any) { notify(errMsg(e), 'err'); } };
+  const H = [tr('Item', 'Item'), tr('சைஸ்', 'Size'), tr('பீஸ்', 'Pcs'), tr('விற்பனை விலை', 'Selling price'), tr('தள்ளுபடி', 'Discount'), tr('Lot விலை', 'Lot price'), tr('தொகை', 'Amount')];
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 1fr) 2fr', gap: 14, alignItems: 'start' }}>
-      <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 10 }}>
-        <b>{tr(`மூடும் item-கள் (${closing.length})`, `Closing items (${closing.length})`)}</b>
-        <div style={{ fontSize: 11, color: '#64748b', margin: '2px 0 6px' }}>{tr('📋 நிலை டேபில் "🔴 மூடுவது" என்று குறித்தவை இங்கே வரும்.', 'Items marked "🔴 Closing" in the 📋 Status tab appear here.')}</div>
-        <input aria-label={tr('Lot தேடல்', 'Lot search')} placeholder={tr('🔍 தேடு', '🔍 Search')} value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, marginBottom: 6 }} />
-        <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-          <button type="button" onClick={() => setSel(new Set([...sel, ...pick.map(it => it.key)]))} style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 12 }}>{tr('எல்லாம் தேர்வு', 'Select all')}</button>
-          <button type="button" onClick={() => setSel(new Set())} style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 12 }}>{tr('அழி', 'Clear')}</button>
+    <div>
+      {asked.length > 0 && <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 10, padding: '8px 12px', marginBottom: 10 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>🤔 <b>{tr(`ERP பரிந்துரை: ${asked.length} item-ஐ மூடலாமா? — முடிவு உங்களுடையது`, `ERP suggests closing ${asked.length} items — your decision`)}</b><button type="button" onClick={() => setShowAsk(!showAsk)} style={{ ...styles.secondaryBtn, padding: '3px 10px', fontSize: 12 }}>{showAsk ? tr('மறை', 'Hide') : tr('பார்', 'Show')}</button></div>
+        {showAsk && <div style={{ maxHeight: 300, overflow: 'auto', marginTop: 6 }}>{asked.filter(match).map(it => (
+          <div key={it.key} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', borderBottom: '1px solid #fde68a', fontSize: 13, flexWrap: 'wrap' }}>
+            <span style={{ flex: '1 1 260px' }}><b>{it.name}</b> <span style={{ color: '#64748b', fontSize: 11 }}>{pcs(it.total)} {tr('பீஸ்', 'pcs')} • {it.why}</span></span>
+            <button type="button" disabled={busy} onClick={() => void setStatus([it.key], 'close')} style={{ ...styles.secondaryBtn, padding: '3px 10px', fontSize: 12, color: '#991b1b', fontWeight: 700 }}>{tr('✅ Lot-க்கு', '✅ To lot')}</button>
+            <button type="button" disabled={busy} onClick={() => void setStatus([it.key], 'run')} style={{ ...styles.secondaryBtn, padding: '3px 10px', fontSize: 12, color: '#166534', fontWeight: 700 }}>{tr('❌ வேண்டாம் — தொடரும்', '❌ No — keep running')}</button>
+          </div>))}</div>}
+      </div>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 1fr) 2fr', gap: 14, alignItems: 'start' }}>
+        <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 10 }}>
+          <b>{tr(`நீங்கள் Lot-க்கு உறுதி செய்தவை (${closing.length})`, `Confirmed for lot by you (${closing.length})`)}</b>
+          <div style={{ fontSize: 11, color: '#64748b', margin: '2px 0 6px' }}>{tr(`தள்ளுபடி % ஒவ்வொரு item-க்கும் நீங்களே போடுங்கள் (போடாதவற்றுக்கு ${100 - LOT_PCT}%). Enter அழுத்தினால் சேமிக்கும்.`, `Set the discount % per item (unset = ${100 - LOT_PCT}%). Press Enter to save.`)}</div>
+          <input aria-label={tr('Lot தேடல்', 'Lot search')} placeholder={tr('🔍 தேடு', '🔍 Search')} value={q} onChange={e => setQ(e.target.value)} style={{ ...styles.input, marginBottom: 6 }} />
+          <div style={{ display: 'flex', gap: 6, marginBottom: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button type="button" onClick={() => setSel(new Set([...sel, ...pick.map(it => it.key)]))} style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 12 }}>{tr('எல்லாம் தேர்வு', 'Select all')}</button>
+            <button type="button" onClick={() => setSel(new Set())} style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 12 }}>{tr('அழி', 'Clear')}</button>
+            <input aria-label={tr('தேர்ந்தவற்றுக்கு தள்ளுபடி %', 'Discount % for the selected')} inputMode="decimal" placeholder="%" value={all} onChange={e => setAll(e.target.value)} style={{ ...styles.input, width: 56, padding: '3px 6px' }} />
+            <button type="button" disabled={!chosen.length || all.trim() === ''} onClick={() => void saveDisc(Object.fromEntries(chosen.map(it => [it.key, Number(all)])))} style={{ ...styles.secondaryBtn, padding: '3px 8px', fontSize: 12 }}>{tr('தேர்ந்தவற்றுக்கு இந்த %', 'This % for the selected')}</button>
+          </div>
+          <div style={{ maxHeight: 460, overflow: 'auto' }}>{pick.map(it => (
+            <div key={it.key} style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '4px 2px', borderBottom: '1px solid #f1f5f9', fontSize: 13 }}>
+              <input type="checkbox" aria-label={it.name} checked={sel.has(it.key)} onChange={() => toggle(it.key)} />
+              <span style={{ flex: 1, cursor: 'pointer' }} onClick={() => toggle(it.key)}>{it.name} <span style={{ fontSize: 11, color: '#64748b' }}>{KIND[it.kind]()} • {pcs(it.godownPcs + (withShops ? it.shopPcs : 0))}</span></span>
+              <input aria-label={tr(`தள்ளுபடி % ${it.name}`, `Discount % ${it.name}`)} inputMode="decimal" value={disc[it.key] ?? String(discOf(it.key))} onChange={e => setDisc({ ...disc, [it.key]: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') void saveDisc({ [it.key]: disc[it.key] === undefined || disc[it.key].trim() === '' ? null : Number(disc[it.key]) }); }} onBlur={() => { if (disc[it.key] !== undefined) void saveDisc({ [it.key]: disc[it.key].trim() === '' ? null : Number(disc[it.key]) }); }} style={{ ...styles.input, width: 52, padding: '2px 6px', textAlign: 'right', background: LOT_DISC[it.key] !== undefined ? '#fef3c7' : undefined }} />%
+              <button type="button" disabled={busy} title={tr('Lot-லிருந்து நீக்கி மீண்டும் தொடரும் item ஆக்கு', 'Take it out of lots — keep running')} onClick={() => void setStatus([it.key], 'run')} style={{ ...styles.secondaryBtn, padding: '1px 6px', fontSize: 11 }}>↩</button>
+            </div>))}
+            {pick.length === 0 && <div style={{ fontSize: 12, color: '#64748b', padding: 8 }}>{tr('இன்னும் எந்த item-ஐயும் Lot-க்கு உறுதி செய்யவில்லை. மேலே உள்ள ERP பரிந்துரையில் "✅ Lot-க்கு" அழுத்துங்கள், அல்லது 📋 பக்கத்தில் 🔴 என்று மாற்றுங்கள்.', 'Nothing confirmed for lots yet. Press "✅ To lot" in the ERP suggestion above, or set 🔴 in 📋.')}</div>}
+          </div>
         </div>
-        <div style={{ maxHeight: 460, overflow: 'auto' }}>{pick.map(it => (
-          <label key={it.key} style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '4px 2px', borderBottom: '1px solid #f1f5f9', fontSize: 13, cursor: 'pointer' }}>
-            <input type="checkbox" checked={sel.has(it.key)} onChange={() => toggle(it.key)} />
-            <span style={{ flex: 1 }}>{it.name} <span style={{ fontSize: 11, color: '#64748b' }}>{KIND[it.kind]()}</span></span>
-            <b>{pcs(it.godownPcs + (withShops ? it.shopPcs : 0))}</b>
-          </label>))}
-          {pick.length === 0 && <div style={{ fontSize: 12, color: '#64748b' }}>{tr('மூடும் item இல்லை.', 'No closing items.')}</div>}
+        <div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+            <label style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={withShops} onChange={e => setWithShops(e.target.checked)} />{tr('ஷோரூம் ஸ்டாக்கையும் சேர்', 'Include showroom stock')}</label>
+            {rows.length > 0 && <ShareBar doc={{ title: tr('Lot விற்பனைப் பட்டியல்', 'Lot sale list'), headers: H, rows, boldRows: bold, summary: tr(`மொத்தம் ${pcs(totQ)} பீஸ் • Lot மதிப்பு ₹${money(totV)}`, `Total ${pcs(totQ)} pcs • Lot value ₹${money(totV)}`), footer: [tr(`மொத்தம் ${pcs(totQ)} பீஸ் • Lot மதிப்பு ₹${money(totV)}`, `Total ${pcs(totQ)} pcs • Lot value ₹${money(totV)}`)] }} />}
+          </div>
+          {chosen.length === 0 ? <div style={{ padding: 20, border: '1px dashed #cbd5e1', borderRadius: 10, color: '#64748b', fontSize: 13 }}>{tr('இடப்பக்கம் item-களைத் தேர்வு செய்யுங்கள் — சைஸ் வாரி Lot பட்டியல், நீங்கள் போட்ட தள்ளுபடியுடன் இங்கே வரும்.', 'Choose items on the left — the size-wise lot list with your discount appears here.')}</div> : (
+            <>
+              <div style={{ background: '#fef3c7', borderRadius: 8, padding: '8px 12px', marginBottom: 8, fontSize: 14 }}><b>{tr(`${chosen.length} item • ${pcs(totQ)} பீஸ் • Lot மதிப்பு ₹${money(totV)}`, `${chosen.length} items • ${pcs(totQ)} pcs • Lot value ₹${money(totV)}`)}</b>{noPrice > 0 && <span style={{ color: '#b91c1c', marginLeft: 10, fontSize: 12 }}>{tr(`⚠ ${noPrice} பீஸுக்கு விற்பனை விலை இல்லை`, `⚠ ${noPrice} pcs have no selling price`)}</span>}</div>
+              <TableWrap minWidth={680}>
+                <thead><tr style={{ background: '#78350f', color: 'white' }}>{H.map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+                <tbody>{rows.map((r, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0', fontWeight: bold.includes(i) ? 800 : 400, background: bold.includes(i) ? '#fef3c7' : undefined }}>{r.map((c, j) => <td key={j} style={{ ...styles.td, textAlign: j >= 2 ? 'right' : 'left' }}>{c}</td>)}</tr>)}</tbody>
+              </TableWrap>
+            </>)}
         </div>
-      </div>
-      <div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
-          <label style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={withShops} onChange={e => setWithShops(e.target.checked)} />{tr('ஷோரூம் ஸ்டாக்கையும் சேர்', 'Include showroom stock')}</label>
-          {rows.length > 0 && <ShareBar doc={{ title: tr('Lot விற்பனைப் பட்டியல்', 'Lot sale list'), headers: [tr('Item', 'Item'), tr('சைஸ்', 'Size'), tr('பீஸ்', 'Pcs'), tr('விற்பனை விலை', 'Selling price'), tr(`Lot விலை (${LOT_PCT}%)`, `Lot price (${LOT_PCT}%)`), tr('தொகை', 'Amount')], rows, boldRows: bold, summary: tr(`மொத்தம் ${pcs(totQ)} பீஸ் • Lot மதிப்பு ₹${money(totV)}`, `Total ${pcs(totQ)} pcs • Lot value ₹${money(totV)}`), footer: [tr(`மொத்தம் ${pcs(totQ)} பீஸ் • Lot மதிப்பு ₹${money(totV)}`, `Total ${pcs(totQ)} pcs • Lot value ₹${money(totV)}`)] }} />}
-        </div>
-        {chosen.length === 0 ? <div style={{ padding: 20, border: '1px dashed #cbd5e1', borderRadius: 10, color: '#64748b', fontSize: 13 }}>{tr('இடப்பக்கம் item-களைத் தேர்வு செய்யுங்கள் — சைஸ் வாரி Lot பட்டியல், Lot விலையுடன் இங்கே வரும்.', 'Choose items on the left — the size-wise lot list with lot prices appears here.')}</div> : (
-          <>
-            <div style={{ background: '#fef3c7', borderRadius: 8, padding: '8px 12px', marginBottom: 8, fontSize: 14 }}><b>{tr(`${chosen.length} item • ${pcs(totQ)} பீஸ் • Lot மதிப்பு ₹${money(totV)}`, `${chosen.length} items • ${pcs(totQ)} pcs • Lot value ₹${money(totV)}`)}</b>{noPrice > 0 && <span style={{ color: '#b91c1c', marginLeft: 10, fontSize: 12 }}>{tr(`⚠ ${noPrice} பீஸுக்கு விற்பனை விலை இல்லை`, `⚠ ${noPrice} pcs have no selling price`)}</span>}</div>
-            <TableWrap minWidth={620}>
-              <thead><tr style={{ background: '#78350f', color: 'white' }}>{[tr('Item', 'Item'), tr('சைஸ்', 'Size'), tr('பீஸ்', 'Pcs'), tr('விற்பனை விலை', 'Selling price'), tr(`Lot விலை (${LOT_PCT}%)`, `Lot price (${LOT_PCT}%)`), tr('தொகை', 'Amount')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
-              <tbody>{rows.map((r, i) => <tr key={i} style={{ borderBottom: '1px solid #e2e8f0', fontWeight: bold.includes(i) ? 800 : 400, background: bold.includes(i) ? '#fef3c7' : undefined }}>{r.map((c, j) => <td key={j} style={{ ...styles.td, textAlign: j >= 2 ? 'right' : 'left' }}>{c}</td>)}</tr>)}</tbody>
-            </TableWrap>
-          </>)}
       </div>
     </div>
   );

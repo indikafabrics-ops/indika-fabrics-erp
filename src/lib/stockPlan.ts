@@ -38,10 +38,11 @@ export interface PlanCfg {
   rollM: number;        // fabric: buy in rolls of this many meters (0 = exact meters)
   salesWindow: number;  // days of Packing-Slip outflow used to work out the daily pace
   r1Day: number; r1Pct: number; r2Day: number; r2Pct: number; r3Day: number; r3Pct: number; // 3 DISPATCH days a month, each with this % of the month's goods for the showrooms
+  monthMin: number; monthMax: number; // production: monthly target (pcs) the Admin fixes
   prodLead: number;     // days from cutting to Ready Stock (cut this many days before a dispatch day)
   cfgVer?: number;
 }
-export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: true, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10, workDays: 26, leadDays: 7, rollM: 0, salesWindow: 60, r1Day: 5, r1Pct: 30, r2Day: 15, r2Pct: 20, r3Day: 25, r3Pct: 50, prodLead: 10, cfgVer: 2 };
+export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: true, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10, workDays: 26, leadDays: 7, rollM: 0, salesWindow: 60, r1Day: 5, r1Pct: 30, r2Day: 15, r2Pct: 20, r3Day: 25, r3Pct: 50, prodLead: 10, monthMin: 15000, monthMax: 25000, cfgVer: 2 };
 export const CFG: PlanCfg = { ...DEFAULT_CFG };
 const CFG_PATH = 'catalog/plan/settings.json';
 export let LOT_PCT = CFG.lotPct;          // lot price = this % of the selling price
@@ -105,7 +106,7 @@ export const saveStatus = (entries: Record<string, Status | null>) => withKvRetr
 
 export async function buildPlan(): Promise<PlanData> {
   const today = todayStr();
-  await loadCfg();
+  await loadCfg(); await loadLotDisc();
   const [ready, cut, names, cats, ledger, cutSizes, binfoRaw, dmRaw, slips, status, seen] = await Promise.all([
     fetchAll('pommys_ready_stock', 'id,batch_code,model_name,design_no,color,ready_pieces'),
     fetchAll('pommys_cutting_batches', 'batch_code,product_model,total_pieces,created_at').catch(() => [] as any[]),
@@ -262,7 +263,17 @@ export const godownTotal = (c: SizeCell) => Object.values(c.godown).reduce((a, b
 export const shopTotal = (c: SizeCell) => Object.values(c.shops).reduce((a, b) => a + b, 0);
 export const sizeList = (it: PlanItem) => Object.keys(it.sizes).sort(sortSizes);
 export const dmy = (d: string) => (d && d.length >= 10 ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` : d || '-');
-export const lotPrice = (price: number) => Math.round(price * LOT_PCT) / 100;
+/** lot discount % the Admin fixed per item (catalog/plan/lot_disc.json); an item without one uses the default (100 − Lot price %) */
+export let LOT_DISC: Record<string, number> = {};
+const DISC_PATH = 'catalog/plan/lot_disc.json';
+export const discOf = (key?: string) => (key && LOT_DISC[key] !== undefined ? LOT_DISC[key] : 100 - LOT_PCT);
+export const lotPrice = (price: number, key?: string) => Math.round(price * (100 - discOf(key))) / 100;
+export const loadLotDisc = async () => { LOT_DISC = await readJson<number>(DISC_PATH).catch(() => ({} as Record<string, number>)); return LOT_DISC; };
+export const saveLotDisc = (entries: Record<string, number | null>) => withKvRetry(async () => {
+  const all = await readJson<any>(DISC_PATH);
+  Object.entries(entries).forEach(([k, v]) => { if (v === null || v === undefined || isNaN(v)) delete all[k]; else all[k] = Math.max(0, Math.min(95, v)); });
+  await writeJson(DISC_PATH, all); LOT_DISC = { ...all };
+});
 
 /** suggested markdown for old stock: never below the lot price (50% of selling price) */
 export function markdownFor(age: number, kind: Kind): number {
