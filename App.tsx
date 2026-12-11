@@ -35,6 +35,7 @@ import { pendingCount } from './lib/approvals';
 import YearClosingModule from './modules/YearClosingModule';
 import OrdersModule from './modules/OrdersModule';
 import OrderReports from './modules/OrderReports';
+import StockPlanner from './modules/StockPlanner';
 import MastersModule from './modules/MastersModule';
 import OrderEntryModule from './modules/OrderEntryModule';
 import { withShowroom } from './lib/showroomUsers';
@@ -271,6 +272,15 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
   const effectiveKeys = getEffectiveMenus(user);
   const allowedMenus = MENU_ITEMS.filter(m => effectiveKeys.includes(m.key) && (!ADMIN_ONLY_MENUS.includes(m.key) || role === 'ADMIN') && m.key !== 'guide');
   const [activeMenu, setActiveMenu] = useState<MenuKey>(allowedMenus[0]?.key || 'catalog');
+  // related pages share ONE side-menu entry and switch by tabs on top (rights stay per page)
+  const HUBS: { keys: MenuKey[]; label: () => string; tabs: Partial<Record<MenuKey, () => string>> }[] = [
+    { keys: ['orders', 'orderform', 'orderreports'], label: () => tr('📋 ஆர்டர்', '📋 Orders'), tabs: { orders: () => tr('📋 ஆர்டர் மேசை', '📋 Order desk'), orderform: () => tr('📝 புதிய ஆர்டர்', '📝 New order'), orderreports: () => tr('📈 ஆர்டர் அறிக்கைகள்', '📈 Order reports') } },
+    { keys: ['catalog', 'catphotos'], label: () => tr('📒 கேட்லாக்', '📒 Catalog'), tabs: { catalog: () => tr('📒 கேட்லாக்', '📒 Catalog'), catphotos: () => tr('📷 படங்கள்', '📷 Photos') } },
+    { keys: ['records', 'approvals'], label: () => tr('✏️ திருத்தம் & அனுமதி', '✏️ Edits & Approvals'), tabs: { records: () => tr('✏️ பதிவுகளைத் திருத்து / நீக்கு', '✏️ Edit / delete records'), approvals: () => tr('✅ அனுமதிகள்', '✅ Approvals') } },
+    { keys: ['reports', 'analysis'], label: () => tr('📊 அறிக்கைகள்', '📊 Reports'), tabs: { reports: () => tr('📦 ஸ்டாக் & துணி அறிக்கைகள்', '📦 Stock & fabric reports'), analysis: () => tr('🔎 தேடல், லாபம் & பகுப்பாய்வு', '🔎 Search, profit & analysis') } }
+  ];
+  const hubOf = (k: MenuKey) => HUBS.find(h => h.keys.includes(k));
+  const hubKeys = (k: MenuKey) => { const h = hubOf(k); return h ? h.keys.filter(x => allowedMenus.some(m => m.key === x)) : [k]; };
   const [showHelp, setShowHelp] = useState(false);
   const [pending, setPending] = useState(0);
   useEffect(() => {
@@ -349,6 +359,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
       case 'yearclosing': return <YearClosingModule />;
       case 'masters': return <MastersModule user={user} />;
       case 'orderreports': return <OrderReports user={user} />;
+      case 'stockplan': return role === 'ADMIN' ? <StockPlanner /> : null;
       case 'orderform': return <OrderEntryModule user={user} onNavigate={select} />;
     case 'orders': return <OrdersModule user={user} onNavigate={select} />;
       default: return null;
@@ -380,13 +391,13 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
 
         <div role="navigation" aria-label={tr('முதன்மை மெனு', 'Main menu')} style={{ flex: 1, padding: '10px 0', display: 'flex', flexDirection: 'column', gap: '2px', overflowY: 'auto' }}>
           {(['main', 'entry', 'report', 'admin'] as MenuGroup[]).map(g => {
-            const items = allowedMenus.filter(m => MENU_GROUP[m.key] === g);
+            const items = allowedMenus.filter(m => { const h = hubOf(m.key); return (h ? MENU_GROUP[allowedMenus.find(x => h.keys.includes(x.key))!.key] : MENU_GROUP[m.key]) === g && (!h || allowedMenus.find(x => h.keys.includes(x.key))!.key === m.key); });
             if (!items.length) return null;
             return (
               <div key={g} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                 {GROUP_TITLE[g] && <div style={{ padding: '12px 18px 4px', fontSize: '11px', letterSpacing: '1px', color: g === 'entry' ? '#fbbf24' : g === 'report' ? '#38bdf8' : '#94a3b8', fontWeight: 'bold', borderTop: '1px solid #1e293b', marginTop: '6px' }}>{GROUP_TITLE[g]}</div>}
                 {items.map(item => (
-                  <div key={item.key} role="button" tabIndex={0} aria-current={activeMenu === item.key && !showHelp ? 'page' : undefined} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(item.key); } }} style={styles.menuItem(activeMenu === item.key)} onClick={() => select(item.key)}>{item.label}{item.key === 'approvals' && pending > 0 && <span style={{ marginLeft: '8px', background: '#dc2626', color: 'white', borderRadius: '10px', padding: '1px 8px', fontSize: '11px', fontWeight: 'bold' }}>{pending}</span>}</div>
+                  <div key={item.key} role="button" tabIndex={0} aria-current={hubKeys(item.key).includes(activeMenu) && !showHelp ? 'page' : undefined} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(hubKeys(item.key)[0]); } }} style={styles.menuItem(hubKeys(item.key).includes(activeMenu))} onClick={() => select(hubKeys(item.key)[0])}>{hubOf(item.key)?.label() || item.label}{hubKeys(item.key).includes('approvals') && pending > 0 && <span style={{ marginLeft: '8px', background: '#dc2626', color: 'white', borderRadius: '10px', padding: '1px 8px', fontSize: '11px', fontWeight: 'bold' }}>{pending}</span>}</div>
                 ))}
               </div>
             );
@@ -424,6 +435,7 @@ function Shell({ user, onLogout }: { user: any; onLogout: () => void }) {
             <button type="button" onClick={goBack} style={{ ...styles.secondaryBtn, marginBottom: '12px', padding: '6px 14px', fontWeight: 'bold' }}>← {tr('பின்', 'Back')}{trail[trail.length - 1] ? ` (${(MENU_ITEMS.find(m => m.key === trail[trail.length - 1])?.label || '').replace(/^\S+\s/, '')})` : ''}</button>
           )}
           {/* key = remount on menu change so every module loads fresh data */}
+          {!showHelp && hubKeys(activeMenu).length > 1 && <div className="no-print" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12, borderBottom: '2px solid #e2e8f0', paddingBottom: 8 }}>{hubKeys(activeMenu).map(k => <button key={k} type="button" onClick={() => select(k)} style={{ ...styles.secondaryBtn, fontWeight: 800, background: activeMenu === k ? '#0f172a' : '#f1f5f9', color: activeMenu === k ? 'white' : '#334155' }}>{hubOf(k)?.tabs[k]?.() || k}{k === 'approvals' && pending > 0 ? ` (${pending})` : ''}</button>)}</div>}
           <div key={showHelp ? 'help' : activeMenu}><ErrorBoundary>{showHelp ? <HelpModule allowed={effectiveKeys} /> : page(activeMenu)}</ErrorBoundary></div>
         </div>
       </div>

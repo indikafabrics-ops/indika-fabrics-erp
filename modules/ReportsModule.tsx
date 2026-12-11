@@ -326,12 +326,11 @@ export default function ReportsModule() {
     <div style={styles.card}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '2px solid #e2e8f0', paddingBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {tabBtn('summary', '📊 Stock Summary')}
-          {tabBtn('godown', '📦 Fabric Godown')}
-          {tabBtn('exceptions', '⚠️ End Bits & Damage')}
-          {tabBtn('batch', '✂️ Cutting Batch-wise')}
-          {tabBtn('insights', '📈 Sales & Re-cut')}
-          {tabBtn('history', '📅 Supplier History')}
+          {tabBtn('summary', tr('📊 ஸ்டாக் சுருக்கம்', '📊 Stock Summary'))}
+          {tabBtn('godown', tr('📦 துணி கோடவுன்', '📦 Fabric Godown'))}
+          {tabBtn('exceptions', tr('⚠️ எண்ட் பிட் & சேதம்', '⚠️ End Bits & Damage'))}
+          {tabBtn('batch', tr('✂️ கட்டிங் பேட்ச் வாரி', '✂️ Cutting Batch-wise'))}
+          {tabBtn('history', tr('📅 சப்ளையர் பில்கள்', '📅 Supplier Bills'))}
         </div>
         <button type="button" onClick={() => { setRefreshKey(k => k + 1); load(tab); }} style={styles.secondaryBtn}>{tr(`↻ புதுப்பி`, `↻ Refresh`)}</button>
       </div>
@@ -368,7 +367,7 @@ export default function ReportsModule() {
                 <tr key={c.name} onClick={() => setCentre(centre === c.name ? '' : c.name)} style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', background: centre === c.name ? '#eff6ff' : undefined }}>
                   <td style={styles.td}><b>{c.name === GODOWN ? '👕 ' : '🏬 '}{c.name}</b></td><td style={styles.td}>{c.designs}</td>
                   <td style={{ ...styles.td, fontWeight: 'bold', color: '#059669' }}>{pcs(c.pcs)}</td>{showCostCol && <td style={styles.td}>₹ {money(c.cost)}</td>}{showMrpCol && <td style={styles.td}>₹ {money(c.mrp)}</td>}
-                  <td style={styles.td}><button type="button" aria-label={`Centre ${c.name}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{centre === c.name ? tr('▲ மூடு', '▲ Close') : tr('விவரம் →', 'Details →')}</button></td>
+                  <td style={styles.td}><button type="button" aria-label={tr(`மையம் ${c.name}`, `Centre ${c.name}`)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{centre === c.name ? tr('▲ மூடு', '▲ Close') : tr('விவரம் →', 'Details →')}</button></td>
                 </tr>
               ))}
               {centreRows.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>{tr(`மொத்தம்`, `Total`)}</td><td style={styles.td} /><td style={styles.td}>{pcs(centreRows.reduce((a, c) => a + c.pcs, 0))}</td>{showCostCol && <td style={styles.td}>₹ {money(centreRows.reduce((a, c) => a + c.cost, 0))}</td>}{showMrpCol && <td style={styles.td}>₹ {money(centreRows.reduce((a, c) => a + c.mrp, 0))}</td>}<td style={styles.td} /></tr>}
@@ -520,7 +519,7 @@ export default function ReportsModule() {
                 <tr key={c.item} onClick={() => setFabItem(fabItem === c.item ? '' : c.item)} style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', background: fabItem === c.item ? '#eff6ff' : undefined }}>
                   <td style={styles.td}><b>🧵 {c.item}</b></td><td style={styles.td}>{c.lines}</td>
                   <td style={{ ...styles.td, color: '#059669', fontWeight: 'bold' }}>{r3(c.meters)}</td><td style={styles.td}>₹ {money(c.value)}</td>
-                  <td style={styles.td}><button type="button" aria-label={`Fabric ${c.item}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{fabItem === c.item ? tr('▲ மூடு', '▲ Close') : tr('விவரம் →', 'Details →')}</button></td>
+                  <td style={styles.td}><button type="button" aria-label={tr(`துணி ${c.item}`, `Fabric ${c.item}`)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{fabItem === c.item ? tr('▲ மூடு', '▲ Close') : tr('விவரம் →', 'Details →')}</button></td>
                 </tr>
               ))}
               {fabByItem.length > 0 && <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>{tr(`மொத்தம்`, `Total`)}</td><td style={styles.td}>{fabric.length}</td><td style={styles.td}>{r3(fabricTotal)}</td><td style={styles.td}>₹ {money(fabricValue)}</td><td style={styles.td} /></tr>}
@@ -571,7 +570,7 @@ export default function ReportsModule() {
               {exGroups.length === 0 ? <EmptyRow cols={4} text={tr('எண்ட் பிட்ஸ் / டேமேஜ் பதிவுகள் இல்லை.', 'No End Bits / Damage records.')} /> : exGroups.map(g => (
                 <tr key={g.key} onClick={() => setExType(exType === g.key ? '' : g.key)} style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', background: exType === g.key ? '#eff6ff' : undefined }}>
                   <td style={styles.td}><b style={{ color: g.color }}>{g.label}</b></td><td style={styles.td}>{g.rows.length}</td><td style={{ ...styles.td, fontWeight: 'bold' }}>{g.qty}</td>
-                  <td style={styles.td}><button type="button" aria-label={`Exception ${g.key}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{exType === g.key ? tr('▲ மூடு', '▲ Close') : tr('விவரம் →', 'Details →')}</button></td>
+                  <td style={styles.td}><button type="button" aria-label={tr(`விதிவிலக்கு ${g.key}`, `Exception ${g.key}`)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{exType === g.key ? tr('▲ மூடு', '▲ Close') : tr('விவரம் →', 'Details →')}</button></td>
                 </tr>
               ))}
             </tbody>
@@ -633,7 +632,7 @@ export default function ReportsModule() {
                   <tr key={c.name} onClick={() => setSupOpen(supEff === c.name ? '' : c.name)} style={{ borderBottom: '1px solid #e2e8f0', cursor: 'pointer', background: supEff === c.name ? '#eff6ff' : undefined }}>
                     <td style={styles.td}><b>🏭 {c.name}</b></td><td style={styles.td}>{c.bills}</td><td style={styles.td}>{c.items}</td><td style={styles.td}>{c.last || '-'}</td>
                     <td style={{ ...styles.td, fontWeight: 'bold' }}>₹ {money(c.value)}</td>
-                    <td style={styles.td}><button type="button" aria-label={`Supplier ${c.name}`} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{supEff === c.name ? tr('▲ மூடு', '▲ Close') : 'Bills →'}</button></td>
+                    <td style={styles.td}><button type="button" aria-label={tr(`சப்ளையர் ${c.name}`, `Supplier ${c.name}`)} style={{ ...styles.secondaryBtn, padding: '4px 10px', fontSize: 12 }}>{supEff === c.name ? tr('▲ மூடு', '▲ Close') : 'Bills →'}</button></td>
                   </tr>
                 ))}
                 <tr style={{ background: '#f1f5f9', fontWeight: 'bold' }}><td style={styles.td}>{tr(`மொத்தம்`, `Total`)}</td><td style={styles.td}>{filteredHistory.length}</td><td style={styles.td} colSpan={2} /><td style={styles.td}>₹ {money(historyTotal)}</td><td style={styles.td} /></tr>

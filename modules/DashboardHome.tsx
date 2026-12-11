@@ -54,6 +54,13 @@ export default function DashboardHome({ onNavigate, allowedMenus }: { onNavigate
         </div>
       )}
 
+      {can('stockplan') && (
+        <button type="button" onClick={() => onNavigate('stockplan')} style={{ ...styles.card, borderTop: '4px solid #0f766e', textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', width: '100%' }}>
+          <span style={{ fontSize: 28 }}>🧭</span>
+          <span style={{ flex: 1 }}><b style={{ fontSize: 16, color: '#0f766e' }}>{tr('இன்று என்ன செய்வது? → ஸ்டாக் திட்டம்', 'What to do today? → Stock Plan')}</b><br /><span style={{ fontSize: 13, color: '#475569' }}>{tr('அனுப்ப • வெட்ட (டெஸ்பாட்ச் வாரி) • Lot • தரவுச் சரிசெய்தல் — ஒரே பக்கத்தில்', 'Send • Cut (by dispatch) • Lots • Data fixes — on one page')}</span></span>
+        </button>
+      )}
+
       {/* ---------------- REPORT ---------------- */}
       <div style={{ ...styles.card, borderTop: '4px solid #0ea5e9', display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <h4 style={{ margin: 0, color: '#0f172a' }}>{tr(`📊 அறிக்கை`, `📊 Report`)}</h4>
@@ -66,7 +73,7 @@ export default function DashboardHome({ onNavigate, allowedMenus }: { onNavigate
             <StatCard label={tr('ஷோரூம் ஸ்டாக் (பீஸ்)', 'Showroom Stock (Pcs)')} value={snap.showroomPieces} color="#7c3aed" sub={snap.showroomBusy !== undefined ? tr(`பிசி ${snap.showroomBusy} • என்ட்ரி ${snap.showroomEntry} → விவரம்`, `Busy ${snap.showroomBusy} • Entry ${snap.showroomEntry} → details`) : tr('கிளிக் → விவரம்', 'Click → details')} onClick={() => drill.open('showroom')} />
             <StatCard label={tr('எண்ட் பிட்ஸ் ஸ்டாக் (மீ)', 'End Bits Stock (M)')} value={r3(snap.endBitMeters)} color="#ea580c" sub={tr('கிளிக் → விவரம்', 'Click → details')} onClick={() => drill.open('endbit')} />
             <StatCard label={tr('டேமேஜ் / செகண்ட்ஸ் (பீஸ்)', 'Damage / Seconds (Pcs)')} value={snap.damagePieces} color="#dc2626" sub={snap.damageMeters > 0 ? `+ ${r3(snap.damageMeters)} M fabric damage →` : tr('கிளிக் → விவரம்', 'Click → details')} onClick={() => drill.open('damage')} />
-            {snap.lowTrims > 0 && <StatCard label={tr('குறைந்த ஸ்டாக் டிரிம்ஸ்', 'Low Stock Trims')} value={snap.lowTrims} color="#b45309" sub="Open Store Room →" onClick={go('storeroom')} />}
+            {snap.lowTrims > 0 && <StatCard label={tr('குறைந்த ஸ்டாக் டிரிம்ஸ்', 'Low Stock Trims')} value={snap.lowTrims} color="#b45309" sub={tr('ஸ்டோர் ரூமைத் திற →', 'Open Store Room →')} onClick={go('storeroom')} />}
           </div>
         )}
         {group('report').length > 0 && <div style={grid}>{group('report').map(item => navBtn(item, '#0ea5e9'))}</div>}
