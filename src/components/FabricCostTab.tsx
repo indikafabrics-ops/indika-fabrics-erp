@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { num, pcs, todayStr } from '../lib/helpers';
 import { errMsg, fetchAll } from '../lib/supabase';
 import { loadCostSheets, type CostSheet } from '../lib/costSheets';
-import { CANDY_KG, COTTONS, varietyOf, DEFAULT_MASTERS, costFabric, landed, loadFabrics, loadMasters, loadPrintLists, loadPrintRates, loadRates, parseConstruction, saveCotton, saveFabric, saveMasters, savePrintRate, saveYarnQuote, yarnKey, yarnRate, type FabMasters, type FabRates, type PrintRate, type SavedFabric } from '../lib/fabricCost';
+import { CANDY_KG, COTTONS, varietyOf, PRINT_FABRICS, PRINT_RATE_OPTS, saveAllRates, mixPrint, fabricOfPrint, printFabricOfYarn, DEFAULT_MASTERS, costFabric, landed, loadFabrics, loadMasters, loadPrintLists, loadPrintRates, loadRates, parseConstruction, saveCotton, saveFabric, saveMasters, savePrintRate, saveYarnQuote, yarnKey, yarnRate, type FabMasters, type FabRates, type PrintRate, type SavedFabric } from '../lib/fabricCost';
 import { getAuditUser } from '../lib/audit';
 import ShareBar from './ShareBar';
 import { TableWrap, Loading, notify, styles } from './ui';
@@ -14,8 +14,11 @@ const dmy = (d: string) => (d ? `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0,
 const daysAgo = (d: string) => (d ? Math.round((new Date(todayStr() + 'T00:00:00').getTime() - new Date(d + 'T00:00:00').getTime()) / 86400000) : 9999);
 /** pick-lists (any value can still be typed in the one-line box) */
 const COUNTS = [10, 16, 20, 24, 30, 34, 40, 50, 60, 70, 80, 100, 120];
-const REEDS = [48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 120, 128, 132, 140, 144, 160];
-const PICKS = [40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 120, 128, 136, 144];
+// every even reed/pick the market weaves (40–200); custom entry still allowed
+const REEDS = Array.from({ length: 81 }, (_, i) => 40 + i * 2);
+const PICKS = Array.from({ length: 71 }, (_, i) => 40 + i * 2);
+// our main fabric is 40s x 40s cotton: the reed x pick qualities sold in the market
+const OURS: [string, string][] = [[60, 60], [64, 60], [68, 64], [68, 68], [72, 68], [76, 68], [76, 72], [80, 72], [80, 80], [84, 80], [88, 80], [90, 88], [92, 80], [92, 88], [96, 88], [100, 80], [100, 88], [108, 72], [110, 76], [120, 70], [124, 64], [132, 72], [140, 80]].map(([r, p]) => [`${r} x ${p}${r === 92 && p === 88 ? ' ★' : ''}`, `40s x 40s / ${r} x ${p}`]);
 /** common market constructions — a starting point, change any part */
 const PRESETS: [string, string][] = [
   ['Cambric 40s', '40s x 40s / 92 x 88'], ['Cambric 60s', '60s x 60s / 92 x 88'], ['Poplin 40s', '40s x 40s / 132 x 72'], ['Poplin 60s', '60s x 60s / 132 x 72'],
@@ -36,10 +39,10 @@ export default function FabricCostTab() {
   const [cons, setCons] = useState('40s x 40s / 92 x 88');
   const [yarn, setYarn] = useState('carded'); const [weave, setWeave] = useState('plain'); const [loom, setLoom] = useState('power'); const [finish, setFinish] = useState('grey');
   const [width, setWidth] = useState(44); const [supplier, setSupplier] = useState('');
-  const [candy, setCandy] = useState(''); const [cotton, setCotton] = useState('S6'); const [pType, setPType] = useState(''); const [pCentre, setPCentre] = useState(''); const [qKey, setQKey] = useState(''); const [qRate, setQRate] = useState('');
+  const [candy, setCandy] = useState(''); const [cotton, setCotton] = useState('S6'); const [pType, setPType] = useState('__mix'); const [pCentre, setPCentre] = useState(''); const [qKey, setQKey] = useState(''); const [qRate, setQRate] = useState('');
   const [sheetKey, setSheetKey] = useState(''); const [sheetWidth, setSheetWidth] = useState(44);
   const [fname, setFname] = useState(''); const [showM, setShowM] = useState(false);
-  const [prints, setPrints] = useState<PrintRate[]>([]); const [plists, setPlists] = useState<{ centres: string[]; types: string[] }>({ centres: [], types: [] }); const [printId, setPrintId] = useState('');
+  const [prints, setPrints] = useState<PrintRate[]>([]); const [plists, setPlists] = useState<{ centres: string[]; types: string[] }>({ centres: [], types: [] }); const [printId, setPrintId] = useState(''); const [pManual, setPManual] = useState(0);
 
   const load = () => Promise.all([loadPrintRates().then(setPrints).catch(() => undefined), loadPrintLists().then(setPlists).catch(() => undefined)]).then(() => Promise.all([loadMasters(), loadRates(), loadFabrics(), loadCostSheets().catch(() => ({} as Record<string, CostSheet>)), fetchAll('pommys_fabric_stock', 'id,item_name,design_no,rate_per_meter,created_at').catch(() => [] as any[])])
     .then(([a, b, c, d, e]) => { setM(a); setRates(b); setSaved(c as Record<string, SavedFabric>); setSheets(d as Record<string, CostSheet>); setLastBuy((e as any[]).filter(x => num(x.rate_per_meter) > 0).reverse()); })
@@ -48,8 +51,11 @@ export default function FabricCostTab() {
 
   const parsed = parseConstruction(cons);
   const ratesAll = rates; const rates2 = useMemo(() => (ratesAll ? { ...ratesAll, cotton: ratesAll.cotton.filter(x => varietyOf(x) === cotton) } : null), [ratesAll, cotton]);
-  const pickPrint = () => { if (printId) return prints.find(x => x.id === printId) || null; if (!pType) return null; const xs = prints.filter(x => x.type === pType && (!pCentre || x.centre === pCentre)).sort((a, b) => landed(a) - landed(b)); return xs[0] || null; };
-  const pr = finish === 'print' ? pickPrint() : null;
+  const mixed = m ? mixPrint(prints, m.printMix || [], printFabricOfYarn(yarn)) : { quote: null, parts: [] };
+  const pickPrint = () => { if (printId) return prints.find(x => x.id === printId) || null; if (!pType) return null; if (pType === '__mix') return mixed.quote; const pf = printFabricOfYarn(yarn); const xs = prints.filter(x => x.type === pType && fabricOfPrint(x) === pf && (!pCentre || x.centre === pCentre)).sort((a, b) => landed(a) - landed(b)); return xs[0] || null; };
+  const pr0 = finish === 'print' ? pickPrint() : null;
+  // a print rate chosen by hand overrides the quote / mix (keeps its shrink)
+  const pr: PrintRate | null = finish === 'print' && pManual > 0 ? { ...(pr0 || { type: 'Manual', centre: '', fabric: printFabricOfYarn(yarn), party: '', minOrder: 0, shrink: 0, days: 0, date: '' }), id: 'manual', rate: pManual, transport: 0 } as PrintRate : pr0;
   const res = useMemo(() => (m && rates ? costFabric(m, rates2!, cons, yarn, weave, loom, finish, width, pr) : null), [m, rates2, cons, yarn, weave, loom, finish, width, pr]);
   const byWidth = useMemo(() => (m && rates ? m.widths.map(w => ({ w, r: costFabric(m, rates2!, cons, yarn, weave, loom, finish, w, pr) })) : []), [m, rates2, cons, yarn, weave, loom, finish, pr]);
   if (err) return <div style={{ color: '#b91c1c' }}>⚠️ {err}</div>;
@@ -71,6 +77,7 @@ export default function FabricCostTab() {
 
   return (
     <div>
+      <RateUpdatePanel m={m} rates={rates} prints={prints} busy={busy} onSave={x => void act(() => saveAllRates({ ...x, by: getAuditUser().who }), tr('ரேட்டுகள் புதுப்பிக்கப்பட்டன', 'Rates updated'))} />
       {/* today's rates */}
       <div style={{ background: stale ? '#fef3c7' : '#f0fdf4', border: `1px solid ${stale ? '#fcd34d' : '#bbf7d0'}`, borderRadius: 12, padding: '10px 14px', marginBottom: 12 }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -92,7 +99,7 @@ export default function FabricCostTab() {
             {(() => { const p = parsed || { warpNe: 40, weftNe: 40, epi: 92, ppi: 88, greyWidth: 0 }; const put = (k: 'warpNe' | 'weftNe' | 'epi' | 'ppi', v: number) => { const q = { ...p, [k]: v }; setCons(`${q.warpNe}s x ${q.weftNe}s / ${q.epi} x ${q.ppi}`); };
               const pl = (label: string, k: 'warpNe' | 'weftNe' | 'epi' | 'ppi', list: number[], sfx = '') => <NumPick key={k} label={label} value={p[k]} list={list} sfx={sfx} onChange={v => put(k, v)} />;
               return <>{pl(tr('பாவு count', 'Warp count'), 'warpNe', COUNTS, 's')}{pl(tr('ஊடை count', 'Weft count'), 'weftNe', COUNTS, 's')}{pl(tr('Reed (EPI)', 'Reed (EPI)'), 'epi', REEDS)}{pl(tr('Pick (PPI)', 'Pick (PPI)'), 'ppi', PICKS)}
-                <label style={{ display: 'flex', flexDirection: 'column', fontSize: 11, color: '#475569' }}>{tr('மார்க்கெட் துணி', 'Market fabric')}<select aria-label={tr('மார்க்கெட் துணி', 'Market fabric')} value="" onChange={e => { if (e.target.value) setCons(e.target.value); }} style={{ ...styles.input, padding: '4px 6px', width: 200 }}><option value="">{tr('தேர்வு செய்க…', 'Choose…')}</option>{PRESETS.map(([n, c]) => <option key={n} value={c}>{n} — {c}</option>)}</select></label></>; })()}
+                <label style={{ display: 'flex', flexDirection: 'column', fontSize: 11, color: '#475569' }}>{tr('மார்க்கெட் துணி', 'Market fabric')}<select aria-label={tr('மார்க்கெட் துணி', 'Market fabric')} value="" onChange={e => { if (e.target.value) setCons(e.target.value); }} style={{ ...styles.input, padding: '4px 6px', width: 200 }}><option value="">{tr('தேர்வு செய்க…', 'Choose…')}</option><optgroup label={tr('40s x 40s காட்டன் (நமது)', '40s x 40s cotton (ours)')}>{OURS.map(([n, c]) => <option key={c} value={c}>40s x 40s — {n}</option>)}</optgroup><optgroup label={tr('மற்ற துணிகள்', 'Other fabrics')}>{PRESETS.map(([n, c]) => <option key={n} value={c}>{n} — {c}</option>)}</optgroup></select></label></>; })()}
           </div>
           <span style={{ fontWeight: 400, color: parsed ? '#166534' : '#b91c1c' }}>{parsed ? tr(`பாவு Ne ${parsed.warpNe} • ஊடை Ne ${parsed.weftNe} • EPI ${parsed.epi} • PPI ${parsed.ppi}`, `Warp Ne ${parsed.warpNe} • Weft Ne ${parsed.weftNe} • EPI ${parsed.epi} • PPI ${parsed.ppi}`) : tr('இப்படி எழுதுங்கள்: 40s x 40s / 92 x 88', 'Write it like: 40s x 40s / 92 x 88')}</span>
         </label>
@@ -102,10 +109,13 @@ export default function FabricCostTab() {
           {sel(tr('தறி', 'Loom'), loom, setLoom, m.looms)}
           {sel(tr('முடிப்பு', 'Finish'), finish, setFinish, m.finishes)}
           {finish === 'print' && <>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 700, color: '#334155', flex: '1 1 160px' }}>{tr('Print வகை', 'Print type')}<select aria-label={tr('Print வகை', 'Print type')} value={pType} onChange={e => { setPType(e.target.value); setPrintId(''); }} style={styles.input}><option value="">{tr('பொது (மாஸ்டர் ரேட்)', 'General (master rate)')}</option>{Array.from(new Set([...plists.types, ...prints.map(p => p.type)])).map(t => <option key={t} value={t}>{t}{prints.some(p => p.type === t) ? '' : tr(' (ரேட் இல்லை)', ' (no rate)')}</option>)}</select></label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 700, color: '#334155', flex: '1 1 150px' }}>{tr('மையம்', 'Centre')}<select aria-label={tr('மையம்', 'Centre')} value={pCentre} onChange={e => { setPCentre(e.target.value); setPrintId(''); }} style={styles.input} disabled={!pType}><option value="">{tr('மலிவானது (தானாக)', 'Cheapest (auto)')}</option>{Array.from(new Set([...plists.centres, ...prints.map(p => p.centre)])).map(c => <option key={c} value={c}>{c}{prints.some(p => p.type === pType && p.centre === c) ? '' : tr(' (ரேட் இல்லை)', ' (no rate)')}</option>)}</select></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 700, color: '#334155', flex: '1 1 160px' }}>{tr('Print வகை', 'Print type')}<select aria-label={tr('Print வகை', 'Print type')} value={pType} onChange={e => { setPType(e.target.value); setPrintId(''); }} style={styles.input}><option value="__mix">{tr('📊 எங்கள் வழக்கமான கலவை (இயல்பு)', '📊 Our usual mix (default)')}</option><option value="">{tr('பொது (மாஸ்டர் ரேட்)', 'General (master rate)')}</option>{Array.from(new Set([...plists.types, ...prints.map(p => p.type)])).map(t => <option key={t} value={t}>{t}{prints.some(p => p.type === t && fabricOfPrint(p) === printFabricOfYarn(yarn)) ? '' : tr(' (ரேட் இல்லை)', ' (no rate)')}</option>)}</select></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 700, color: '#334155', flex: '1 1 150px' }}>{tr('மையம்', 'Centre')}<select aria-label={tr('மையம்', 'Centre')} value={pCentre} onChange={e => { setPCentre(e.target.value); setPrintId(''); }} style={styles.input} disabled={!pType || pType === '__mix'}><option value="">{tr('மலிவானது (தானாக)', 'Cheapest (auto)')}</option>{Array.from(new Set([...plists.centres, ...prints.map(p => p.centre)])).map(c => <option key={c} value={c}>{c}{prints.some(p => p.type === pType && p.centre === c && fabricOfPrint(p) === printFabricOfYarn(yarn)) ? '' : tr(' (ரேட் இல்லை)', ' (no rate)')}</option>)}</select></label>
+            <RatePick label={tr('Print ₹/மீ', 'Print ₹/m')} value={pManual} list={PRINT_RATE_OPTS} onChange={setPManual} />
             {pType && !pr && <span style={{ alignSelf: 'flex-end', fontSize: 12, color: '#b45309' }}>⚠️ {tr('இந்த வகை / மையத்துக்கு ரேட் இல்லை — மாஸ்டர் ரேட் பயன்படுகிறது. கீழே 🖨️ அட்டவணையில் சேர்க்கவும்.', 'No quote for this type / centre — master rate used. Add it in the 🖨️ card below.')}</span>}
-            {pr && <span style={{ alignSelf: 'flex-end', fontSize: 12, color: '#9d174d' }}>🖨️ {pr.centre} • {pr.party || '-'} • ₹{pr.rate}{pr.transport ? ` + ₹${pr.transport}` : ''}/மீ</span>}
+            {pType === '__mix' && <span style={{ alignSelf: 'flex-end', fontSize: 12, color: '#9d174d', flex: '1 1 100%' }}>📊 {mixed.parts.map(x => `${x.part.type} (${x.q ? x.q.centre : '—'}) ${x.part.share}%: ${x.q ? `₹${Math.round(landed(x.q))}` : tr('ரேட் இல்லை', 'no rate')}`).join(' • ')}{mixed.quote ? tr(` → கலவை ₹${(mixed.quote.rate + mixed.quote.transport).toFixed(2)}/மீ`, ` → mix ₹${(mixed.quote.rate + mixed.quote.transport).toFixed(2)}/m`) : ''}</span>}
+            {pr && pr.id === 'manual' && <span style={{ alignSelf: 'flex-end', fontSize: 12, color: '#9d174d', fontWeight: 700 }}>✋ {tr(`நீங்கள் தேர்ந்த print ரேட் ₹${pManual}/மீ (அட்டவணை / கலவைக்குப் பதில்)`, `Your print rate ₹${pManual}/m (instead of the card / mix)`)}</span>}
+            {pr && pr.id !== 'mix' && pr.id !== 'manual' && <span style={{ alignSelf: 'flex-end', fontSize: 12, color: '#9d174d' }}>🖨️ {fabricOfPrint(pr)} • {pr.centre} • {pr.party || '-'} • ₹{pr.rate}{pr.transport ? ` + ₹${pr.transport}` : ''}/மீ</span>}
           </>}
           <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 700, color: '#334155' }}>{tr('முடிந்த அகலம்', 'Finished width')}<div style={{ display: 'flex', gap: 4 }}>{m.widths.map(w => <button key={w} type="button" onClick={() => setWidth(w)} style={{ ...styles.secondaryBtn, padding: '6px 12px', fontWeight: 800, background: width === w ? '#1e3a8a' : undefined, color: width === w ? 'white' : undefined }}>{w}"</button>)}</div></label>
         </div>
@@ -135,8 +145,8 @@ export default function FabricCostTab() {
         </div>
       </div>}
 
-      {finish === 'print' && res && pr && (() => { const same = prints.filter(x => x.type === pr.type).map(x => ({ x, r: costFabric(m, rates2!, cons, yarn, weave, loom, finish, width, x) })).filter(y => y.r).sort((a, b) => a.r!.finished - b.r!.finished); const best = same[0]?.x.id; const H = [tr('மையம்', 'Centre'), tr('Printer', 'Printer'), tr('Print ₹/மீ', 'Print ₹/m'), tr('Transport ₹/மீ', 'Transport ₹/m'), tr('முடிந்த துணி ₹/மீ', 'Finished ₹/m'), tr('குறைந்த ஆர்டர்', 'Min order'), tr('நாள்', 'Days'), tr('ரேட் தேதி', 'Quote date')]; return <div style={{ border: '2px solid #9d174d', borderRadius: 12, padding: 12, marginBottom: 12 }}>
-        <b style={{ color: '#9d174d' }}>🖨️ {tr(`"${pr.type}" — எந்த மையத்தில் மலிவு? (${width}" துணி)`, `"${pr.type}" — which centre is cheapest? (${width}" fabric)`)}</b>
+      {finish === 'print' && res && pr && pr.id !== 'mix' && pr.id !== 'manual' && (() => { const same = prints.filter(x => x.type === pr.type && fabricOfPrint(x) === fabricOfPrint(pr)).map(x => ({ x, r: costFabric(m, rates2!, cons, yarn, weave, loom, finish, width, x) })).filter(y => y.r).sort((a, b) => a.r!.finished - b.r!.finished); const best = same[0]?.x.id; const H = [tr('மையம்', 'Centre'), tr('Printer', 'Printer'), tr('Print ₹/மீ', 'Print ₹/m'), tr('Transport ₹/மீ', 'Transport ₹/m'), tr('முடிந்த துணி ₹/மீ', 'Finished ₹/m'), tr('குறைந்த ஆர்டர்', 'Min order'), tr('நாள்', 'Days'), tr('ரேட் தேதி', 'Quote date')]; return <div style={{ border: '2px solid #9d174d', borderRadius: 12, padding: 12, marginBottom: 12 }}>
+        <b style={{ color: '#9d174d' }}>🖨️ {tr(`"${pr.type}" (${fabricOfPrint(pr)}) — எந்த மையத்தில் மலிவு? (${width}" துணி)`, `"${pr.type}" (${fabricOfPrint(pr)}) — which centre is cheapest? (${width}" fabric)`)}</b>
         <ShareBar doc={{ title: tr(`${pr.type} printing ஒப்பீடு — ${cons} • ${width}"`, `${pr.type} printing comparison — ${cons} • ${width}"`), headers: H, rows: same.map(y => [y.x.centre, y.x.party || '-', y.x.rate, y.x.transport, r2(y.r!.finished), y.x.minOrder || '-', y.x.days || '-', dmy(y.x.date)]) }} />
         <TableWrap minWidth={720}><thead><tr style={{ background: '#9d174d', color: 'white' }}>{H.map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead><tbody>{same.map(y => <tr key={y.x.id} style={{ borderBottom: '1px solid #e2e8f0', background: y.x.id === best ? '#dcfce7' : undefined, fontWeight: y.x.id === pr.id ? 800 : 400, cursor: 'pointer' }} onClick={() => { setPType(y.x.type); setPCentre(y.x.centre); setPrintId(y.x.id); }}><td style={styles.td}>{y.x.centre}{y.x.id === best ? ' ✅' : ''}</td><td style={styles.td}>{y.x.party || '-'}</td><td style={{ ...styles.td, textAlign: 'right' }}>{y.x.rate}</td><td style={{ ...styles.td, textAlign: 'right' }}>{y.x.transport || '-'}</td><td style={{ ...styles.td, textAlign: 'right', fontWeight: 800 }}>{r2(y.r!.finished)}</td><td style={{ ...styles.td, textAlign: 'right' }}>{y.x.minOrder ? pcs(y.x.minOrder) : '-'}</td><td style={{ ...styles.td, textAlign: 'right' }}>{y.x.days || '-'}</td><td style={{ ...styles.td, color: daysAgo(y.x.date) > 30 ? '#b45309' : '#64748b', fontWeight: daysAgo(y.x.date) > 30 ? 700 : 400 }}>{dmy(y.x.date)}{daysAgo(y.x.date) > 30 ? ' ⚠️' : ''}</td></tr>)}</tbody></TableWrap>
         <div style={{ fontSize: 11, color: '#64748b' }}>{tr('வரிசையை அழுத்தினால் அந்த மையம் தேர்வாகும். ⚠️ = 30 நாளுக்கு மேல் பழைய ரேட் — புதிய quotation கேளுங்கள்.', 'Press a row to pick that centre. ⚠️ = quote older than 30 days — ask for a fresh one.')}</div>
@@ -197,6 +207,7 @@ function MasterEditor({ m, busy, onSave }: { m: FabMasters; busy: boolean; onSav
       {table(tr('நெசவு வகைகள்', 'Weaves'), [tr('பெயர்', 'Name'), tr('பாவு crimp %', 'Warp crimp %'), tr('ஊடை crimp %', 'Weft crimp %')], x.weaves.map((w, i) => <tr key={w.id}><td style={styles.td}>{txtIn(w.name, s => upd(z => { z.weaves[i].name = s; }))}</td><td style={styles.td}>{numIn(w.warpCrimp, n => upd(z => { z.weaves[i].warpCrimp = n; }))}</td><td style={styles.td}>{numIn(w.weftCrimp, n => upd(z => { z.weaves[i].weftCrimp = n; }))}</td></tr>), () => upd(z => { z.weaves.push({ id: 'w' + Date.now(), name: 'New', warpCrimp: 8, weftCrimp: 6 }); }))}
       {table(tr('தறிகள்', 'Looms'), [tr('பெயர்', 'Name'), tr('ஒரு pick-க்கு ₹ (மீட்டருக்கு)', '₹ per pick (a metre)')], x.looms.map((l, i) => <tr key={l.id}><td style={styles.td}>{txtIn(l.name, s => upd(z => { z.looms[i].name = s; }))}</td><td style={styles.td}>{numIn(l.perPick, n => upd(z => { z.looms[i].perPick = n; }))}</td></tr>), () => upd(z => { z.looms.push({ id: 'l' + Date.now(), name: 'New', perPick: 0.12 }); }))}
       {table(tr('முடிப்பு / Process', 'Finish / Process'), [tr('பெயர்', 'Name'), tr('₹/மீ', '₹/m'), tr('நீள சுருக்கம் %', 'Length shrink %'), tr('அகல சுருக்கம் %', 'Width shrink %')], x.finishes.map((f, i) => <tr key={f.id}><td style={styles.td}>{txtIn(f.name, s => upd(z => { z.finishes[i].name = s; }))}</td><td style={styles.td}>{numIn(f.rate, n => upd(z => { z.finishes[i].rate = n; }))}</td><td style={styles.td}>{numIn(f.lenShrink, n => upd(z => { z.finishes[i].lenShrink = n; }))}</td><td style={styles.td}>{numIn(f.widthShrink, n => upd(z => { z.finishes[i].widthShrink = n; }))}</td></tr>), () => upd(z => { z.finishes.push({ id: 'f' + Date.now(), name: 'New', rate: 10, lenShrink: 5, widthShrink: 6 }); }))}
+      {table(tr('எங்கள் print கலவை (% — மொத்தம் 100)', 'Our print mix (% — total 100)'), [tr('Print வகை', 'Print type'), tr('மையம்', 'Centre'), '%'], (x.printMix || []).map((p, i) => <tr key={i}><td style={styles.td}>{txtIn(p.type, s2 => upd(z => { z.printMix![i].type = s2; }))}</td><td style={styles.td}>{txtIn(p.centre, s2 => upd(z => { z.printMix![i].centre = s2; }))}</td><td style={styles.td}>{numIn(p.share, n => upd(z => { z.printMix![i].share = n; }))}</td></tr>), () => upd(z => { z.printMix = [...(z.printMix || []), { type: 'Screen / Table', centre: 'Jaipur', share: 0 }]; }))}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
         <label>Sizing ₹/{tr('கிலோ', 'kg')} {numIn(x.sizingPerKg, n => upd(z => { z.sizingPerKg = n; }))}</label>
         <label>{tr('பாவு வீண் %', 'Warp waste %')} {numIn(x.warpWaste, n => upd(z => { z.warpWaste = n; }))}</label>
@@ -211,29 +222,32 @@ function MasterEditor({ m, busy, onSave }: { m: FabMasters; busy: boolean; onSav
 
 /** 🖨️ the printing rate card: centre × print type quotes, kept by the Admin */
 function PrintRateCard({ prints, lists, busy, onSave }: { prints: PrintRate[]; lists: { centres: string[]; types: string[] }; busy: boolean; onSave: (r: PrintRate | null, id: string) => void }) {
-  const empty = { id: '', centre: lists.centres[0] || 'Jaipur', type: lists.types[0] || 'Hand block', rate: '', transport: '', minOrder: '', shrink: '', days: '', party: '' };
+  const empty = { id: '', fabric: 'Cotton', centre: lists.centres[0] || 'Jaipur', type: lists.types[0] || 'Hand block', rate: '', transport: '', minOrder: '', shrink: '', days: '', party: '' };
   const [f, setF] = useState<any>(empty); const [open, setOpen] = useState(prints.length === 0); const [ft, setFt] = useState('');
   const set = (k: string, v: string) => setF({ ...f, [k]: v });
-  const save = () => { const id = f.id || 'p' + Date.now(); onSave({ id, centre: String(f.centre).trim(), type: String(f.type).trim(), rate: num(f.rate), transport: num(f.transport), minOrder: num(f.minOrder), shrink: num(f.shrink), days: num(f.days), party: String(f.party || '').trim(), date: todayStr() }, id); setF(empty); };
-  const rows = prints.filter(p => !ft || p.type === ft).slice().sort((a, b) => a.type.localeCompare(b.type) || landed(a) - landed(b));
-  const H = [tr('Print வகை', 'Print type'), tr('மையம்', 'Centre'), tr('Printer', 'Printer'), tr('₹/மீ', '₹/m'), tr('Transport', 'Transport'), tr('மொத்தம் ₹/மீ', 'Landed ₹/m'), tr('குறைந்த ஆர்டர் (மீ)', 'Min order (m)'), tr('சுருக்கம் %', 'Shrink %'), tr('நாள்', 'Days'), tr('தேதி', 'Date')];
+  const save = () => { const id = f.id || 'p' + Date.now(); onSave({ id, fabric: f.fabric || 'Cotton', centre: String(f.centre).trim(), type: String(f.type).trim(), rate: num(f.rate), transport: num(f.transport), minOrder: num(f.minOrder), shrink: num(f.shrink), days: num(f.days), party: String(f.party || '').trim(), date: todayStr() }, id); setF(empty); };
+  const [ff, setFf] = useState('');
+  const rows = prints.filter(p => (!ft || p.type === ft) && (!ff || fabricOfPrint(p) === ff)).slice().sort((a, b) => fabricOfPrint(a).localeCompare(fabricOfPrint(b)) || a.type.localeCompare(b.type) || landed(a) - landed(b));
+  const H = [tr('துணி', 'Fabric'), tr('Print வகை', 'Print type'), tr('மையம்', 'Centre'), tr('Printer', 'Printer'), tr('₹/மீ', '₹/m'), tr('Transport', 'Transport'), tr('மொத்தம் ₹/மீ', 'Landed ₹/m'), tr('குறைந்த ஆர்டர் (மீ)', 'Min order (m)'), tr('சுருக்கம் %', 'Shrink %'), tr('நாள்', 'Days'), tr('தேதி', 'Date')];
   const inp = (k: string, ph: string, w = 90, list?: string) => <input aria-label={ph} placeholder={ph} list={list} inputMode={list ? undefined : 'decimal'} value={f[k]} onChange={e => set(k, e.target.value)} style={{ ...styles.input, width: w, padding: '5px 8px' }} />;
   return (
     <div style={{ border: '1px solid #f9a8d4', borderRadius: 12, padding: 12, marginBottom: 12, background: '#fff7fb' }}>
       <button type="button" onClick={() => setOpen(!open)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontWeight: 800, color: '#9d174d', fontSize: 15 }}>🖨️ {tr(`Printing ரேட் அட்டவணை (${prints.length})`, `Printing rate card (${prints.length})`)} {open ? '▴' : '▾'}</button>
       {open && <>
         <div style={{ fontSize: 12, color: '#64748b', margin: '4px 0 8px' }}>{tr('ஒவ்வொரு quotation-க்கும் ஒரு வரி: மையம் + print வகை + ₹/மீ (+ போக்குவரத்து ₹/மீ). ஒரே வகைக்குப் பல மையங்கள் போட்டால் கணிப்பானில் எது மலிவு என்று காட்டும். 30 நாளுக்கு மேல் பழைய ரேட் ⚠️.', 'One row per quotation: centre + print type + ₹/m (+ transport ₹/m). Several centres for one type → the calculator shows the cheapest. Quotes older than 30 days ⚠️.')}</div>
-        <datalist id="pc-centres">{lists.centres.map(c => <option key={c} value={c} />)}</datalist><datalist id="pc-types">{lists.types.map(c => <option key={c} value={c} />)}</datalist>
+        <datalist id="pc-rates">{PRINT_RATE_OPTS.map(n => <option key={n} value={n} />)}</datalist><datalist id="pc-centres">{lists.centres.map(c => <option key={c} value={c} />)}</datalist><datalist id="pc-types">{lists.types.map(c => <option key={c} value={c} />)}</datalist>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
-          {inp('type', tr('Print வகை', 'Print type'), 150, 'pc-types')}{inp('centre', tr('மையம்', 'Centre'), 120, 'pc-centres')}{inp('party', tr('Printer பெயர்', 'Printer'), 130, 'pc-none')}{inp('rate', tr('₹/மீ', '₹/m'), 70)}{inp('transport', tr('Transport ₹/மீ', 'Transport ₹/m'), 110)}{inp('minOrder', tr('குறைந்த ஆர்டர் மீ', 'Min order m'), 120)}{inp('shrink', tr('சுருக்கம் %', 'Shrink %'), 90)}{inp('days', tr('நாள்', 'Days'), 60)}
+          <select aria-label={tr('துணி', 'Fabric')} value={f.fabric || 'Cotton'} onChange={e => set('fabric', e.target.value)} style={{ ...styles.input, width: 110, padding: '5px 8px' }}>{PRINT_FABRICS.map(x => <option key={x} value={x}>{x}</option>)}</select>
+          {inp('type', tr('Print வகை', 'Print type'), 150, 'pc-types')}{inp('centre', tr('மையம்', 'Centre'), 120, 'pc-centres')}{inp('party', tr('Printer பெயர்', 'Printer'), 130, 'pc-none')}{inp('rate', tr('₹/மீ', '₹/m'), 80, 'pc-rates')}{inp('transport', tr('Transport ₹/மீ', 'Transport ₹/m'), 110)}{inp('minOrder', tr('குறைந்த ஆர்டர் மீ', 'Min order m'), 120)}{inp('shrink', tr('சுருக்கம் %', 'Shrink %'), 90)}{inp('days', tr('நாள்', 'Days'), 60)}
           <button type="button" disabled={busy || !(num(f.rate) > 0) || !String(f.centre).trim() || !String(f.type).trim()} onClick={save} style={styles.primaryBtn}>{f.id ? tr('💾 மாற்று', '💾 Update') : tr('＋ சேர்', '＋ Add')}</button>
           {f.id && <button type="button" onClick={() => setF(empty)} style={styles.secondaryBtn}>{tr('ரத்து', 'Cancel')}</button>}
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }}>
+          <select aria-label={tr('துணி வடிகட்டி', 'Fabric filter')} value={ff} onChange={e => setFf(e.target.value)} style={{ ...styles.input, maxWidth: 150 }}><option value="">{tr('எல்லாத் துணியும்', 'Every fabric')}</option>{PRINT_FABRICS.map(x => <option key={x} value={x}>{x}</option>)}</select>
           <select aria-label={tr('வகை வடிகட்டி', 'Type filter')} value={ft} onChange={e => setFt(e.target.value)} style={{ ...styles.input, maxWidth: 200 }}><option value="">{tr('எல்லா வகையும்', 'Every type')}</option>{Array.from(new Set(prints.map(p => p.type))).sort().map(t => <option key={t} value={t}>{t}</option>)}</select>
-          <ShareBar doc={{ title: tr('Printing ரேட் அட்டவணை', 'Printing rate card'), headers: H, rows: rows.map(p => [p.type, p.centre, p.party || '-', p.rate, p.transport || '-', landed(p), p.minOrder || '-', p.shrink || '-', p.days || '-', dmy(p.date)]) }} />
+          <ShareBar doc={{ title: tr('Printing ரேட் அட்டவணை', 'Printing rate card'), headers: H, rows: rows.map(p => [fabricOfPrint(p), p.type, p.centre, p.party || '-', p.rate, p.transport || '-', landed(p), p.minOrder || '-', p.shrink || '-', p.days || '-', dmy(p.date)]) }} />
         </div>
-        <TableWrap minWidth={900}><thead><tr style={{ background: '#9d174d', color: 'white' }}>{[...H, ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={11} style={{ ...styles.td, color: '#64748b' }}>{tr('இன்னும் ரேட் இல்லை — மேலே சேர்க்கவும்.', 'No rates yet — add above.')}</td></tr> : rows.map((p, i) => { const first = i === 0 || rows[i - 1].type !== p.type; return <tr key={p.id} style={{ borderBottom: '1px solid #f3e8ef', background: first ? '#fdf2f8' : undefined }}><td style={{ ...styles.td, fontWeight: 700 }}>{first ? p.type : ''}</td><td style={styles.td}>{p.centre}{first && rows.filter(x => x.type === p.type).length > 1 ? ' ✅' : ''}</td><td style={styles.td}>{p.party || '-'}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.rate}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.transport || '-'}</td><td style={{ ...styles.td, textAlign: 'right', fontWeight: 800 }}>{landed(p)}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.minOrder ? pcs(p.minOrder) : '-'}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.shrink || '-'}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.days || '-'}</td><td style={{ ...styles.td, color: daysAgo(p.date) > 30 ? '#b45309' : '#64748b', fontWeight: daysAgo(p.date) > 30 ? 700 : 400 }}>{dmy(p.date)}{daysAgo(p.date) > 30 ? ' ⚠️' : ''}</td><td style={{ ...styles.td, whiteSpace: 'nowrap' }}><button type="button" onClick={() => setF({ ...p, rate: String(p.rate), transport: String(p.transport || ''), minOrder: String(p.minOrder || ''), shrink: String(p.shrink || ''), days: String(p.days || '') })} style={{ ...styles.secondaryBtn, padding: '1px 6px' }}>✏️</button> <button type="button" disabled={busy} onClick={() => { if (window.confirm(tr(`${p.type} — ${p.centre} நீக்கவா?`, `Delete ${p.type} — ${p.centre}?`))) onSave(null, p.id); }} style={{ ...styles.secondaryBtn, padding: '1px 6px' }}>🗑️</button></td></tr>; })}</tbody></TableWrap>
+        <TableWrap minWidth={900}><thead><tr style={{ background: '#9d174d', color: 'white' }}>{[...H, ''].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={12} style={{ ...styles.td, color: '#64748b' }}>{tr('இன்னும் ரேட் இல்லை — மேலே சேர்க்கவும்.', 'No rates yet — add above.')}</td></tr> : rows.map((p, i) => { const first = i === 0 || rows[i - 1].type !== p.type || fabricOfPrint(rows[i - 1]) !== fabricOfPrint(p); return <tr key={p.id} style={{ borderBottom: '1px solid #f3e8ef', background: first ? '#fdf2f8' : undefined }}><td style={styles.td}>{first ? fabricOfPrint(p) : ''}</td><td style={{ ...styles.td, fontWeight: 700 }}>{first ? p.type : ''}</td><td style={styles.td}>{p.centre}{first && rows.filter(x => x.type === p.type && fabricOfPrint(x) === fabricOfPrint(p)).length > 1 ? ' ✅' : ''}</td><td style={styles.td}>{p.party || '-'}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.rate}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.transport || '-'}</td><td style={{ ...styles.td, textAlign: 'right', fontWeight: 800 }}>{landed(p)}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.minOrder ? pcs(p.minOrder) : '-'}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.shrink || '-'}</td><td style={{ ...styles.td, textAlign: 'right' }}>{p.days || '-'}</td><td style={{ ...styles.td, color: daysAgo(p.date) > 30 ? '#b45309' : '#64748b', fontWeight: daysAgo(p.date) > 30 ? 700 : 400 }}>{dmy(p.date)}{daysAgo(p.date) > 30 ? ' ⚠️' : ''}</td><td style={{ ...styles.td, whiteSpace: 'nowrap' }}><button type="button" onClick={() => setF({ ...p, fabric: fabricOfPrint(p), rate: String(p.rate), transport: String(p.transport || ''), minOrder: String(p.minOrder || ''), shrink: String(p.shrink || ''), days: String(p.days || '') })} style={{ ...styles.secondaryBtn, padding: '1px 6px' }}>✏️</button> <button type="button" disabled={busy} onClick={() => { if (window.confirm(tr(`${p.type} — ${p.centre} நீக்கவா?`, `Delete ${p.type} — ${p.centre}?`))) onSave(null, p.id); }} style={{ ...styles.secondaryBtn, padding: '1px 6px' }}>🗑️</button></td></tr>; })}</tbody></TableWrap>
         <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{tr('✅ = அந்த வகையில் மலிவான மையம் (print + transport). ரேட்டை மாற்றினால் தேதி இன்றையதாகும்.', '✅ = cheapest centre for that type (print + transport). Updating a rate sets today’s date.')}</div>
       </>}
     </div>
@@ -257,5 +271,84 @@ function NumPick({ label, value, list, sfx, onChange }: { label: string; value: 
             <option value="custom">{tr('✏️ வேறு (type செய்)', '✏️ Other (type)')}</option>
           </select>}
     </label>
+  );
+}
+
+/** print ₹/m: "auto" (card / mix) or a standard rate, or type any rate */
+function RatePick({ label, value, list, onChange }: { label: string; value: number; list: number[]; onChange: (v: number) => void }) {
+  const [custom, setCustom] = useState(value > 0 && !list.includes(value)); const [txt, setTxt] = useState(value ? String(value) : '');
+  return (
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 700, color: '#334155', flex: '0 1 150px' }}>{label}
+      {custom
+        ? <span style={{ display: 'flex', gap: 2 }}><input aria-label={label} inputMode="decimal" value={txt} onChange={e => { setTxt(e.target.value); onChange(Number(e.target.value) > 0 ? Number(e.target.value) : 0); }} style={{ ...styles.input, width: 90, borderColor: '#7c3aed' }} /><button type="button" title={tr('பட்டியலுக்குத் திரும்பு', 'Back to the list')} onClick={() => { setCustom(false); setTxt(''); onChange(0); }} style={{ ...styles.secondaryBtn, padding: '2px 6px' }}>↩</button></span>
+        : <select aria-label={label} value={String(value || '')} onChange={e => { if (e.target.value === 'custom') { setCustom(true); return; } onChange(Number(e.target.value) || 0); }} style={styles.input}>
+            <option value="">{tr('தானியங்கி (அட்டவணை)', 'Auto (rate card)')}</option>
+            {list.map(n => <option key={n} value={n}>₹{n}</option>)}
+            <option value="custom">{tr('✏️ வேறு (type செய்)', '✏️ Other (type)')}</option>
+          </select>}
+    </label>
+  );
+}
+
+/** 🔄 every rate in one place: current value + date, type the new one, save once (weekly) */
+function RateUpdatePanel({ m, rates, prints, busy, onSave }: { m: FabMasters; rates: FabRates; prints: PrintRate[]; busy: boolean; onSave: (x: { cotton: Record<string, number>; yarn: Record<string, number>; masters: FabMasters | null; prints: Record<string, { rate: number; transport: number }> | null }) => void }) {
+  const [open, setOpen] = useState(false); const [v, setV] = useState<Record<string, string>>({}); const [confirm, setConfirm] = useState(false);
+  const rd = m.rateDates || {};
+  const lastCotton = (id: string) => { const xs = rates.cotton.filter(e => varietyOf(e) === id); return xs[xs.length - 1]; };
+  const COUNTS_Y = [30, 40, 60];
+  type Row = { key: string; name: string; cur: number; date: string; unit: string; note?: string };
+  const groups: [string, Row[]][] = [
+    [tr('🌱 பஞ்சு (₹/candy)', '🌱 Cotton (₹/candy)'), COTTONS.map(c => { const l = lastCotton(c.id); return { key: 'c:' + c.id, name: c.name, cur: l?.cottonCandy || 0, date: l?.date || '', unit: '₹/candy' }; })],
+    [tr('🧵 நூல் (₹/கிலோ)', '🧵 Yarn (₹/kg)'), [
+      ...m.yarns.filter(y => y.cotton).flatMap(y => COUNTS_Y.map(n => { const q = rates.yarn[yarnKey(y.id, n)]; const est = yarnRate(m, { ...rates, yarn: {} }, y.id, n); return { key: 'y:' + yarnKey(y.id, n), name: `${y.name} ${n}s`, cur: q?.rate || 0, date: q?.date || '', unit: '₹/kg', note: q ? '' : tr(`மதிப்பீடு ₹${est.rate || '-'}`, `est. ₹${est.rate || '-'}`) }; })),
+      ...m.yarns.filter(y => !y.cotton).map(y => ({ key: 'f:' + y.id, name: y.name, cur: y.fixedRate, date: rd['yarn:' + y.id] || '', unit: '₹/kg' }))]],
+    [tr('🏭 நெசவு / sizing / process', '🏭 Weaving / sizing / process'), [
+      ...m.looms.map(l => ({ key: 'l:' + l.id, name: l.name + tr(' — ஒரு pick', ' — per pick'), cur: l.perPick, date: rd['loom:' + l.id] || '', unit: '₹/pick' })),
+      { key: 's:', name: 'Sizing', cur: m.sizingPerKg, date: rd['sizing'] || '', unit: '₹/kg' },
+      ...m.finishes.filter(f => f.id !== 'grey').map(f => ({ key: 'p:' + f.id, name: f.name, cur: f.rate, date: rd['finish:' + f.id] || '', unit: '₹/m' }))]],
+    [tr('🖨️ Printing (₹/மீ + transport)', '🖨️ Printing (₹/m + transport)'), prints.slice().sort((a, b) => fabricOfPrint(a).localeCompare(fabricOfPrint(b)) || a.type.localeCompare(b.type) || a.centre.localeCompare(b.centre)).map(p => ({ key: 'r:' + p.id, name: `${fabricOfPrint(p)} • ${p.type} • ${p.centre}${p.party ? ' • ' + p.party : ''}`, cur: p.rate, date: p.date, unit: '₹/m', note: p.transport ? `+ ₹${p.transport}` : '' }))]
+  ];
+  const all = groups.flatMap(g => g[1]);
+  const oldest = Math.max(...all.map(r => daysAgo(r.date)));
+  const changed = all.filter(r => num(v[r.key]) > 0 && num(v[r.key]) !== r.cur);
+  const save = () => {
+    const today = todayStr(); const nv = (r: Row) => (num(v[r.key]) > 0 ? num(v[r.key]) : r.cur); const touch = (r: Row) => num(v[r.key]) > 0 || confirm;
+    const cotton: Record<string, number> = {}; const yarn: Record<string, number> = {}; const pr: Record<string, { rate: number; transport: number }> = {};
+    const mm: FabMasters = JSON.parse(JSON.stringify(m)); mm.rateDates = { ...(mm.rateDates || {}) }; let mTouched = false;
+    for (const r of all) {
+      if (!touch(r)) continue; const [kind, id] = [r.key.slice(0, 1), r.key.slice(2)]; const val = nv(r);
+      if (kind === 'c') { if (val > 0) cotton[id] = val; }
+      else if (kind === 'y') { if (val > 0) yarn[id] = val; }
+      else if (kind === 'r') { const p = prints.find(x => x.id === id); if (p) pr[id] = { rate: val, transport: num(v['t:' + id]) > 0 ? num(v['t:' + id]) : p.transport }; }
+      else { mTouched = true;
+        if (kind === 'f') { const y = mm.yarns.find(x => x.id === id); if (y) y.fixedRate = val; mm.rateDates['yarn:' + id] = today; }
+        if (kind === 'l') { const l = mm.looms.find(x => x.id === id); if (l) l.perPick = val; mm.rateDates['loom:' + id] = today; }
+        if (kind === 's') { mm.sizingPerKg = val; mm.rateDates['sizing'] = today; }
+        if (kind === 'p') { const f = mm.finishes.find(x => x.id === id); if (f) f.rate = val; mm.rateDates['finish:' + id] = today; } }
+    }
+    for (const k of Object.keys(v)) if (k.startsWith('t:') && num(v[k]) >= 0 && v[k] !== '' && !pr[k.slice(2)]) { const p = prints.find(x => x.id === k.slice(2)); if (p) pr[p.id] = { rate: p.rate, transport: num(v[k]) }; }
+    onSave({ cotton, yarn, masters: mTouched ? mm : null, prints: Object.keys(pr).length ? pr : null }); setV({}); setConfirm(false);
+  };
+  const box = (k: string, ph: string, w = 90) => <input aria-label={ph} inputMode="decimal" placeholder={ph} value={v[k] || ''} onChange={e => setV({ ...v, [k]: e.target.value })} style={{ ...styles.input, width: w, padding: '3px 6px', borderColor: num(v[k]) > 0 ? '#16a34a' : undefined }} />;
+  return (
+    <div style={{ border: `1px solid ${oldest > 7 ? '#fcd34d' : '#bbf7d0'}`, background: oldest > 7 ? '#fffbeb' : '#f0fdf4', borderRadius: 12, padding: '10px 14px', marginBottom: 12 }}>
+      <button type="button" onClick={() => setOpen(!open)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontWeight: 800, fontSize: 15, color: '#1e3a8a' }}>🔄 {tr('எல்லா ரேட்டும் — இன்றைய ரேட் புதுப்பி (வாரம் ஒருமுறை)', 'Every rate — update to today’s rate (weekly)')} {open ? '▴' : '▾'}</button>
+      <span style={{ fontSize: 12, marginLeft: 8, color: oldest > 7 ? '#b45309' : '#166534', fontWeight: 700 }}>{oldest > 7 ? tr(`⚠️ சில ரேட்டுகள் ${oldest >= 9999 ? 'ஒருமுறையும் போடவில்லை' : oldest + ' நாள் பழையவை'}`, `⚠️ some rates ${oldest >= 9999 ? 'never entered' : oldest + ' days old'}`) : tr('✅ எல்லா ரேட்டும் இந்த வாரம்', '✅ every rate is from this week')}</span>
+      {open && <>
+        <div style={{ fontSize: 12, color: '#64748b', margin: '4px 0 8px' }}>{tr('"புதிய ரேட்" கட்டத்தில் மாறியதை மட்டும் போடுங்கள். மாறாதவற்றுக்கு கீழே ✔ போட்டால் அவையும் இன்றைய தேதியுடன் உறுதியாகும். 7 நாளுக்கு மேல் பழையது ⚠️.', 'Type only what changed in "New rate". Tick ✔ below to confirm the unchanged ones with today’s date too. Older than 7 days ⚠️.')}</div>
+        {groups.map(([title, rows]) => <div key={title} style={{ marginBottom: 10 }}><b>{title}</b>
+          <TableWrap minWidth={620}><thead><tr style={{ background: '#334155', color: 'white' }}>{[tr('பொருள்', 'Item'), tr('இப்போதைய ரேட்', 'Current rate'), tr('கடைசி தேதி', 'Last date'), tr('புதிய ரேட்', 'New rate')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
+            <tbody>{rows.length === 0 ? <tr><td colSpan={4} style={{ ...styles.td, color: '#64748b' }}>{tr('இல்லை', 'None')}</td></tr> : rows.map(r => { const old = daysAgo(r.date) > 7; return <tr key={r.key} style={{ borderBottom: '1px solid #e2e8f0' }}>
+              <td style={styles.td}>{r.name}</td>
+              <td style={{ ...styles.td, textAlign: 'right', whiteSpace: 'nowrap' }}>{r.cur ? `${r.cur} ${r.unit}` : '-'} {r.note ? <span style={{ fontSize: 11, color: '#64748b' }}>{r.note}</span> : null}</td>
+              <td style={{ ...styles.td, color: old ? '#b45309' : '#64748b', fontWeight: old ? 700 : 400 }}>{r.date ? dmy(r.date) : '-'}{old ? ' ⚠️' : ''}</td>
+              <td style={{ ...styles.td, whiteSpace: 'nowrap' }}>{box(r.key, r.unit)}{r.key.startsWith('r:') && <> {box('t:' + r.key.slice(2), tr('transport', 'transport'), 80)}</>}</td></tr>; })}</tbody></TableWrap></div>)}
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <label style={{ fontSize: 13 }}><input type="checkbox" checked={confirm} onChange={e => setConfirm(e.target.checked)} /> {tr('✔ மாறாத ரேட்டுகளையும் இன்றைய தேதியுடன் உறுதி செய்', '✔ confirm the unchanged rates with today’s date too')}</label>
+          <button type="button" disabled={busy || (!changed.length && !confirm && !Object.keys(v).some(k => k.startsWith('t:') && v[k] !== ''))} onClick={save} style={styles.primaryBtn}>💾 {tr(`சேமி (${changed.length} மாற்றம்)`, `Save (${changed.length} changed)`)}</button>
+          {Object.keys(v).length > 0 && <button type="button" onClick={() => setV({})} style={styles.secondaryBtn}>{tr('அழி', 'Clear')}</button>}
+        </div>
+      </>}
+    </div>
   );
 }

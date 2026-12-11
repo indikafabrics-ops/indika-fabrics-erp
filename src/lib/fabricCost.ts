@@ -11,7 +11,8 @@ export interface YarnQuality { id: string; name: string; cotton: boolean; yieldP
 export interface Weave { id: string; name: string; warpCrimp: number; weftCrimp: number }
 export interface Loom { id: string; name: string; perPick: number }
 export interface Finish { id: string; name: string; rate: number; lenShrink: number; widthShrink: number }
-export interface FabMasters { yarns: YarnQuality[]; weaves: Weave[]; looms: Loom[]; finishes: Finish[]; sizingPerKg: number; warpWaste: number; weftWaste: number; selvedgeEnds: number; widths: number[] }
+export interface PrintMixPart { type: string; centre: string; share: number }
+export interface FabMasters { /** last date each master rate was updated / confirmed: 'loom:power', 'sizing', 'finish:dyed', 'yarn:poly' */ rateDates?: Record<string, string>; printMix?: PrintMixPart[]; yarns: YarnQuality[]; weaves: Weave[]; looms: Loom[]; finishes: Finish[]; sizingPerKg: number; warpWaste: number; weftWaste: number; selvedgeEnds: number; widths: number[] }
 export interface RateEntry { date: string; cottonCandy: number; by?: string; /** cotton variety id (older entries: Shankar-6) */ variety?: string }
 /** cotton varieties as quoted in the market (CAI / mill buying) */
 export const COTTONS: { id: string; name: string }[] = [
@@ -26,7 +27,11 @@ export const varietyOf = (e: RateEntry) => e.variety || 'S6';
 export interface YarnQuote { rate: number; date: string }
 export interface FabRates { cotton: RateEntry[]; yarn: Record<string, YarnQuote> }
 /** printing job-work quote: one row per centre × print type (₹ per metre of fabric printed) */
-export interface PrintRate { id: string; centre: string; type: string; rate: number; transport: number; minOrder: number; shrink: number; days: number; party: string; date: string }
+export interface PrintRate { id: string; centre: string; type: string; /** Cotton / Polyester / Rayon (older rows: Cotton) */ fabric?: string; rate: number; transport: number; minOrder: number; shrink: number; days: number; party: string; date: string }
+export const PRINT_FABRICS = ['Cotton', 'Polyester', 'Rayon'];
+export const fabricOfPrint = (p: PrintRate) => p.fabric || 'Cotton';
+/** which print fabric a yarn quality is */
+export const printFabricOfYarn = (yarnId: string) => (yarnId === 'poly' ? 'Polyester' : yarnId === 'rayon' ? 'Rayon' : 'Cotton');
 export const PRINT_CENTRES = ['Jaipur', 'Ahmedabad', 'Surat', 'Mumbai', 'Balotra'];
 export const PRINT_TYPES = ['Hand block', 'Screen / Table', 'Rotary', 'Digital', 'Discharge', 'Pigment', 'Dabu', 'Bagru', 'Khadi / Foil'];
 const P_PATH = 'catalog/fabcost/print.json';
@@ -75,12 +80,27 @@ export const DEFAULT_MASTERS: FabMasters = {
     { id: 'dyed', name: 'Dyed (Erode / Tirupur)', rate: 14, lenShrink: 6, widthShrink: 7 },
     { id: 'print', name: 'Printed', rate: 22, lenShrink: 6, widthShrink: 7 }
   ],
-  sizingPerKg: 15, warpWaste: 2, weftWaste: 3, selvedgeEnds: 48, widths: [36, 44, 58]
+  sizingPerKg: 15, warpWaste: 2, weftWaste: 3, selvedgeEnds: 48, widths: [36, 44, 58],
+  // our usual print mix for nighties / kurtis / frocks (Admin edits): Jaipur discharge 25% as told by the owner
+  printMix: [
+    { type: 'Discharge', centre: 'Jaipur', share: 25 },
+    { type: 'Screen / Table', centre: 'Ahmedabad', share: 45 },
+    { type: 'Rotary', centre: 'Ahmedabad', share: 20 },
+    { type: 'Digital', centre: 'Surat', share: 10 }
+  ]
 };
 
+/** one blended printing quote for the usual mix: each part = cheapest quote of that type (that centre, else anywhere) for the fabric; missing parts are left out and the rest re-weighted */
+export function mixPrint(prints: PrintRate[], mix: PrintMixPart[], fabric: string): { quote: PrintRate | null; parts: { part: PrintMixPart; q: PrintRate | null }[] } {
+  const parts = mix.filter(x => x.share > 0).map(part => { const same = prints.filter(p => p.type === part.type && fabricOfPrint(p) === fabric); const here = same.filter(p => p.centre === part.centre); const pool = here.length ? here : same; return { part, q: pool.sort((a, b) => landed(a) - landed(b))[0] || null }; });
+  const got = parts.filter(x => x.q); const tot = got.reduce((a, x) => a + x.part.share, 0);
+  if (!tot) return { quote: null, parts };
+  const w = (f: (q: PrintRate) => number) => got.reduce((a, x) => a + f(x.q!) * x.part.share, 0) / tot;
+  return { quote: { id: 'mix', type: 'Mix', centre: got.map(x => `${x.part.type} ${x.part.share}%`).join(' + '), fabric, party: '', rate: w(q => q.rate), transport: w(q => q.transport), minOrder: 0, shrink: w(q => q.shrink), days: 0, date: '' }, parts };
+}
 export async function loadMasters(): Promise<FabMasters> {
   const m = await readJson<any>(M_PATH).catch(() => ({} as any));
-  return m && (m as any).yarns ? { ...DEFAULT_MASTERS, ...(m as any) } : DEFAULT_MASTERS;
+  return m && (m as any).yarns ? { ...DEFAULT_MASTERS, ...(m as any), printMix: (m as any).printMix || DEFAULT_MASTERS.printMix } : DEFAULT_MASTERS;
 }
 export const saveMasters = (m: FabMasters) => withKvRetry(async () => { await readJson<any>(M_PATH); await writeJson(M_PATH, m); });
 export async function loadRates(): Promise<FabRates> {
@@ -98,6 +118,25 @@ export const saveYarnQuote = (key: string, rate: number | null) => withKvRetry(a
   if (rate && rate > 0) r.yarn[key] = { rate, date: todayStr() }; else delete r.yarn[key];
   await writeJson(R_PATH, r);
 });
+/** standard printing job rates ₹/m to choose from (custom still allowed) */
+export const PRINT_RATE_OPTS = [5, 8, 10, 12, 15, 18, 20, 22, 25, 28, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 130, 150];
+/** the weekly "update every rate" save: one write per file (rates / masters / print) */
+export async function saveAllRates(x: { cotton: Record<string, number>; yarn: Record<string, number>; masters: FabMasters | null; prints: Record<string, { rate: number; transport: number }> | null; by: string }) {
+  const d = todayStr();
+  if (Object.keys(x.cotton).length || Object.keys(x.yarn).length) await withKvRetry(async () => {
+    const r: any = await readJson<any>(R_PATH); let list: RateEntry[] = Array.isArray(r.cotton) ? r.cotton : []; r.yarn = r.yarn || {};
+    for (const [v, candy] of Object.entries(x.cotton)) if (candy > 0) { list = list.filter(e => !(e.date === d && varietyOf(e) === v)); list.push({ date: d, cottonCandy: candy, by: x.by, variety: v }); }
+    r.cotton = list.sort((a, b) => a.date.localeCompare(b.date)).slice(-2000);
+    for (const [k, rate] of Object.entries(x.yarn)) if (rate > 0) r.yarn[k] = { rate, date: d };
+    await writeJson(R_PATH, r);
+  });
+  if (x.masters) { const mm = x.masters; await withKvRetry(async () => { await readJson<any>(M_PATH); await writeJson(M_PATH, mm); }); }
+  if (x.prints && Object.keys(x.prints).length) { const pp = x.prints; await withKvRetry(async () => {
+    const o: any = await readJson<any>(P_PATH); const rows: PrintRate[] = Array.isArray(o.rows) ? o.rows : [];
+    o.rows = rows.map(p => (pp[p.id] ? { ...p, rate: pp[p.id].rate, transport: pp[p.id].transport, date: d } : p));
+    await writeJson(P_PATH, o);
+  }); }
+}
 export const loadFabrics = () => readJson<SavedFabric>(F_PATH).catch(() => ({} as Record<string, SavedFabric>));
 export const saveFabric = (f: SavedFabric | null, name: string) => withKvRetry(async () => {
   const all: any = await readJson<any>(F_PATH); if (f) all[name] = f; else delete all[name]; await writeJson(F_PATH, all);
