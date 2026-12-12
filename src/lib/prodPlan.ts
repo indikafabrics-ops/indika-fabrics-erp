@@ -25,8 +25,10 @@ export interface IdleFabric { fabric: string; meters: number; age: number; rate:
 export interface SpeedBatch { code: string; name: string; status: string; tailor: string; pcs: number; days: number; need: number; sizes: string; urgent: boolean }
 export interface StuckBatch { code: string; name: string; status: string; tailor: string; pcs: number; days: number; urgent: boolean }
 export interface OrderLineState { order: string; party: string; date: string; item: string; size: string; qty: number; state: 'ready' | 'wip' | 'cut'; note: string }
+/** ⏰ readiness alert for a dispatch day: cloth N days before, cut parts M days before */
+export interface PrepAlert { kind: 'cloth' | 'cut'; dispatch: string; pct: number; by: string; left: number; item: string; fabric: string; pcs: number; meters: number; short: number }
 export interface MonthInfo { rounds: Round[]; m1From: string; m1To: string; m2From: string; m2To: string; order1: string; order2: string }
-export interface ProdPlan { target: { min: number; max: number; need1: number; need2: number }; speed: SpeedBatch[]; month: MonthInfo; trims: TrimNeed[]; lotInflow: number; noTrimQty: string[]; cuts: CutItem[]; fabrics: FabricNeed[]; idle: IdleFabric[]; stuck: StuckBatch[]; orders: OrderLineState[]; perDay: number; planPcs: number; days: number | null; noSheet: string[] }
+export interface ProdPlan { target: { min: number; max: number; need1: number; need2: number }; speed: SpeedBatch[]; month: MonthInfo; trims: TrimNeed[]; lotInflow: number; noTrimQty: string[]; cuts: CutItem[]; fabrics: FabricNeed[]; idle: IdleFabric[]; stuck: StuckBatch[]; orders: OrderLineState[]; perDay: number; planPcs: number; days: number | null; noSheet: string[]; alerts: PrepAlert[] }
 
 const daysSince = (d: string) => (d ? Math.max(0, Math.round((new Date(todayStr() + 'T00:00:00').getTime() - new Date(d.slice(0, 10) + 'T00:00:00').getTime()) / 86400000)) : 0);
 const roundUp = (n: number, lot: number) => (n <= 0 ? 0 : lot > 1 ? Math.ceil(n / lot) * lot : Math.ceil(n));
@@ -257,5 +259,21 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
   // the two planning months (working days → calendar days) and the last day to place each fabric order
   const minus = (dt: string, n: number) => { const x = new Date(dt + 'T00:00:00'); x.setDate(x.getDate() - n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
   const month: MonthInfo = { rounds: R, m1From: R[0].date, m1To: R[2].date, m2From: R[3].date, m2To: R[5].date, order1: todayStr() > minus(R[0].cutBy, CFG.leadDays) ? todayStr() : minus(R[0].cutBy, CFG.leadDays), order2: minus(R[3].cutBy, CFG.leadDays) };
-  return { target, speed, month, trims, lotInflow, noTrimQty: Array.from(noTrimQty), cuts, fabrics, idle, stuck, orders: ordersOut, perDay, planPcs, days: perDay > 0 ? Math.ceil(planPcs / perDay) : null, noSheet: Array.from(new Set(cuts.filter(c => c.noSheet && !c.waits).map(c => c.it.name))) };
+  // ⏰ readiness alerts: cloth in the godown CFG.clothDays before each dispatch, cut parts ready CFG.cutDays before (warn 3 days ahead, red once the day is passed)
+  const today = todayStr(); const dd = (a: string) => Math.round((new Date(a + 'T00:00:00').getTime() - new Date(today + 'T00:00:00').getTime()) / 86400000);
+  const alerts: PrepAlert[] = []; const left = new Map<string, number>();
+  R.forEach((r, k) => {
+    const clothBy = minus(r.date, CFG.clothDays), cutBy = minus(r.date, CFG.cutDays);
+    cuts.filter(c => !c.waits || k >= 3).forEach(c => {
+      const q = k < 3 ? c.rounds[k] : c.rounds2[k - 3]; if (!q) return;
+      const tot = k < 3 ? c.total : c.m2; const mt = tot ? (k < 3 ? c.meters : c.meters2) * q / tot : 0;
+      const fk = c.fabric || ''; if (fk && !left.has(fk)) left.set(fk, stockOf(fk));
+      const have = fk ? left.get(fk)! : 0; const short = Math.max(0, mt - have); if (fk) left.set(fk, Math.max(0, have - mt));
+      const base = { dispatch: r.date, pct: r.pct, item: c.it.name, fabric: c.fabric || tr('துணி பதிவில்லை', 'fabric not recorded'), pcs: q, meters: mt };
+      if (short > 0.5 && dd(clothBy) <= 3) alerts.push({ ...base, kind: 'cloth', by: clothBy, left: dd(clothBy), short });
+      if (dd(cutBy) <= 3) alerts.push({ ...base, kind: 'cut', by: cutBy, left: dd(cutBy), short: 0 });
+    });
+  });
+  alerts.sort((a, b) => a.left - b.left || a.dispatch.localeCompare(b.dispatch) || b.pcs - a.pcs);
+  return { alerts, target, speed, month, trims, lotInflow, noTrimQty: Array.from(noTrimQty), cuts, fabrics, idle, stuck, orders: ordersOut, perDay, planPcs, days: perDay > 0 ? Math.ceil(planPcs / perDay) : null, noSheet: Array.from(new Set(cuts.filter(c => c.noSheet && !c.waits).map(c => c.it.name))) };
 }

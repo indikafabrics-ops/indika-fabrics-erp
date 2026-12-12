@@ -42,9 +42,11 @@ export interface PlanCfg {
   r1Day: number; r1Pct: number; r2Day: number; r2Pct: number; r3Day: number; r3Pct: number; // 3 DISPATCH days a month, each with this % of the month's goods for the showrooms
   monthMin: number; monthMax: number; // production: monthly target (pcs) the Admin fixes
   prodLead: number;     // days from cutting to Ready Stock (cut this many days before a dispatch day)
+  clothDays: number;    // ⏰ alert: the cloth must be in the godown this many days before a dispatch day
+  cutDays: number;      // ⏰ alert: the cut parts must be ready this many days before a dispatch day
   cfgVer?: number;
 }
-export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: true, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10, workDays: 26, leadDays: 7, rollM: 0, salesWindow: 60, r1Day: 5, r1Pct: 30, r2Day: 15, r2Pct: 20, r3Day: 25, r3Pct: 50, prodLead: 10, joinSets: true, tradeShopMoves: true, monthMin: 15000, monthMax: 25000, cfgVer: 3 };
+export const DEFAULT_CFG: PlanCfg = { lotPct: 50, oldProd: 90, oldTrade: 150, fifo: false, useOnline: true, donorKeep: 2, maxSend: 6, coreShare: 80, staleDays: 3, safetyPcs: 10, cutLot: 10, minBatch: 50, stuckDays: 10, minShopMove: 10, workDays: 26, leadDays: 7, rollM: 0, salesWindow: 60, r1Day: 5, r1Pct: 30, r2Day: 15, r2Pct: 20, r3Day: 25, r3Pct: 50, prodLead: 10, clothDays: 14, cutDays: 7, joinSets: true, tradeShopMoves: true, monthMin: 15000, monthMax: 25000, cfgVer: 3 };
 export const CFG: PlanCfg = { ...DEFAULT_CFG };
 const CFG_PATH = 'catalog/plan/settings.json';
 export let LOT_PCT = CFG.lotPct;          // lot price = this % of the selling price

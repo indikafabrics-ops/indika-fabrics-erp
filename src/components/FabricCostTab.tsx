@@ -74,6 +74,14 @@ export default function FabricCostTab() {
     [tr('நூல் செலவு (வீண் உட்பட)', 'Yarn cost (with waste)'), r2(res.yarnCost)], [tr('Sizing', 'Sizing'), r2(res.sizing)], [tr('நெசவுக் கூலி', 'Weaving'), r2(res.weaving)],
     [tr('Grey துணி ₹/மீ', 'Grey fabric ₹/m'), r2(res.grey)], [tr('Process', 'Process'), r2(res.process)], [tr('முடிந்த துணி ₹/மீ', 'Finished fabric ₹/m'), r2(res.finished)]
   ] : [];
+  // 🎯 the three prices at once (grey / dyed / printed) — shrink override applies only to the finish selected above
+  const sOf = (fid: string) => (fid === finish ? shr : undefined);
+  const prForPrint: PrintRate | null = pManual > 0 ? pr : (pType === '__mix' ? mixed.quote : pType ? pickPrint() : null);
+  const three = parsed ? ([['grey', tr('Grey (process இல்லை)', 'Grey (no process)'), '#475569', null], ['dyed', tr('Dyed (சாயம்)', 'Dyed'), '#0369a1', null], ['print', tr('Printed', 'Printed'), '#9d174d', prForPrint]] as [string, string, string, PrintRate | null][])
+    .filter(([fid]) => m.finishes.some(f => f.id === fid)).map(([fid, label, color, p]) => ({ fid, label, color, r: costFabric(m, rates2!, cons, yarn, weave, loom, fid, width, fid === 'print' ? p : null, sOf(fid)) })) : [];
+  const yq = m.yarns.find(y => y.id === yarn);
+  const qCode = parsed ? `${yq && !yq.cotton ? (yarn === 'poly' ? 'P' : 'R') : 'C'}${parsed.warpNe}x${parsed.weftNe}-${parsed.epi}x${parsed.ppi}-${width}` : '';
+  const cottonKg = last ? last.cottonCandy / CANDY_KG : 0;
   const how = (h: string) => (h === 'quote' ? tr('நீங்கள் போட்ட ரேட்', 'your quote') : h === 'est' ? tr('பஞ்சிலிருந்து மதிப்பீடு', 'estimated from cotton') : h === 'fixed' ? tr('மாஸ்டர் ரேட்', 'master rate') : tr('ரேட் இல்லை', 'no rate'));
 
   return (
@@ -124,6 +132,34 @@ export default function FabricCostTab() {
         </div>
       </div>
 
+      {res && three.length > 0 && <div style={{ border: '2px solid #0f172a', borderRadius: 14, padding: 14, marginBottom: 12, background: '#f8fafc' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, alignItems: 'baseline' }}>
+          <b style={{ fontSize: 16 }}>🎯 {tr('இந்தத் துணியின் விலை — ஒரு மீட்டருக்கு', 'This fabric’s price — per metre')}</b>
+          <span style={{ fontSize: 13, color: '#334155' }}>{tr('தர எண்', 'Quality code')}: <b style={{ fontFamily: 'monospace', fontSize: 15 }}>{qCode}</b> • {cons} • {width}" • GSM {res.gsm.toFixed(0)}</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, margin: '10px 0' }}>
+          {three.map(t => <div key={t.fid} style={{ background: 'white', border: `2px solid ${t.color}`, borderRadius: 12, padding: '10px 12px', outline: t.fid === finish ? `3px solid ${t.color}33` : undefined }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: t.color }}>{t.label}{t.fid === finish ? ' ◀' : ''}</div>
+            <div style={{ fontSize: 28, fontWeight: 900, color: t.color }}>{t.r ? `₹${r2(t.r.finished)}` : '-'}</div>
+            {t.r && <div style={{ fontSize: 11.5, color: '#475569', lineHeight: 1.5 }}>{t.fid === 'grey' ? tr(`நூல் ₹${r2(t.r.yarnCost)} + sizing ₹${r2(t.r.sizing)} + நெசவு ₹${r2(t.r.weaving)}`, `yarn ₹${r2(t.r.yarnCost)} + sizing ₹${r2(t.r.sizing)} + weaving ₹${r2(t.r.weaving)}`) : tr(`grey ₹${r2(t.r.grey)} + ${t.fid === 'print' ? 'print' : 'சாயம்'} ₹${r2(t.r.process)} • சுருக்கம் ${r2(t.r.lenShrink)}% / ${r2(t.r.widthShrink)}%`, `grey ₹${r2(t.r.grey)} + ${t.fid === 'print' ? 'print' : 'dyeing'} ₹${r2(t.r.process)} • shrink ${r2(t.r.lenShrink)}% / ${r2(t.r.widthShrink)}%`)}{t.fid === 'print' && <><br />{prForPrint ? (prForPrint.id === 'mix' ? tr('📊 எங்கள் print கலவை', '📊 our print mix') : prForPrint.id === 'manual' ? tr(`✋ நீங்கள் தேர்ந்த ₹${pManual}`, `✋ your ₹${pManual}`) : `🖨️ ${prForPrint.type} • ${prForPrint.centre}`) : tr('மாஸ்டர் print ரேட்', 'master print rate')}</>}{sh && <><br /><b>{tr(`${sheetKey}: ஒரு பீஸுக்கு ₹${r2(t.r.finished * area / width)}`, `${sheetKey}: ₹${r2(t.r.finished * area / width)} a piece`)}</b></>}</div>}
+          </div>)}
+        </div>
+        {/* how the money builds up, step by step */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
+          {[[tr('🌱 பஞ்சு', '🌱 Cotton'), cottonKg ? `₹${r2(cottonKg)}/${tr('கிலோ', 'kg')}` : '-'], [tr('🧵 நூல்', '🧵 Yarn'), `₹${pcs(res.warpRate)}/${tr('கிலோ', 'kg')}`], [tr('🏭 Grey துணி', '🏭 Grey cloth'), `₹${r2(three[0]?.r?.finished || 0)}/${tr('மீ', 'm')}`], [tr('🎨 Dyed / 🖨️ Printed', '🎨 Dyed / 🖨️ Printed'), three.slice(1).map(t => (t.r ? `₹${r2(t.r.finished)}` : '-')).join(' / ')]].map(([a, b], i) => <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{i > 0 && <span style={{ color: '#94a3b8', fontWeight: 900 }}>→</span>}<span style={{ background: 'white', border: '1px solid #cbd5e1', borderRadius: 20, padding: '3px 10px' }}>{a} <b>{b}</b></span></span>)}
+        </div>
+        <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span style={{ fontSize: 12, color: '#334155' }}>📋 {tr('சப்ளையருக்கு அனுப்ப நிலையான வாங்கும் spec:', 'Standard purchase spec for the supplier:')}</span>
+          <ShareBar doc={{ title: tr(`துணி வாங்கும் spec — ${qCode}`, `Fabric purchase spec — ${qCode}`), headers: [tr('விவரம்', 'Item'), tr('நிபந்தனை', 'Requirement')], rows: [
+            [tr('தர எண்', 'Quality code'), qCode], [tr('அமைப்பு (count / reed x pick)', 'Construction (count / reed x pick)'), cons], [tr('நூல்', 'Yarn'), yq?.name || yarn],
+            [tr('முடிந்த அகலம் (குறைந்தது)', 'Finished width (minimum)'), `${width}"`], [tr('Grey அகலம்', 'Grey width'), `${res.greyWidth.toFixed(1)}"`],
+            ['GSM', `${res.gsm.toFixed(0)} ± 5% (${(res.gsm * 0.95).toFixed(0)}–${(res.gsm * 1.05).toFixed(0)})`], [tr('100 மீட்டர் எடை', 'Weight of 100 m'), `${(res.glm / 10).toFixed(1)} kg ± 5%`],
+            [tr('நீளச் சுருக்கம் (அதிகபட்சம்)', 'Length shrink (max)'), `${r2(res.lenShrink)}%`], [tr('அகலச் சுருக்கம் (அதிகபட்சம்)', 'Width shrink (max)'), `${r2(res.widthShrink)}%`],
+            ...three.map(t => [tr(`இலக்கு விலை — ${t.label}`, `Target price — ${t.label}`), t.r ? `₹${r2(t.r.finished)}/${tr('மீ', 'm')}` : '-'] as Cell[]),
+            [tr('சோதனை', 'Check'), tr('ஒவ்வொரு lot-லும் 1 மீ வெட்டி எடை (GSM), அகலம், கழுவிய பின் சுருக்கம் பார்க்கவும்', 'Cut 1 m from every lot: weigh (GSM), measure width, wash and check shrink')]
+          ] }} />
+        </div>
+      </div>}
       {res && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12, marginBottom: 12 }}>
         <div style={{ border: '2px solid #1e3a8a', borderRadius: 12, padding: 12 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -189,7 +225,7 @@ export default function FabricCostTab() {
         </div>
         <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 12 }}>
           <b>💾 {tr('சேமித்த துணிகள்', 'Saved fabrics')}</b>
-          <div style={{ display: 'flex', gap: 6, margin: '6px 0' }}><input aria-label={tr('பெயர்', 'Name')} placeholder={tr('உ.ம். நைட்டி cambric', 'e.g. Nighty cambric')} value={fname} onChange={e => setFname(e.target.value)} style={{ ...styles.input, flex: 1 }} /><button type="button" disabled={busy || !fname.trim() || !parsed} onClick={() => void act(() => saveFabric({ name: fname.trim(), construction: cons, yarn, weave, loom, finish, width, supplierRate: num(supplier) || undefined, printId: finish === 'print' ? pr?.id || undefined : undefined, saved: todayStr() }, fname.trim()), tr('சேமிக்கப்பட்டது', 'Saved')).then(() => setFname(''))} style={styles.primaryBtn}>{tr('சேமி', 'Save')}</button></div>
+          <div style={{ display: 'flex', gap: 6, margin: '6px 0' }}><input aria-label={tr('பெயர்', 'Name')} placeholder={qCode || tr('உ.ம். நைட்டி cambric', 'e.g. Nighty cambric')} value={fname} onChange={e => setFname(e.target.value)} style={{ ...styles.input, flex: 1 }} /><button type="button" disabled={busy || !parsed} onClick={() => void act(() => saveFabric({ name: fname.trim() || qCode, construction: cons, yarn, weave, loom, finish, width, supplierRate: num(supplier) || undefined, printId: finish === 'print' && pr && pr.id !== 'mix' && pr.id !== 'manual' ? pr.id : undefined, saved: todayStr() }, fname.trim() || qCode), tr('சேமிக்கப்பட்டது', 'Saved')).then(() => setFname(''))} style={styles.primaryBtn}>{tr('சேமி', 'Save')}</button></div>
           <TableWrap minWidth={280}><tbody>{Object.values(saved).map(f => { const r = costFabric(m, rates2!, f.construction, f.yarn, f.weave, f.loom, f.finish, f.width, f.printId ? prints.find(x => x.id === f.printId) || null : null); return <tr key={f.name} style={{ borderBottom: '1px solid #e2e8f0' }}><td style={styles.td}><button type="button" onClick={() => { setCons(f.construction); setYarn(f.yarn); setWeave(f.weave); setLoom(f.loom); setFinish(f.finish); setWidth(f.width); setSupplier(f.supplierRate ? String(f.supplierRate) : ''); const fp = prints.find(x => x.id === f.printId); setPType(fp?.type || ''); setPCentre(fp?.centre || ''); setPrintId(f.printId || ''); }} style={{ background: 'none', border: 'none', padding: 0, color: '#1d4ed8', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>{f.name}</button><div style={{ fontSize: 11, color: '#64748b' }}>{f.construction} • {f.width}"</div></td><td style={{ ...styles.td, textAlign: 'right', fontWeight: 700 }}>{r ? `₹${r2(r.finished)}` : '-'}</td><td style={styles.td}><button type="button" disabled={busy} onClick={() => { if (window.confirm(tr(`"${f.name}" நீக்கவா?`, `Delete "${f.name}"?`))) void act(() => saveFabric(null, f.name), tr('நீக்கப்பட்டது', 'Deleted')); }} style={{ ...styles.secondaryBtn, padding: '1px 6px' }}>🗑️</button></td></tr>; })}</tbody></TableWrap>
           <div style={{ fontSize: 11, color: '#64748b' }}>{tr('இன்றைய பஞ்சு ரேட்டில் ஒவ்வொன்றின் செலவும் தானாக மாறும்.', 'Each one’s cost follows today’s cotton rate.')}</div>
         </div>

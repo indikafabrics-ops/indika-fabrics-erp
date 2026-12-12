@@ -7,7 +7,7 @@ const money = (n: number) => pcs(Math.round(n));
 import { errMsg } from '../lib/supabase';
 import { logAction } from '../lib/audit';
 import ShareBar from '../components/ShareBar';
-import ProductionPlanTab from './ProductionPlanTab';
+import ProductionPlanTab, { PrepAlerts } from './ProductionPlanTab';
 import MisTab from './MisTab';
 import { TableWrap, EmptyRow, Loading, notify, styles } from '../components/ui';
 import type { Cell } from '../lib/share';
@@ -371,6 +371,8 @@ function CfgPanel({ onSaved }: { onSaved: () => void }) {
         {numF('r3Pct', tr('டெஸ்பாட்ச் 3 — %', 'Dispatch 3 — %'), tr('மாதச் சரக்கில் எத்தனை %', '% of the month\u2019s goods'), 0, 100)}
         {numF('monthMin', tr('மாத உற்பத்தி — குறைந்தது (பீஸ்)', 'Monthly production — minimum (pcs)'), tr('ஒரு மாதத்தில் இதற்குக் குறையாமல் வெட்டு', 'cut at least this many a month'), 0, 200000)}
         {numF('monthMax', tr('மாத உற்பத்தி — அதிகபட்சம் (பீஸ்)', 'Monthly production — maximum (pcs)'), tr('இதற்கு மேல் வெட்ட வேண்டாம் (ஆர்டர் தவிர)', 'never more than this (except orders)'), 0, 200000)}
+        {numF('clothDays', tr('⏰ துணி தயார் (டெஸ்பாட்ச்சுக்கு முன் நாள்)', '⏰ Cloth ready (days before dispatch)'), tr('இதற்குள் துணி கோடவுனில் இல்லையென்றால் எச்சரிக்கை', 'alert when the cloth is not in the godown by then'), 1, 60)}
+        {numF('cutDays', tr('⏰ வெட்டிய பாகம் தயார் (முன் நாள்)', '⏰ Cut parts ready (days before)'), tr('இதற்குள் வெட்டவில்லை என்றால் எச்சரிக்கை', 'alert when not cut by then'), 1, 60)}
         {numF('prodLead', tr('கட்டிங் → Ready (நாள்)', 'Cutting → Ready (days)'), tr('டெஸ்பாட்ச் தேதிக்கு இத்தனை நாள் முன் வெட்ட வேண்டும்', 'cut this many days before a dispatch day'), 1, 60)}
         {numF('safetyPcs', tr('கோடவுன் பாதுகாப்பு இருப்பு', 'Godown safety stock'), tr('ஒவ்வொரு முக்கிய சைஸுக்கும் கோடவுனில் எப்போதும் இத்தனை', 'always this many of each core size in the godown'), 0, 500)}
         {numF('cutLot', tr('வெட்டும் கட்டு', 'Cutting bundle'), tr('வெட்டும் எண்ணிக்கை இதன் மடங்காக', 'cut quantities in multiples of this'), 1, 100)}
@@ -499,6 +501,7 @@ function TodayTab({ d, pp, go, openSender }: { d: PlanData; pp: ProdPlan | null;
   return (
     <div>
       {PLAN.stale.length > 0 && <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: '8px 12px', marginBottom: 10, fontSize: 13, color: '#991b1b' }}>⚠️ {tr(`இந்த ஷோரூம்களின் Busy ஸ்டாக் ${CFG.staleDays} நாளுக்கு மேல் பழையது — அவற்றிலிருந்து இடமாற்றம் பரிந்துரைக்கப்படவில்லை. இன்றைய Busy ஸ்டாக்கை upload செய்யவும்:`, `Busy stock of these showrooms is older than ${CFG.staleDays} days — no transfers are taken from them. Upload today\u2019s Busy stock:`)} <b>{PLAN.stale.map(x => `${x} (${dmy(d.asOn[x])})`).join(', ')}</b></div>}
+      {pp && pp.alerts.length > 0 && <PrepAlerts alerts={pp.alerts} compact />}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         {box('1', tr('அனுப்ப', 'Send'), `${pcs(sendPcs)} ${tr('பீஸ்', 'pcs')}`, '#1d4ed8', '#dbeafe', 'send', tr(`${senders().length} இடத்திலிருந்து`, `from ${senders().length} places`))}
         {box('2', tr('Lot-ஆக விற்க', 'Sell as lots'), lots.length ? `₹${money(lotVal)}` : `${pcs(asked)} ${tr('முடிவு?', 'to decide')}`, '#991b1b', '#fee2e2', 'lot', lots.length ? tr(`${lots.length} item`, `${lots.length} items`) : tr('ERP கேட்கிறது — நீங்கள் முடிவு செய்யுங்கள்', 'the ERP asks — you decide'))}
