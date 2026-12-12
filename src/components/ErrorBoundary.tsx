@@ -5,7 +5,7 @@ import { tr } from '../lib/i18n';
 export default class ErrorBoundary extends Component<{ children: ReactNode }, { err: Error | null }> {
   state = { err: null as Error | null };
   static getDerivedStateFromError(err: Error) { return { err }; }
-  componentDidCatch(err: Error) { try { console.error('Page error:', err); } catch { /* ignore */ } }
+  componentDidCatch(err: Error) { try { console.error('Page error:', err); } catch { /* ignore */ } if (/dynamically imported module|Importing a module script failed|ChunkLoadError/i.test(String(err?.message || ''))) { try { const k = 'pommys_reload_at'; if (Date.now() - Number(sessionStorage.getItem(k) || 0) > 30000) { sessionStorage.setItem(k, String(Date.now())); location.reload(); } } catch { /* ignore */ } } }
   render() {
     if (!this.state.err) return this.props.children;
     return (

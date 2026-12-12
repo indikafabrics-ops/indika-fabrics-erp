@@ -26,7 +26,7 @@ export interface SpeedBatch { code: string; name: string; status: string; tailor
 export interface StuckBatch { code: string; name: string; status: string; tailor: string; pcs: number; days: number; urgent: boolean }
 export interface OrderLineState { order: string; party: string; date: string; item: string; size: string; qty: number; state: 'ready' | 'wip' | 'cut'; note: string }
 /** ⏰ readiness alert for a dispatch day: cloth N days before, cut parts M days before */
-export interface PrepAlert { kind: 'cloth' | 'cut'; dispatch: string; pct: number; by: string; left: number; item: string; fabric: string; pcs: number; meters: number; short: number }
+export interface PrepAlert { kind: 'cloth' | 'cut'; dispatch: string; pct: number; by: string; left: number; item: string; fabric: string; pcs: number; meters: number; short: number; /** the item's fabric is not recorded (no cutting batch with a fabric) — cannot check the stock */ unknown?: boolean }
 export interface MonthInfo { rounds: Round[]; m1From: string; m1To: string; m2From: string; m2To: string; order1: string; order2: string }
 export interface ProdPlan { target: { min: number; max: number; need1: number; need2: number }; speed: SpeedBatch[]; month: MonthInfo; trims: TrimNeed[]; lotInflow: number; noTrimQty: string[]; cuts: CutItem[]; fabrics: FabricNeed[]; idle: IdleFabric[]; stuck: StuckBatch[]; orders: OrderLineState[]; perDay: number; planPcs: number; days: number | null; noSheet: string[]; alerts: PrepAlert[] }
 
@@ -270,7 +270,7 @@ export async function buildProdPlan(d: PlanData): Promise<ProdPlan> {
       const fk = c.fabric || ''; if (fk && !left.has(fk)) left.set(fk, stockOf(fk));
       const have = fk ? left.get(fk)! : 0; const short = Math.max(0, mt - have); if (fk) left.set(fk, Math.max(0, have - mt));
       const base = { dispatch: r.date, pct: r.pct, item: c.it.name, fabric: c.fabric || tr('துணி பதிவில்லை', 'fabric not recorded'), pcs: q, meters: mt };
-      if (short > 0.5 && dd(clothBy) <= 3) alerts.push({ ...base, kind: 'cloth', by: clothBy, left: dd(clothBy), short });
+      if (dd(clothBy) <= 3 && mt > 0.5 && (!fk || short > 0.5)) alerts.push({ ...base, kind: 'cloth', by: clothBy, left: dd(clothBy), short: fk ? short : 0, unknown: !fk });
       if (dd(cutBy) <= 3) alerts.push({ ...base, kind: 'cut', by: cutBy, left: dd(cutBy), short: 0 });
     });
   });

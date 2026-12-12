@@ -191,9 +191,9 @@ export default function ProductionPlanTab({ d, p, err }: { d: PlanData; p: ProdP
 /** ⏰ cloth must be in the godown CFG.clothDays before a dispatch day, cut parts ready CFG.cutDays before — red once that day is passed */
 export function PrepAlerts({ alerts, compact }: { alerts: PrepAlert[]; compact?: boolean }) {
   const [open, setOpen] = useState(!compact);
-  const cloth = alerts.filter(a => a.kind === 'cloth'), cut = alerts.filter(a => a.kind === 'cut');
+  const cloth = alerts.filter(a => a.kind === 'cloth' && !a.unknown), cut = alerts.filter(a => a.kind === 'cut'), unk = alerts.filter(a => a.unknown);
   if (!alerts.length) return <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 12, padding: '8px 14px', marginBottom: 10, fontSize: 13, color: '#166534', fontWeight: 700 }}>✅ {tr(`அடுத்த டெஸ்பாட்ச்சுகளுக்குத் துணி (${CFG.clothDays} நாள் முன்), வெட்டிய பாகங்கள் (${CFG.cutDays} நாள் முன்) — எச்சரிக்கை இல்லை`, `Cloth (${CFG.clothDays} days ahead) and cut parts (${CFG.cutDays} days ahead) for the next dispatches — no alerts`)}</div>;
-  const red = alerts.filter(a => a.left < 0).length;
+  const red = alerts.filter(a => a.left < 0 && !a.unknown).length;
   const when = (a: PrepAlert) => (a.left < 0 ? tr(`${-a.left} நாள் தாமதம்`, `${-a.left} days late`) : a.left === 0 ? tr('இன்றே கடைசி', 'today is the last day') : tr(`${a.left} நாளில்`, `in ${a.left} days`));
   const grp = (title: string, xs: PrepAlert[], c: string, cell: (a: PrepAlert) => ReactNode) => xs.length > 0 && <div style={{ marginTop: 8 }}><b style={{ color: c }}>{title} ({xs.length})</b>
     <TableWrap minWidth={620}><thead><tr style={{ background: c, color: 'white' }}>{[tr('நிலை', 'Status'), tr('டெஸ்பாட்ச்', 'Dispatch'), 'Item', tr('என்ன குறை', 'What is missing')].map(h => <th key={h} style={styles.thSub}>{h}</th>)}</tr></thead>
@@ -201,13 +201,14 @@ export function PrepAlerts({ alerts, compact }: { alerts: PrepAlert[]; compact?:
   return (
     <div style={{ border: `2px solid ${red ? '#b91c1c' : '#d97706'}`, background: red ? '#fff1f2' : '#fffbeb', borderRadius: 12, padding: '10px 14px', marginBottom: 10 }}>
       <button type="button" onClick={() => setOpen(!open)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontWeight: 800, fontSize: 15, color: red ? '#b91c1c' : '#b45309', textAlign: 'left' }}>
-        ⏰ {tr(`முன்னெச்சரிக்கை: துணி இல்லை ${new Set(cloth.map(a => a.item + a.dispatch)).size} • வெட்டவில்லை ${new Set(cut.map(a => a.item + a.dispatch)).size}`, `Alerts: cloth missing ${new Set(cloth.map(a => a.item + a.dispatch)).size} • not cut ${new Set(cut.map(a => a.item + a.dispatch)).size}`)}{red ? tr(` — ${red} தாமதம்`, ` — ${red} late`) : ''} {open ? '▴' : '▾'}
+        ⏰ {tr(`முன்னெச்சரிக்கை: துணி இல்லை ${new Set(cloth.map(a => a.item + a.dispatch)).size} • வெட்டவில்லை ${new Set(cut.map(a => a.item + a.dispatch)).size}${unk.length ? ` • துணி பதிவில்லை ${unk.length}` : ''}`, `Alerts: cloth missing ${new Set(cloth.map(a => a.item + a.dispatch)).size} • not cut ${new Set(cut.map(a => a.item + a.dispatch)).size}${unk.length ? ` • fabric not recorded ${unk.length}` : ''}`)}{red ? tr(` — ${red} தாமதம்`, ` — ${red} late`) : ''} {open ? '▴' : '▾'}
       </button>
       <div style={{ fontSize: 12, color: '#475569' }}>{tr(`விதி: டெஸ்பாட்ச்சுக்கு ${CFG.clothDays} நாள் முன் துணி கோடவுனில், ${CFG.cutDays} நாள் முன் வெட்டிய பாகங்கள் தயார். 3 நாள் முன்பே 🟠, நாள் கடந்தால் 🔴.`, `Rule: cloth in the godown ${CFG.clothDays} days before a dispatch, cut parts ready ${CFG.cutDays} days before. 🟠 from 3 days ahead, 🔴 once the day has passed.`)}</div>
       {open && <>
         {grp(tr('🧵 துணி இல்லை — வாங்க / வரவழைக்க', '🧵 Cloth missing — buy / get it in'), cloth, '#9a3412', a => <>{a.fabric}: {tr(`${m2f(a.meters)} மீ தேவை, ${m2f(a.short)} மீ குறைவு`, `${m2f(a.meters)} m needed, ${m2f(a.short)} m short`)} <span style={{ color: '#64748b' }}>({pcs(a.pcs)} {tr('பீஸ்', 'pcs')})</span></>)}
+        {grp(tr('❓ துணி பதிவில்லை — ஸ்டாக் சரிபார்க்க முடியவில்லை (கட்டிங்கில் / Cost Sheet-ல் துணியைப் பதியவும்)', '❓ Fabric not recorded — stock cannot be checked (record the fabric in Cutting / Cost Sheet)'), unk, '#64748b', a => tr(`${m2f(a.meters)} மீ தேவை — கோடவுனில் உள்ளதா என்று பார்க்கவும்`, `${m2f(a.meters)} m needed — check the godown`) as ReactNode)}
         {grp(tr('✂️ இன்னும் வெட்டவில்லை', '✂️ Not cut yet'), cut, '#b45309', a => tr(`${pcs(a.pcs)} பீஸ் வெட்ட வேண்டும் (${a.fabric})`, `${pcs(a.pcs)} pcs still to cut (${a.fabric})`))}
-        <ShareBar doc={{ title: tr('⏰ உற்பத்தி முன்னெச்சரிக்கை', '⏰ Production alerts'), headers: [tr('வகை', 'Kind'), tr('நிலை', 'Status'), tr('கடைசி நாள்', 'Last day'), tr('டெஸ்பாட்ச்', 'Dispatch'), 'Item', tr('துணி', 'Fabric'), tr('பீஸ்', 'Pcs'), tr('குறைவு மீ', 'Short m')], rows: alerts.map(a => [a.kind === 'cloth' ? tr('துணி', 'Cloth') : tr('வெட்டு', 'Cut'), when(a), dmy(a.by), dmy(a.dispatch), a.item, a.fabric, a.pcs, a.kind === 'cloth' ? m2f(a.short) : '-']) }} />
+        <ShareBar doc={{ title: tr('⏰ உற்பத்தி முன்னெச்சரிக்கை', '⏰ Production alerts'), headers: [tr('வகை', 'Kind'), tr('நிலை', 'Status'), tr('கடைசி நாள்', 'Last day'), tr('டெஸ்பாட்ச்', 'Dispatch'), 'Item', tr('துணி', 'Fabric'), tr('பீஸ்', 'Pcs'), tr('குறைவு மீ', 'Short m')], rows: alerts.map(a => [a.unknown ? tr('துணி பதிவில்லை', 'Fabric not recorded') : a.kind === 'cloth' ? tr('துணி', 'Cloth') : tr('வெட்டு', 'Cut'), when(a), dmy(a.by), dmy(a.dispatch), a.item, a.fabric, a.pcs, a.kind === 'cloth' && !a.unknown ? m2f(a.short) : '-']) }} />
       </>}
     </div>
   );

@@ -19,6 +19,11 @@ installDateDisplay()
 startA11y()
 startTableAlign()
 
+// after a new deploy an open page asks for old file names → reload once to get the new version (instead of "Failed to fetch dynamically imported module")
+const STALE = /dynamically imported module|Importing a module script failed|error loading dynamically imported module|ChunkLoadError/i;
+const reloadForNewVersion = () => { try { const k = 'pommys_reload_at'; const last = Number(sessionStorage.getItem(k) || 0); if (Date.now() - last < 30000) return false; sessionStorage.setItem(k, String(Date.now())); } catch { /* ignore */ } location.reload(); return true; };
+window.addEventListener('vite:preloadError', ev => { if (reloadForNewVersion()) ev.preventDefault(); });
+window.addEventListener('unhandledrejection', ev => { const m = String((ev.reason as any)?.message || ev.reason || ''); if (STALE.test(m)) { ev.stopImmediatePropagation(); ev.preventDefault(); reloadForNewVersion(); } });
 // a forgotten promise error must never be silent or show a raw browser error
 window.addEventListener('unhandledrejection', ev => {
   ev.preventDefault();
